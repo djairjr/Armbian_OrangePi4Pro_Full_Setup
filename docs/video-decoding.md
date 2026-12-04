@@ -56,4 +56,4 @@ the whole system is about 92% idle (the `stremio` process uses about 31% of one 
 Frame drops: on 2026-11-27, with an earlier Mesa build, 1080p H.264 at 24 fps dropped about 36% of the frames through
 the GL path (standalone mpv with `vo=gpu` through Zink showed the same floor; mpv's `dmabuf-wayland` output dropped none).
 That figure has not been measured again with the current driver. To measure it, start the shell with
-`STREMIO_MPV_STATUS=1`; it prints the dropped-frame counter and the decoder in use on the terminal.`dmabuf-wayland` output dropped none.
+`STREMIO_MPV_STATUS=1`; it prints the dropped-frame counter and the decoder in use on the terminal.
