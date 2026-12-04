@@ -9,13 +9,18 @@ The image is built with the Armbian build framework inside Docker. Nothing is in
 
 ## 1. Get the framework with the Orange Pi 4 Pro changes
 
-The changes are a series of small patches on top of `armbian/build` (see [armbian-upstream.md](armbian-upstream.md)).
-Until they are merged, apply them yourself:
+The changes are six small commits on top of `armbian/build` (see [armbian-upstream.md](armbian-upstream.md)).
+Until they are merged, use the branch `orangepi4pro` of the fork:
 
 ```bash
-git clone https://github.com/armbian/build.git armbian-build
+git clone --branch orangepi4pro https://github.com/djairjr/armbian.git armbian-build
 cd armbian-build
-git am ../OrangePi4Pro/armbian/series/*.patch
+```
+
+To apply the same changes to your own clone of `armbian/build`, use the patch series of this repository:
+
+```bash
+git am path/to/armbian/series/*.patch
 ```
 
 ## 2. Build

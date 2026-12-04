@@ -13,6 +13,7 @@ each pull request has its text in `armbian/pull-requests/`.
 
 Pull requests 1 to 3 are independent. Pull request 5 depends on 2 (the overlay uses the forced timing).
 
+The branch `orangepi4pro` of https://github.com/djairjr/armbian holds the six commits on top of the base commit.
 No pull request has been opened. Verification is in [testing.md](testing.md).
 
 ## Not proposed to Armbian
