@@ -1,0 +1,57 @@
+# HDMI and CEC
+
+## No picture on some TVs
+
+Some TVs list 1366x768 as their preferred mode in the EDID and then reject the signal the board sends for that mode.
+The screen stays black.
+
+There are two places where the mode is chosen:
+
+- **U-Boot** picks the first EDID mode. Series patch `0003` makes it prefer 1920x1080@60 when the TV offers it, so the
+  console and the logo show from power-on.
+- **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It reads the mode only from the
+  device tree property `force-output-timing`.
+
+## Forcing 1080p in Linux
+
+Add the overlay in `/boot/armbianEnv.txt`:
+
+```
+overlays=hdmi-1080p
+```
+
+The overlay (`sun60i-a733-hdmi-1080p`) sets `force-output = <1>` and the CEA 1080p60 timing
+`148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off.
+
+The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
+no CEA mode ("vic 0"). Series patch `0002` sets positive sync for modes of 720 lines and up and 16:9 when the size
+matches.
+
+## Picture lost after the TV drops the link
+
+A TV can drop the hotplug signal in the first seconds after boot. The vendor driver then turns its output off and
+nothing turns it on again. The image installs `a733-hdmi-reenable`:
+
+- a udev rule runs it on every DRM hotplug event;
+- a one-shot service runs it once after boot, because the first enable of the boot can be rejected by the TV.
+
+It toggles the output off and on: through Mutter (`PowerSaveMode`) when a Wayland session is active, through
+`modetest` DPMS on the console. Every failure is logged with the tag `a733-hdmi`.
+
+## CEC
+
+The HDMI controller registers a CEC adapter (`/dev/cec0`) when the device tree property `hdmi_cec_enable` is `1`.
+It is `1` in the board device tree and in the overlay. Test:
+
+```bash
+sudo apt install v4l-utils
+cec-ctl --playback            # claim a logical address
+cec-ctl --show-topology       # list the devices on the bus
+```
+
+Tested with a Samsung TV: the TV answers.
+
+## Open questions
+
+- With the corrected U-Boot, are the forced timing and the HDCP-off settings still needed? Not tested yet.
+- The first enable of the boot is rejected by one tested TV; the cause is not known.

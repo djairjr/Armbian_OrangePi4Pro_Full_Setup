@@ -1,0 +1,117 @@
+From f74c90c0a716e4834d842b7a180c2eb77aaf09f4 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 28 Nov 2026 07:19:56 -0300
+Subject: [PATCH 3/6] pvr: honour VkPipelineCreateFlags2CreateInfo when
+ creating pipelines
+
+The driver advertises VK_KHR_maintenance5 but read only VkPipelineCreateInfo::flags. A pipeline created with the flags2 structure never captured statistics, and vkGetPipelineExecutableStatisticsKHR dereferenced a null pointer. Use the runtime helpers vk_graphics_pipeline_create_flags and vk_compute_pipeline_create_flags, and skip statistics that were not captured.
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 27 ++++++++++++++--------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 4655a44d836..8b9f915d7c4 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1013,6 +1013,9 @@ static VkResult pvr_compute_pipeline_compile(
+    const VkAllocationCallbacks *const allocator,
+    struct pvr_compute_pipeline *const compute_pipeline)
+ {
++   const VkPipelineCreateFlags2KHR create_flags =
++      vk_compute_pipeline_create_flags(pCreateInfo);
++
+    struct vk_pipeline_layout *layout = compute_pipeline->base.layout;
+    const uint32_t cache_line_size =
+       pvr_get_slc_cache_line_size(&device->pdevice->dev_info);
+@@ -1079,7 +1082,7 @@ static VkResult pvr_compute_pipeline_compile(
+ 
+    pvr_compute_state_save(compute_pipeline, cs);
+ 
+-   if (pCreateInfo->flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
++   if (create_flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
+       struct pvr_stats stats = pco_get_pvr_stats(cs);
+       compute_pipeline->cs_stats =
+          vk_zalloc2(&device->vk.alloc,
+@@ -1094,7 +1097,7 @@ static VkResult pvr_compute_pipeline_compile(
+       memcpy(compute_pipeline->cs_stats, &stats, sizeof(stats));
+    }
+ 
+-   if (pCreateInfo->flags &
++   if (create_flags &
+        VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR) {
+       compute_pipeline->cs_nir_str = nir_shader_as_str(nir, NULL);
+    }
+@@ -3168,6 +3171,9 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+                               struct pvr_graphics_pipeline *const gfx_pipeline,
+                               const struct vk_graphics_pipeline_state *state)
+ {
++   const VkPipelineCreateFlags2KHR create_flags =
++      vk_graphics_pipeline_create_flags(pCreateInfo);
++
+    struct vk_pipeline_layout *layout = gfx_pipeline->base.layout;
+    const uint32_t cache_line_size =
+       pvr_get_slc_cache_line_size(&device->pdevice->dev_info);
+@@ -3369,7 +3375,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+ 
+    pvr_vertex_state_save(gfx_pipeline, *vs);
+ 
+-   if (pCreateInfo->flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
++   if (create_flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
+       struct pvr_stats stats = pco_get_pvr_stats(*vs);
+       gfx_pipeline->vs_stats = vk_zalloc2(&device->vk.alloc,
+                                           allocator,
+@@ -3383,7 +3389,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       memcpy(gfx_pipeline->vs_stats, &stats, sizeof(stats));
+    }
+ 
+-   if (pCreateInfo->flags &
++   if (create_flags &
+        VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR) {
+       gfx_pipeline->vs_nir_str =
+          nir_shader_as_str(nir_shaders[MESA_SHADER_VERTEX], NULL);
+@@ -3411,7 +3417,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       pvr_fragment_state_save(gfx_pipeline, *fs);
+       fragment_state->is_passthrough = build_fs_passthrough;
+ 
+-      if (pCreateInfo->flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
++      if (create_flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
+          struct pvr_stats stats = pco_get_pvr_stats(*fs);
+          gfx_pipeline->fs_stats = vk_zalloc2(&device->vk.alloc,
+                                              allocator,
+@@ -3425,7 +3431,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+          memcpy(gfx_pipeline->fs_stats, &stats, sizeof(stats));
+       }
+ 
+-      if (pCreateInfo->flags &
++      if (create_flags &
+           VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR) {
+          gfx_pipeline->fs_nir_str =
+             nir_shader_as_str(nir_shaders[MESA_SHADER_FRAGMENT], NULL);
+@@ -3864,10 +3870,12 @@ VkResult PVR_PER_ARCH(GetPipelineExecutableStatisticsKHR)(
+          to_pvr_graphics_pipeline(pipeline);
+ 
+       if (pExecutableInfo->executableIndex == 0) {
+-         vk_add_pvr_stats(out, gfx_pipeline->vs_stats);
++         if (gfx_pipeline->vs_stats)
++            vk_add_pvr_stats(out, gfx_pipeline->vs_stats);
+       } else {
+          assert(pExecutableInfo->executableIndex == 1);
+-         vk_add_pvr_stats(out, gfx_pipeline->fs_stats);
++         if (gfx_pipeline->fs_stats)
++            vk_add_pvr_stats(out, gfx_pipeline->fs_stats);
+       }
+       break;
+    }
+@@ -3877,7 +3885,8 @@ VkResult PVR_PER_ARCH(GetPipelineExecutableStatisticsKHR)(
+          to_pvr_compute_pipeline(pipeline);
+ 
+       assert(pExecutableInfo->executableIndex == 0);
+-      vk_add_pvr_stats(out, compute_pipeline->cs_stats);
++      if (compute_pipeline->cs_stats)
++            vk_add_pvr_stats(out, compute_pipeline->cs_stats);
+       break;
+    }
+ 
+-- 
+2.55.0
+

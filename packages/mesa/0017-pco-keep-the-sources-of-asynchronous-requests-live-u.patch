@@ -1,0 +1,102 @@
+From 5ed8daf3dec55bbcafe251b458e074ec3a1f1058 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme <djairguilherme@djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 20:43:55 -0300
+Subject: [PATCH] pco: keep the sources of asynchronous requests live until
+ their wdf
+
+The hardware reads the sources of an smp (coordinates, write data) after the
+instruction has issued, while the scheduler defers the wdf of up to three
+pending smp. The register allocator reused those registers for later
+instructions, giving wrong texel reads (storage images with 2 and 4 integer
+components, shadow comparison). Registers read by any instruction with a data
+return counter operand now stay live until the wdf of that counter, or the end
+of the block.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_ra.c | 62 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+
+diff --git a/src/imagination/pco/pco_ra.c b/src/imagination/pco/pco_ra.c
+index 1a8354f20e0..22f29b8c505 100644
+--- a/src/imagination/pco/pco_ra.c
++++ b/src/imagination/pco/pco_ra.c
+@@ -32,6 +32,8 @@
+ #include <stdlib.h>
+ 
+ /** Live range of an SSA variable. */
++#define PCO_RA_MAX_DRCS 4U
++
+ struct live_range {
+    unsigned start;
+    unsigned end;
+@@ -730,6 +732,66 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+       }
+    }
+ 
++   /* The sources of an asynchronous request (smp, ld, st, ...) are read by the
++    * hardware after the instruction has issued, so they must not be reused until
++    * the wdf that waits for the request (the scheduler defers that wdf).
++    */
++   pco_foreach_block_in_func (block, func) {
++      struct util_dynarray pending[PCO_RA_MAX_DRCS];
++      pco_instr *last = NULL;
++
++      for (unsigned d = 0; d < PCO_RA_MAX_DRCS; ++d)
++         util_dynarray_init(&pending[d], NULL);
++
++      pco_foreach_instr_in_block (instr, block) {
++         last = instr;
++
++         if (instr->op == PCO_OP_WDF) {
++            if (instr->num_srcs && pco_ref_is_drc(instr->src[0])) {
++               unsigned d = pco_ref_get_drc(instr->src[0]);
++               if (d < PCO_RA_MAX_DRCS) {
++                  util_dynarray_foreach (&pending[d], unsigned, var) {
++                     live_ranges[*var].end =
++                        MAX2(live_ranges[*var].end, instr->index);
++                  }
++                  util_dynarray_clear(&pending[d]);
++               }
++            }
++            continue;
++         }
++
++         unsigned drc = ~0U;
++         pco_foreach_instr_src (psrc, instr) {
++            if (pco_ref_is_drc(*psrc))
++               drc = pco_ref_get_drc(*psrc);
++         }
++
++         if (drc >= PCO_RA_MAX_DRCS)
++            continue;
++
++         pco_foreach_instr_src_ssa (psrc, instr) {
++            pco_ref src = *psrc;
++            struct vec_override *override =
++               _mesa_hash_table_u64_search(overrides, src.val);
++
++            if (override)
++               src = override->ref;
++
++            util_dynarray_append(&pending[drc], (unsigned)src.val);
++         }
++      }
++
++      /* Requests still outstanding at the end of the block. */
++      for (unsigned d = 0; d < PCO_RA_MAX_DRCS; ++d) {
++         if (last) {
++            util_dynarray_foreach (&pending[d], unsigned, var) {
++               live_ranges[*var].end = MAX2(live_ranges[*var].end, last->index);
++            }
++         }
++         util_dynarray_fini(&pending[d]);
++      }
++   }
++
+    /* Extend lifetimes of non-overriden vecs that have comp instructions. */
+    pco_foreach_instr_in_func (instr, func) {
+       if (instr->op != PCO_OP_COMP)
+-- 
+2.55.0
+

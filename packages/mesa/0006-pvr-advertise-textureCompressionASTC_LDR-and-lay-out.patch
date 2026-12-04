@@ -1,0 +1,145 @@
+From 61643e2a62dd77d293512d7cf9c442dadaaaf1ab Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 09:38:35 -0300
+Subject: [PATCH 6/6] pvr: advertise textureCompressionASTC_LDR and lay out
+ block-compressed twiddled images in blocks
+
+The BXM-4-64 device info sets has_astc and the texture state defines the 14 ASTC
+block sizes: add the ASTC LDR formats (UNORM and sRGB) to the format table and
+the border colour table and turn the feature on.
+
+Twiddled images computed their physical extent as next_pow2(texels) and then
+converted to blocks. A twiddled layout needs a power-of-two grid of blocks at
+every level, which only coincides for 4x4 and 8x8 blocks; ASTC 5x4, 6x5, 10x5,
+12x12 etc. produced a wrong layout. Round the block count instead.
+
+CTS: all dEQP-VK.texture.compressed.astc_* and etc2/eac tests that are
+supported pass; 0 failures, 0 firmware resets.
+---
+ src/imagination/vulkan/pvr_arch_border.c     | 14 +++++++++
+ src/imagination/vulkan/pvr_arch_formats.c    | 31 ++++++++++++++++++++
+ src/imagination/vulkan/pvr_image.c           | 27 ++++++++++++++---
+ src/imagination/vulkan/pvr_physical_device.c |  2 +-
+ 4 files changed, 69 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_border.c b/src/imagination/vulkan/pvr_arch_border.c
+index 1990433e30b..cf503110d11 100644
+--- a/src/imagination/vulkan/pvr_arch_border.c
++++ b/src/imagination/vulkan/pvr_arch_border.c
+@@ -152,6 +152,20 @@ static const struct pvr_tex_format_compressed_table_entry {
+    /*  72 */ FORMAT(EAC_R11_SIGNED, ETC2_R11_SNORM, S16S16S16S16),
+    /*  73 */ FORMAT(EAC_RG11_UNSIGNED, ETC2_RG11_UNORM, U16U16U16U16),
+    /*  74 */ FORMAT(EAC_RG11_SIGNED, ETC2_RG11_SNORM, S16S16S16S16),
++   /*   0 */ FORMAT(ASTC_4X4, ASTC_4x4, F16F16F16F16),
++   /*   1 */ FORMAT(ASTC_5X4, ASTC_5x4, F16F16F16F16),
++   /*   2 */ FORMAT(ASTC_5X5, ASTC_5x5, F16F16F16F16),
++   /*   3 */ FORMAT(ASTC_6X5, ASTC_6x5, F16F16F16F16),
++   /*   4 */ FORMAT(ASTC_6X6, ASTC_6x6, F16F16F16F16),
++   /*   5 */ FORMAT(ASTC_8X5, ASTC_8x5, F16F16F16F16),
++   /*   6 */ FORMAT(ASTC_8X6, ASTC_8x6, F16F16F16F16),
++   /*   7 */ FORMAT(ASTC_8X8, ASTC_8x8, F16F16F16F16),
++   /*   8 */ FORMAT(ASTC_10X5, ASTC_10x5, F16F16F16F16),
++   /*   9 */ FORMAT(ASTC_10X6, ASTC_10x6, F16F16F16F16),
++   /*  10 */ FORMAT(ASTC_10X8, ASTC_10x8, F16F16F16F16),
++   /*  11 */ FORMAT(ASTC_10X10, ASTC_10x10, F16F16F16F16),
++   /*  12 */ FORMAT(ASTC_12X10, ASTC_12x10, F16F16F16F16),
++   /*  13 */ FORMAT(ASTC_12X12, ASTC_12x12, F16F16F16F16),
+ };
+ 
+ #undef FORMAT
+diff --git a/src/imagination/vulkan/pvr_arch_formats.c b/src/imagination/vulkan/pvr_arch_formats.c
+index cebe797a39e..2a586c5255a 100644
+--- a/src/imagination/vulkan/pvr_arch_formats.c
++++ b/src/imagination/vulkan/pvr_arch_formats.c
+@@ -167,6 +167,37 @@ static const struct pvr_format pvr_format_table[] = {
+    FORMAT_COMPRESSED(ETC2_R11_SNORM, EAC_R11_SIGNED),
+    FORMAT_COMPRESSED(ETC2_RG11_UNORM, EAC_RG11_UNSIGNED),
+    FORMAT_COMPRESSED(ETC2_RG11_SNORM, EAC_RG11_SIGNED),
++   /* BC1-BC7: NOT advertised yet. With the texture state this driver builds, no TPU format code (0-127) makes the BC1 CTS test pass (open defect in this
++    * driver, see docs/VULKAN-FULL-COMPAT-PLAN.md WP1b); the register reference does document DXT handling in the TPU (ROGUE_CR_TPU.MADD_CONFIG_DXT35_TRANSOVR). */
++   /* ASTC LDR: device info feature has_astc; texstate FORMAT_COMPRESSED ASTC_*. sRGB uses the same hardware format with the gamma state. */
++   FORMAT_COMPRESSED(ASTC_4x4, ASTC_4X4),
++   FORMAT_COMPRESSED(ASTC_4x4_SRGB, ASTC_4X4),
++   FORMAT_COMPRESSED(ASTC_5x4, ASTC_5X4),
++   FORMAT_COMPRESSED(ASTC_5x4_SRGB, ASTC_5X4),
++   FORMAT_COMPRESSED(ASTC_5x5, ASTC_5X5),
++   FORMAT_COMPRESSED(ASTC_5x5_SRGB, ASTC_5X5),
++   FORMAT_COMPRESSED(ASTC_6x5, ASTC_6X5),
++   FORMAT_COMPRESSED(ASTC_6x5_SRGB, ASTC_6X5),
++   FORMAT_COMPRESSED(ASTC_6x6, ASTC_6X6),
++   FORMAT_COMPRESSED(ASTC_6x6_SRGB, ASTC_6X6),
++   FORMAT_COMPRESSED(ASTC_8x5, ASTC_8X5),
++   FORMAT_COMPRESSED(ASTC_8x5_SRGB, ASTC_8X5),
++   FORMAT_COMPRESSED(ASTC_8x6, ASTC_8X6),
++   FORMAT_COMPRESSED(ASTC_8x6_SRGB, ASTC_8X6),
++   FORMAT_COMPRESSED(ASTC_8x8, ASTC_8X8),
++   FORMAT_COMPRESSED(ASTC_8x8_SRGB, ASTC_8X8),
++   FORMAT_COMPRESSED(ASTC_10x5, ASTC_10X5),
++   FORMAT_COMPRESSED(ASTC_10x5_SRGB, ASTC_10X5),
++   FORMAT_COMPRESSED(ASTC_10x6, ASTC_10X6),
++   FORMAT_COMPRESSED(ASTC_10x6_SRGB, ASTC_10X6),
++   FORMAT_COMPRESSED(ASTC_10x8, ASTC_10X8),
++   FORMAT_COMPRESSED(ASTC_10x8_SRGB, ASTC_10X8),
++   FORMAT_COMPRESSED(ASTC_10x10, ASTC_10X10),
++   FORMAT_COMPRESSED(ASTC_10x10_SRGB, ASTC_10X10),
++   FORMAT_COMPRESSED(ASTC_12x10, ASTC_12X10),
++   FORMAT_COMPRESSED(ASTC_12x10_SRGB, ASTC_12X10),
++   FORMAT_COMPRESSED(ASTC_12x12, ASTC_12X12),
++   FORMAT_COMPRESSED(ASTC_12x12_SRGB, ASTC_12X12),
+    FORMAT_YCBCR(G8_B8R8_420_UNORM, YVU420_2PLANE),
+    FORMAT_YCBCR(G8_B8_R8_420_UNORM, YUV420_3PLANE),
+ };
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index 516c48e5f5c..d7b3457b018 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -84,10 +84,29 @@ static void pvr_image_plane_init_physical_extent(
+       image->memlayout == PVR_MEMLAYOUT_TWIDDLED ||
+       image->memlayout == PVR_MEMLAYOUT_3DTWIDDLED) {
+       /* clang-format on */
+-      plane->physical_extent.width =
+-         util_next_power_of_two(image->vk.extent.width);
+-      plane->physical_extent.height =
+-         util_next_power_of_two(image->vk.extent.height);
++      const VkFormat plane_format = vk_format_get_plane_format(image->vk.format, i);
++
++      if (vk_format_is_block_compressed(plane_format)) {
++         /* A twiddled layout needs a power-of-two grid of BLOCKS at every
++          * level, not a power-of-two number of texels: with a block size that
++          * is not a power of two (ASTC 5x4, 6x6, 10x5, 12x12, ...) rounding
++          * the texels first gives a block grid that is not a power of two.
++          */
++         const uint32_t bw = vk_format_get_blockwidth(plane_format);
++         const uint32_t bh = vk_format_get_blockheight(plane_format);
++
++         plane->physical_extent.width =
++            util_next_power_of_two(DIV_ROUND_UP(image->vk.extent.width, bw)) *
++            bw;
++         plane->physical_extent.height =
++            util_next_power_of_two(DIV_ROUND_UP(image->vk.extent.height, bh)) *
++            bh;
++      } else {
++         plane->physical_extent.width =
++            util_next_power_of_two(image->vk.extent.width);
++         plane->physical_extent.height =
++            util_next_power_of_two(image->vk.extent.height);
++      }
+       plane->physical_extent.depth =
+          util_next_power_of_two(image->vk.extent.depth);
+    } else {
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 7929824e1b4..25e8426a3a9 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -271,7 +271,7 @@ static void pvr_physical_device_get_supported_features(
+       .multiViewport = false,
+       .samplerAnisotropy = true,
+       .textureCompressionETC2 = true,
+-      .textureCompressionASTC_LDR = false,
++      .textureCompressionASTC_LDR = true,
+       .textureCompressionBC = false,
+       .occlusionQueryPrecise = true,
+       .pipelineStatisticsQuery = false,
+-- 
+2.55.0
+

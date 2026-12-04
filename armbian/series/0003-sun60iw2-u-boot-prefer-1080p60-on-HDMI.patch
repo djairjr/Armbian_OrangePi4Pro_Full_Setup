@@ -1,0 +1,56 @@
+From 0db92242e971ad80e504b783dffb2a735957d77c Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 4 Dec 2026 17:38:13 -0300
+Subject: [PATCH] sun60iw2: u-boot: prefer 1080p60 on HDMI
+
+U-Boot uses the mode that the TV lists first in its EDID. A TV that
+lists 1366x768 first rejects this mode, and the screen stays black until
+Linux starts. Choose 1920x1080@60 when the TV offers it.
+
+Tested on: Orange Pi 4 Pro, boot from SPI NOR. The console and the
+boot logo show from power-on.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ ...efer-1080p60-when-the-sink-offers-it.patch | 29 +++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+ create mode 100644 patch/u-boot/u-boot-sun60iw2/0002-video-sunxi-hdmi-prefer-1080p60-when-the-sink-offers-it.patch
+
+diff --git a/patch/u-boot/u-boot-sun60iw2/0002-video-sunxi-hdmi-prefer-1080p60-when-the-sink-offers-it.patch b/patch/u-boot/u-boot-sun60iw2/0002-video-sunxi-hdmi-prefer-1080p60-when-the-sink-offers-it.patch
+new file mode 100644
+index 0000000..6238224
+--- /dev/null
++++ b/patch/u-boot/u-boot-sun60iw2/0002-video-sunxi-hdmi-prefer-1080p60-when-the-sink-offers-it.patch
+@@ -0,0 +1,29 @@
++From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
++Subject: [PATCH] video: sunxi-hdmi: prefer 1920x1080@60 when the sink offers it
++
++The boot loader picked the EDID preferred mode. For a Samsung TV (2017, preferred 1366x768) that mode is rejected by the TV while the
++CEA 1080p60 timing works (it worked on the boots where the EDID read failed and the default 1080p mode was used).
++
++---
++--- a/drivers/video/drm/sunxi_drm_hdmi.c
+++++ b/drivers/video/drm/sunxi_drm_hdmi.c
++@@ -880,6 +880,19 @@
++ 		}
++ 	}
++ 
+++	/*
+++	 * Prefer 1920x1080@60 when the sink offers it. On a 2017 Samsung TV whose EDID prefers 1366x768 the
+++	 * 1366x768 signal from this source is rejected ("invalid resolution") while the CEA 1080p60 timing works.
+++	 */
+++	list_for_each_entry(mode, &conn->probed_modes, head) {
+++		if (mode->hdisplay == 1920 && mode->vdisplay == 1080 &&
+++		    !(mode->flags & DRM_MODE_FLAG_INTERLACE) &&
+++		    drm_mode_vrefresh(mode) == 60) {
+++			memcpy(sel_mode, mode, sizeof(struct drm_display_mode));
+++			break;
+++		}
+++	}
+++
++ exit:
++ 	rate = drm_mode_vrefresh(sel_mode);
++ 	pr_err("drm hdmi get mode: %dx%d@%dHz\n",
+-- 
+2.55.0
+

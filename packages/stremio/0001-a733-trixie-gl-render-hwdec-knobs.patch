@@ -1,0 +1,215 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,9 +15,9 @@
+ offline-build = []
+ 
+ [dependencies]
+-gtk = { package = "gtk4", version = "0.11.4", features = ["v4_20"] }
+-gdk-wayland = { package = "gdk4-wayland", version = "0.11.4", features = ["v4_20", "wayland_crate"] }
+-adw = { package = "libadwaita", version = "0.9.2", features = ["v1_8"] }
++gtk = { package = "gtk4", version = "0.11.4", features = ["v4_18"] }
++gdk-wayland = { package = "gdk4-wayland", version = "0.11.4", features = ["v4_18", "wayland_crate"] }
++adw = { package = "libadwaita", version = "0.9.2", features = ["v1_7"] }
+ webkit = { package = "webkit6", version = "0.6.1", features = ["v2_52"] }
+ ashpd = { version = "0.13.13", features = ["background", "gtk4", "inhibit", "open_uri", "file_chooser"] }
+ ksni = "0.3.6"
+--- a/src/app/imp.rs
++++ b/src/app/imp.rs
+@@ -85,8 +85,24 @@
+         let window = Window::new(&app);
+         window.set_property("decorations", self.decorations.get());
+         window.set_underlay(&video);
++
++        // Diagnostics: STREMIO_MPV_TEST_URL plays this file/URL a few seconds after start-up, without the web interface.
++        if let Ok(url) = std::env::var("STREMIO_MPV_TEST_URL") {
++            gtk::glib::timeout_add_local_once(
++                std::time::Duration::from_secs(6),
++                clone!(
++                    #[weak]
++                    video,
++                    move || video.send_mpv_command("loadfile".to_string(), vec![url])
++                ),
++            );
++        }
+         window.set_overlay(&webview);
+ 
++        if std::env::var("STREMIO_KNOBS").is_ok() {
++            super::knobs::watch(&video, &webview);
++        }
++
+         video.connect_playback_started(clone!(
+             #[weak]
+             mpris,
+--- /dev/null
++++ b/src/app/knobs.rs
+@@ -0,0 +1,63 @@
++//! Diagnostics: with STREMIO_KNOBS=1 the shell watches `$XDG_RUNTIME_DIR/stremio-knobs` (lines `key=value`) and applies changes while
++//! it runs, so rendering options can be compared during one playback. Every change is printed as `KNOB key=value` on stdout.
++//!
++//! auto_render=0|1      GtkGLArea emits `render` on every repaint (1) or only when libmpv has a new frame (0)
++//! webview=0|1          show or hide the web interface (to measure what drawing it costs)
++//! wk.hwaccel=never|always   WebKit hardware acceleration policy
++//! wk.damage=0|1        WebKit damage tracking for compositing
++//! wk.skia=0|1          WebKit Skia composition
++//! mpv.<name>=<value>   any mpv option/property
++
++use std::{env, fs, path::PathBuf, time::Duration};
++
++use gtk::{
++    glib::{self, ControlFlow, clone},
++    prelude::*,
++};
++
++use crate::app::{video::Video, webview::WebView};
++
++pub fn watch(video: &Video, webview: &WebView) {
++    let dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".to_string());
++    let path = PathBuf::from(dir).join("stremio-knobs");
++    let mut last = String::new();
++
++    glib::timeout_add_local(
++        Duration::from_millis(400),
++        clone!(
++            #[weak]
++            video,
++            #[weak]
++            webview,
++            #[upgrade_or]
++            ControlFlow::Break,
++            move || {
++                let Ok(content) = fs::read_to_string(&path) else {
++                    return ControlFlow::Continue;
++                };
++                if content == last {
++                    return ControlFlow::Continue;
++                }
++                last = content.clone();
++
++                for line in content.lines() {
++                    let Some((key, value)) = line.split_once('=') else {
++                        continue;
++                    };
++                    let (key, value) = (key.trim(), value.trim());
++                    println!("KNOB {key}={value}");
++
++                    match key {
++                        "auto_render" => video.set_auto_render(value == "1"),
++                        "webview" => webview.set_visible(value == "1"),
++                        key if key.starts_with("wk.") => webview.debug_knob(&key[3..], value),
++                        key if key.starts_with("mpv.") => video.debug_mpv(&key[4..], value),
++                        _ => {}
++                    }
++                }
++
++                ControlFlow::Continue
++            }
++        ),
++    );
++}
+--- a/src/app/mod.rs
++++ b/src/app/mod.rs
+@@ -4,6 +4,7 @@
+ mod ext;
+ mod imp;
+ mod ipc;
++mod knobs;
+ mod mpris;
+ mod tray;
+ mod video;
+--- a/src/app/video/imp.rs
++++ b/src/app/video/imp.rs
+@@ -67,9 +67,19 @@
+             // render context is created with the Wayland display, so mpv can use
+             // the EGL/dmabuf interop (VAAPI on Mesa) and keep frames on the GPU.
+             // `auto-safe` falls back to software when no safe interop exists.
+-            init.set_property("hwdec", "auto-safe")?;
++            // STREMIO_MPV_HWDEC overrides the default, e.g. `drm_prime` to use the Allwinner Cedar decoder (not in the auto-safe list).
++            let hwdec = env::var("STREMIO_MPV_HWDEC").unwrap_or_else(|_| "auto-safe".to_string());
++            init.set_property("hwdec", hwdec)?;
+             init.set_property("terminal", "yes")?;
+             init.set_property("msg-level", msg_level)?;
++            // Diagnostics: STREMIO_MPV_STATUS=1 prints playback position and dropped frames on the terminal.
++            if env::var("STREMIO_MPV_STATUS").is_ok() {
++                init.set_property("msg-level", "all=error,statusline=status")?;
++                init.set_property(
++                    "term-status-msg",
++                    "STAT ${time-pos} drop=${frame-drop-count} vo_delayed=${vo-delayed-frame-count} dec_drop=${decoder-frame-drop-count} fps=${estimated-vf-fps} hw=${hwdec-current} codec=${video-codec}",
++                )?;
++            }
+             Ok(())
+         })
+         .expect("Failed to create mpv");
+--- a/src/app/video/mod.rs
++++ b/src/app/video/mod.rs
+@@ -21,6 +21,9 @@
+         glib::Object::builder()
+             .property("hexpand", true)
+             .property("vexpand", true)
++            // The default (true) emits `render` on every repaint of the window, so each repaint of the web page above the video
++            // made libmpv draw a full video pass again. Render only when libmpv has a new frame (queue_render in imp.rs).
++            .property("auto-render", false)
+             .build()
+     }
+ }
+@@ -77,6 +80,11 @@
+         );
+     }
+ 
++    /// Diagnostics only (see knobs.rs): set any mpv option/property by name.
++    pub fn debug_mpv(&self, name: &str, value: &str) {
++        self.imp().set_property(name, value);
++    }
++
+     pub fn send_mpv_command(&self, name: String, args: Vec<String>) {
+         let widget = self.imp();
+ 
+@@ -128,8 +136,9 @@
+                     // to `auto-safe`, which uses such an interop when a known-good
+                     // one is available and otherwise falls back to software
+                     // decoding, so playback can never break.
++                    let hwdec_override = std::env::var("STREMIO_MPV_HWDEC").ok();
+                     let value = if name == "hwdec" && value == "auto-copy" {
+-                        "auto-safe"
++                        hwdec_override.as_deref().unwrap_or("auto-safe")
+                     } else {
+                         value
+                     };
+--- a/src/app/webview/mod.rs
++++ b/src/app/webview/mod.rs
+@@ -34,6 +34,36 @@
+         self.imp().webview.set_zoom_level(f64::from(scale) / 100.0);
+     }
+ 
++    /// Diagnostics only (see knobs.rs): change a WebKit rendering option while the page is running.
++    pub fn debug_knob(&self, key: &str, value: &str) {
++        use ext::SettingsExt as _;
++
++        let Some(settings) = webkit::prelude::WebViewExt::settings(&self.imp().webview) else {
++            return;
++        };
++
++        match key {
++            "hwaccel" => {
++                let policy = match value {
++                    "never" => webkit::HardwareAccelerationPolicy::Never,
++                    _ => webkit::HardwareAccelerationPolicy::Always,
++                };
++                settings.set_hardware_acceleration_policy(policy);
++            }
++            "damage" | "skia" => {
++                let name = if key == "damage" {
++                    "UseDamagingInformationForCompositing"
++                } else {
++                    "UseSkiaForComposition"
++                };
++                if let Some(feature) = settings.find_feature(name) {
++                    settings.set_feature_enabled(&feature, value == "1");
++                }
++            }
++            _ => {}
++        }
++    }
++
+     pub fn load_uri(&self, uri: &str) {
+         let widget = self.imp();
+ 

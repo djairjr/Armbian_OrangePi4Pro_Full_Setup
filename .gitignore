@@ -1,0 +1,9 @@
+# Publish only what people need to use and rebuild the project.
+# Everything else (agent notes, session records, vendor documents, research copies, large evidence) stays local.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/docs/
+!/armbian/
+!/packages/

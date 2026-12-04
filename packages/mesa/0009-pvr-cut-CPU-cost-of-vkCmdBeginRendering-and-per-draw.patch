@@ -1,0 +1,266 @@
+From 27795eabeda97ea1cfa4f4c32973ee98af03fa6a Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 10:54:14 -0300
+Subject: [PATCH 9/9] pvr: cut CPU cost of vkCmdBeginRendering and per-draw
+ uploads
+
+Profiling Luanti (Zink on this driver) showed the Zink driver thread at 100% CPU
+inside our driver: with dynamic rendering a render state is built on every
+vkCmdBeginRendering and each one
+
+ - allocated a new SPM scratch buffer (kernel buffer create + mmap) whenever the
+   required size differed from the cached one, which Luanti's many render
+   target sizes made constant;
+ - compiled the SPM end-of-tile program through the whole PCO pipeline.
+
+And every 128 KiB suballocator block that filled up went through buffer
+create/map/destroy, because only one retired block was cached.
+
+Fixes: reuse the cached SPM scratch buffer when it is at least as large as
+requested (it is only used during partial renders, one at a time); cache the
+compiled EOT program per device keyed by its properties (64 entries); keep up
+to 16 retired suballocator blocks per allocator instead of one.
+
+CTS: 37 + 450 sampled api.smoke / dynamic_rendering / renderpass / draw tests:
+126 pass, 0 fail (the rest NotSupported).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_device.c |  5 ++
+ src/imagination/vulkan/pvr_arch_spm.c    | 72 ++++++++++++++++++++++--
+ src/imagination/vulkan/pvr_bo.c          | 25 ++++----
+ src/imagination/vulkan/pvr_bo.h          | 10 +++-
+ src/imagination/vulkan/pvr_device.h      | 18 ++++++
+ src/imagination/vulkan/pvr_spm.c         |  2 +-
+ 6 files changed, 114 insertions(+), 18 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index cbf90b2a8b6..d70020a1a96 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -981,6 +981,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+    device->global_queue_present_count = 0;
+ 
+    simple_mtx_init(&device->rs_mtx, mtx_plain);
++   simple_mtx_init(&device->eot_cache.mtx, mtx_plain);
+    list_inithead(&device->render_states);
+ 
+    *pDevice = pvr_device_to_handle(device);
+@@ -1034,6 +1035,10 @@ err_pvr_finish_null_pages:
+ err_dec_device_count:
+    p_atomic_dec(&device->instance->active_device_count);
+ 
++   for (unsigned i = 0; i < ARRAY_SIZE(device->eot_cache.entries); i++)
++      free(device->eot_cache.entries[i].binary);
++   simple_mtx_destroy(&device->eot_cache.mtx);
++
+    pvr_bo_suballocator_fini(&device->suballoc_vis_test);
+    pvr_bo_suballocator_fini(&device->suballoc_usc);
+    pvr_bo_suballocator_fini(&device->suballoc_transfer);
+diff --git a/src/imagination/vulkan/pvr_arch_spm.c b/src/imagination/vulkan/pvr_arch_spm.c
+index 73808e457e2..e46971fd015 100644
+--- a/src/imagination/vulkan/pvr_arch_spm.c
++++ b/src/imagination/vulkan/pvr_arch_spm.c
+@@ -592,17 +592,79 @@ VkResult pvr_arch_spm_init_eot_state(
+ 
+    memcpy(props.tile_buffer_addrs, tile_buffer_addrs, sizeof(tile_buffer_addrs));
+ 
+-   eot = pvr_usc_eot(device->pdevice->pco_ctx, &props, dev_info);
+-   usc_temp_count = pco_shader_data(eot)->common.temps;
++   /* Look the program up in the device cache: building it runs the whole PCO
++    * pipeline and the same programs are needed again for every render of the
++    * same size/format.
++    */
++   uint32_t key[ARRAY_SIZE(device->eot_cache.entries[0].key)] = { 0 };
++   {
++      unsigned k = 0;
++      key[k++] = props.emit_count;
++      key[k++] = props.num_output_regs;
++      key[k++] = props.msaa_samples;
++      key[k++] = hw_render->output_regs_count;
++      key[k++] = hw_render->sample_count;
++      for (unsigned i = 0; i < total_render_target_used; i++) {
++         key[k++] = pbe_state_words[i][0];
++         key[k++] = pbe_state_words[i][1];
++         key[k++] = (uint32_t)tile_buffer_addrs[i];
++         key[k++] = (uint32_t)(tile_buffer_addrs[i] >> 32);
++      }
++   }
++
++   struct pvr_eot_binary_cache_entry *cached = NULL;
++   const void *eot_binary = NULL;
++   uint32_t eot_binary_size = 0;
++   eot = NULL;
++
++   simple_mtx_lock(&device->eot_cache.mtx);
++   for (unsigned i = 0; i < ARRAY_SIZE(device->eot_cache.entries); i++) {
++      struct pvr_eot_binary_cache_entry *e = &device->eot_cache.entries[i];
++      if (e->valid && !memcmp(e->key, key, sizeof(key))) {
++         cached = e;
++         break;
++      }
++   }
++
++   if (cached) {
++      eot_binary = cached->binary;
++      eot_binary_size = cached->binary_size;
++      usc_temp_count = cached->temps;
++   } else {
++      eot = pvr_usc_eot(device->pdevice->pco_ctx, &props, dev_info);
++      usc_temp_count = pco_shader_data(eot)->common.temps;
++      eot_binary = pco_shader_binary_data(eot);
++      eot_binary_size = pco_shader_binary_size(eot);
++   }
+ 
+    /* TODO: Create a #define in the compiler code to replace the 16. */
+    result = pvr_gpu_upload_usc(device,
+-                               pco_shader_binary_data(eot),
+-                               pco_shader_binary_size(eot),
++                               eot_binary,
++                               eot_binary_size,
+                                16,
+                                &spm_eot_state->usc_eot_program);
+ 
+-   ralloc_free(eot);
++   if (!cached && result == VK_SUCCESS) {
++      struct pvr_eot_binary_cache_entry *e =
++         &device->eot_cache
++             .entries[device->eot_cache.next++ %
++                      ARRAY_SIZE(device->eot_cache.entries)];
++      uint8_t *copy = malloc(eot_binary_size);
++      if (copy) {
++         memcpy(copy, eot_binary, eot_binary_size);
++         free(e->binary);
++         memcpy(e->key, key, sizeof(key));
++         e->binary = copy;
++         e->binary_size = eot_binary_size;
++         e->temps = usc_temp_count;
++         e->valid = true;
++      }
++   }
++
++   simple_mtx_unlock(&device->eot_cache.mtx);
++
++   if (eot)
++      ralloc_free(eot);
+ 
+    if (result != VK_SUCCESS)
+       return result;
+diff --git a/src/imagination/vulkan/pvr_bo.c b/src/imagination/vulkan/pvr_bo.c
+index 1b156c6f50d..7712f10c761 100644
+--- a/src/imagination/vulkan/pvr_bo.c
++++ b/src/imagination/vulkan/pvr_bo.c
+@@ -594,7 +594,8 @@ void pvr_bo_suballocator_init(struct pvr_suballocator *allocator,
+ void pvr_bo_suballocator_fini(struct pvr_suballocator *allocator)
+ {
+    pvr_bo_free(allocator->device, allocator->bo);
+-   pvr_bo_free(allocator->device, allocator->bo_cached);
++   for (uint32_t i = 0; i < allocator->bo_cache_count; i++)
++      pvr_bo_free(allocator->device, allocator->bo_cache[i]);
+ 
+    simple_mtx_destroy(&allocator->mtx);
+ }
+@@ -678,15 +679,17 @@ VkResult pvr_bo_suballoc(struct pvr_suballocator *allocator,
+ 
+    alloc_size = MAX2(aligned_size, ALIGN_POT(allocator->default_size, align));
+ 
+-   if (allocator->bo_cached) {
+-      struct pvr_winsys_bo *bo_cached = allocator->bo_cached->bo;
++   /* Reuse a cached block that is big enough; blocks that are too small for
++    * the current request are destroyed.
++    */
++   while (!allocator->bo && allocator->bo_cache_count) {
++      struct pvr_bo *bo_cached =
++         allocator->bo_cache[--allocator->bo_cache_count];
+ 
+-      if (alloc_size <= bo_cached->size)
+-         allocator->bo = allocator->bo_cached;
++      if (alloc_size <= bo_cached->bo->size)
++         allocator->bo = bo_cached;
+       else
+-         pvr_bo_free(allocator->device, allocator->bo_cached);
+-
+-      allocator->bo_cached = NULL;
++         pvr_bo_free(allocator->device, bo_cached);
+    }
+ 
+    if (!allocator->bo) {
+@@ -735,8 +738,10 @@ void pvr_bo_suballoc_free(struct pvr_suballoc_bo *suballoc_bo)
+    simple_mtx_lock(&suballoc_bo->allocator->mtx);
+ 
+    if (p_atomic_read(&suballoc_bo->bo->ref_count) == 1 &&
+-       !suballoc_bo->allocator->bo_cached) {
+-      suballoc_bo->allocator->bo_cached = suballoc_bo->bo;
++       suballoc_bo->allocator->bo_cache_count <
++          PVR_SUBALLOCATOR_BO_CACHE_MAX) {
++      suballoc_bo->allocator->bo_cache[suballoc_bo->allocator->bo_cache_count++] =
++         suballoc_bo->bo;
+    } else {
+       pvr_bo_free(suballoc_bo->allocator->device, suballoc_bo->bo);
+    }
+diff --git a/src/imagination/vulkan/pvr_bo.h b/src/imagination/vulkan/pvr_bo.h
+index d25d3649e3d..2bf2046bd07 100644
+--- a/src/imagination/vulkan/pvr_bo.h
++++ b/src/imagination/vulkan/pvr_bo.h
+@@ -76,8 +76,14 @@ struct pvr_suballocator {
+ 
+    /* Current buffer object where sub-allocations are made from */
+    struct pvr_bo *bo;
+-   /* Previous buffer that can be used when a new buffer object is needed */
+-   struct pvr_bo *bo_cached;
++   /* Previous buffers (no sub-allocation left in use) that can be reused when a
++    * new buffer object is needed. A small stack: a draw-heavy frame fills many
++    * blocks and, with a single cached block, every other block went through
++    * buffer create/map/destroy kernel calls.
++    */
++#define PVR_SUBALLOCATOR_BO_CACHE_MAX 16
++   struct pvr_bo *bo_cache[PVR_SUBALLOCATOR_BO_CACHE_MAX];
++   uint32_t bo_cache_count;
+    /* Track from where to start the next sub-allocation */
+    uint32_t next_offset;
+ };
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index e485d5868db..d0236ff412e 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -138,6 +138,24 @@ struct pvr_device {
+ 
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+ 
++   /* Compiled SPM end-of-tile programs, keyed by their properties (they only
++    * depend on the framebuffer size, sample count, formats and scratch buffer
++    * address). With dynamic rendering a render state is built on every
++    * vkCmdBeginRendering, and compiling the EOT program each time dominated
++    * the CPU time of draw-heavy applications.
++    */
++   struct pvr_eot_binary_cache {
++      simple_mtx_t mtx;
++      uint32_t next;
++      struct pvr_eot_binary_cache_entry {
++         bool valid;
++         uint32_t key[2 + 3 + PVR_MAX_COLOR_ATTACHMENTS * (2 + 2)];
++         uint8_t *binary;
++         uint32_t binary_size;
++         uint32_t temps;
++      } entries[64];
++   } eot_cache;
++
+    struct pvr_bo_store *bo_store;
+ 
+    struct pvr_bo *robustness_buffer;
+diff --git a/src/imagination/vulkan/pvr_spm.c b/src/imagination/vulkan/pvr_spm.c
+index 5e66a6923e8..db425124401 100644
+--- a/src/imagination/vulkan/pvr_spm.c
++++ b/src/imagination/vulkan/pvr_spm.c
+@@ -184,7 +184,7 @@ VkResult pvr_spm_scratch_buffer_get_buffer(
+     * framebuffers as the scratch buffer is only used during PRs and only one PR
+     * can ever be executed at any one time.
+     */
+-   if (store->head_ref && store->head_ref->size == size) {
++   if (store->head_ref && store->head_ref->size >= size) {
+       buffer = store->head_ref;
+    } else {
+       VkResult result;
+-- 
+2.55.0
+

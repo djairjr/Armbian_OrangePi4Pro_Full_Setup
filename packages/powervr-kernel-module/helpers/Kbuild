@@ -1,0 +1,6 @@
+# DRM helper subsystems the vendor 6.6.98 kernel was built without (CONFIG_DRM_EXEC/DRM_SCHED/DRM_GEM_SHMEM_HELPER are off).
+# Sources are copied verbatim from the same 6.6.98 tree, so they match the running kernel's API.
+obj-m += drm_exec.o drm_shmem_helper.o gpu-sched.o
+drm_shmem_helper-y := drm_gem_shmem_helper.o
+gpu-sched-y := scheduler/sched_main.o scheduler/sched_fence.o scheduler/sched_entity.o
+ccflags-y += -I$(src)/scheduler

@@ -1,0 +1,83 @@
+# Tests and results
+
+Each line says what was run, the result, and who or what observed it. "By eye" means a person watched the TV.
+Hardware tests ran on one Orange Pi 4 Pro (A733, NVMe SSD 15b7:5019, a 2017 Samsung TV that prefers 1366x768).
+
+## 1. Reproducible build (no local patches)
+
+An image was built from `armbian/series/` applied on `armbian/build` only, without any `userpatches`
+(Docker, `BOARD=orangepi4pro BRANCH=vendor RELEASE=trixie BUILD_MINIMAL=yes`). The build ran twice.
+The image was then compared with the board that runs the same configuration.
+
+| Check | Result |
+|---|---|
+| Image build | Pass, both runs (about ten minutes with cached sources). |
+| Kernel config | Pass: 6433 options, 0 differences from the board's `/boot/config-6.6.98-vendor-sun60iw2`. |
+| Kernel patches | Pass: the build log shows the overlay source file added by the series. |
+| `armbianEnv.txt` | Same values. Intended differences: root UUID of each system, `cfg80211.ieee80211_regdom=BR` (country setting, not proposed), `user_overlays=hdmi-1080p` (the board uses it; the image makes it opt-in with `overlays=`). |
+| `initramfs.conf`, console font, console log level, HDMI udev rule, `boot.cmd`, `armbian-ramlog` | Identical to the board. |
+| `a733-hdmi-reenable` script | Identical. |
+| `a733-hdmi-reenable.service`, NVMe initramfs script | Same except one comment line each. |
+| U-Boot `boot0` | Identical (SHA-256 `7f0babc2...`). |
+| U-Boot `boot_package` | Differs from the validated file in 139 bytes (header checksums, build tag, one 128-byte region). Not flashed. |
+| Boot of the new image on hardware | **Not done.** Needs a microSD card so the NVMe system is untouched. |
+
+## 2. Boot and storage (on the board)
+
+| Test | Result |
+|---|---|
+| Six warm reboots with root on NVMe, with the PCIe reset patch | 6 of 6 found the SSD. |
+| Cold starts with NVMe root | Not counted. |
+| Console and graphical session from power-on, SPI U-Boot with the 1080p patch | Pass, by eye. |
+| Same board with an unpatched SPI U-Boot | No picture until the graphical session starts, by eye. This is how the missing patch was found. |
+
+## 3. HDMI and CEC
+
+| Test | Result |
+|---|---|
+| TV with preferred mode 1366x768, forced 1080p60 overlay | Picture works, by eye. |
+| `/dev/cec0` exists with `hdmi_cec_enable=1` | Pass. |
+| `cec-ctl` with the TV | The TV answers. |
+| Picture after the TV drops the link | The re-enable service is installed and in use. No separate test is recorded. |
+
+## 4. Game controllers
+
+| Test | Result |
+|---|---|
+| PS4 pad (054c:09cc) paired over Bluetooth, `scc-daemon` | Buttons and sticks work, by hand. |
+| Kernel with `HIDRAW=y`, `UHID`, `HID_*` drivers booted | Pass. |
+| Other pad drivers | Built, not tested with hardware. |
+
+## 5. Video
+
+| Test | Result |
+|---|---|
+| mpv, H.264 1920x816 24 fps, `vo=dmabuf-wayland`, `hwdec=drm_prime` | 24 fps, 0 dropped, 7% CPU without audio, 16% with audio; confirmed by eye. |
+| Chroma correctness of the dma-buf path | Fixed after a synthetic counter clip and a scanout read-back found wrong chroma and frame order. |
+| Stremio torrent playback | Fails (video area had no GL 3.x context). Not retested. |
+| HEVC, 10-bit | Not tested in this round. |
+
+## 6. Open GPU driver (Vulkan)
+
+Vulkan CTS groups run on the board. The suite was run in samples, never in full.
+
+| Group | Result |
+|---|---|
+| ASTC and ETC2 | 1992 tests: 700 pass, 0 fail. |
+| Dual-source blending | 700 sampled: 444 pass, 0 fail, 256 not supported. |
+| Depth clamp, clip, range | 2587 tests: 135 pass, 0 fail, 2452 not supported. |
+| Timestamps | 419 tests: 366 pass, 53 not supported, 0 fail. |
+| Multiview and occlusion | 1237 tests: 1057 pass, 0 fail, 175 not supported. |
+| Pipeline cache | 1350 sampled: 521 pass, 828 not supported, 0 fail. |
+| Vertex input dynamic state | 476 cases: 130 pass, 346 not supported, 0 fail. |
+| Per-draw CPU cost | 20 000 draws: 1621 ms before, 46 ms after (synthetic). |
+| Desktop on the open stack | GNOME Wayland session works after build a733.15. Builds a733.13 and a733.14 broke the graphical login; the fix is in a733.15. |
+
+Not run: the complete CTS. The driver is not conformant.
+
+## 7. Kernel and packages
+
+| Test | Result |
+|---|---|
+| Kernel `6.6.98` with game controller options and a boot of the board | Pass. Held with `apt-mark hold`. |
+| Verification script after install | 0 failures. |

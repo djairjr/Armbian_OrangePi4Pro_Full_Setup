@@ -1,0 +1,78 @@
+# Boot chain and storage
+
+## Boot chain
+
+1. The SoC boot ROM loads `boot0` from SPI NOR flash, or from the microSD card (8 KiB offset) if the SPI is empty.
+2. `boot0` initializes DRAM and loads `boot_package` (U-Boot 2018.07 plus firmware, device tree and the board
+   configuration). In SPI NOR it sits at offset 0x40000; on the SD card at sector 16400.
+3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, applies device tree overlays, loads the kernel and the initramfs.
+4. The kernel mounts the root file system (SD card or NVMe).
+
+The board has a 16 MiB SPI NOR flash (`/dev/mtd0`). Putting the bootloader in SPI lets the board boot from NVMe
+without an SD card.
+
+## Boot options
+
+`/boot/armbianEnv.txt` of the image:
+
+| Option | Value | Why |
+|---|---|---|
+| `verbosity` | `7` | The default (`1`) hides the kernel console on the serial line and on the TV. |
+| `console` | `both` | Console on serial and HDMI. |
+| `bootlogo` | `true` | Show the boot logo. |
+| `earlycon` | `off` | Turns off the obsolete early printk of the boot script. The 8250 earlycon in `extraargs` replaces it. |
+| `rootdelay=1` (in `extraargs`) | | The NVMe appears late. |
+| `cma=512M` | | Contiguous memory for the display engine and the video decoder. |
+| `panic=5` | | Reboot five seconds after a kernel crash. |
+| `earlycon=uart8250,mmio32,0x02500000` | | Early console on the debug UART. |
+| `coherent_pool=2M` | | Armbian default for this family. |
+| `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Armbian defaults for this family. |
+| `usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u` | | Disable UAS for two USB bridges. The reason was not recorded. |
+
+`overlays=hdmi-1080p` is not set by default. See [hdmi-and-cec.md](hdmi-and-cec.md).
+
+## NVMe
+
+The M.2 slot is PCIe 3.0 x1. The tested SSD (15b7:5019) links at 8 GT/s x1.
+
+Problem: after a warm reset, or when U-Boot reads the kernel from the SSD, the PCIe root port sometimes had no
+device behind it, so the system had no root file system.
+
+Fix, in three parts:
+
+- **Kernel patch** (series patch `0001`): the driver always resets the endpoint (PERST#), restarts the link
+  training and waits for the link. Result: 6 of 6 warm reboots found the SSD. Cold starts were not counted.
+- **initramfs script** `a733-nvme-pcie-recover`: if the root device is missing and the root port has no endpoint, rescan
+  PCIe up to five times.
+- **initramfs content**: `MODULES=most`, because NVMe is a kernel module in this config.
+
+An upstream Armbian patch (`0013`, MSI-X) fixes a different NVMe problem: I/O stalls on SSDs that only support MSI-X.
+Our patch applies on top of it. It was tested without it.
+
+## Flashing U-Boot to SPI
+
+Only do this if you want to boot from NVMe without an SD card. A wrong write can make the board unbootable;
+recovery needs the FEL USB mode.
+
+```bash
+# 1. Back up the whole SPI and keep the file
+sudo cat /dev/mtd0 > spi-backup.bin
+sha256sum spi-backup.bin
+
+# 2. Write only the boot_package region (do not touch boot0)
+sudo flash_erase /dev/mtd0 262144 22
+sudo mtd_debug write /dev/mtd0 262144 $(stat -c%s boot_package.fex) boot_package.fex
+
+# 3. Read back and compare before rebooting
+sudo mtd_debug read /dev/mtd0 262144 $(stat -c%s boot_package.fex) readback.fex
+cmp boot_package.fex readback.fex && echo OK
+```
+
+`boot_package.fex` comes from the build (`linux-u-boot-orangepi4pro-vendor` package, file
+`/usr/lib/linux-u-boot-vendor-orangepi4pro/boot_package.fex`). The package script flashes only when the environment
+variable `FORCE_UBOOT_UPDATE=yes` is set.
+
+Known references: `boot0` is 237568 bytes, SHA-256 `7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07`.
+A `boot_package` with the 1080p patch was validated on hardware (1392640 bytes, SHA-256
+`b926eb7098429512038fd315b286eca3115f7d1cf4cdee92ad031060e3b37723`). The package from a clean rebuild differs from it in
+139 bytes (header checksums, the build tag and one 128-byte region) and has not been flashed yet.

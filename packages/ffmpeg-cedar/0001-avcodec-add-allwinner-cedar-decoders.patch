@@ -1,0 +1,1200 @@
+diff --git a/configure b/configure
+--- a/configure
++++ b/configure
+@@ -1877,6 +1877,7 @@
+ "
+ 
+ EXTERNAL_LIBRARY_NONFREE_LIST="
++    cedar
+     decklink
+     libfdk_aac
+     libtls
+@@ -3528,6 +3529,16 @@
+ libdav1d_decoder_select="atsc_a53 dovi_rpudec"
+ libdavs2_decoder_deps="libdavs2"
+ libdavs2_decoder_select="avs2_parser"
++h264_cedar_decoder_deps="cedar"
++hevc_cedar_decoder_deps="cedar"
++vp9_cedar_decoder_deps="cedar"
++vp8_cedar_decoder_deps="cedar"
++mpeg1_cedar_decoder_deps="cedar"
++mpeg2_cedar_decoder_deps="cedar"
++mpeg4_cedar_decoder_deps="cedar"
++h263_cedar_decoder_deps="cedar"
++flv_cedar_decoder_deps="cedar"
++mjpeg_cedar_decoder_deps="cedar"
+ libfdk_aac_decoder_deps="libfdk_aac"
+ libfdk_aac_encoder_deps="libfdk_aac"
+ libfdk_aac_encoder_select="audio_frame_queue"
+@@ -6907,6 +6918,7 @@
+ enabled libdrm            && check_pkg_config libdrm libdrm xf86drm.h drmGetVersion
+ enabled libdvdnav         && require_pkg_config libdvdnav "dvdnav >= 6.1.1" dvdnav/dvdnav.h dvdnav_open2
+ enabled libdvdread        && require_pkg_config libdvdread "dvdread >= 6.1.2" dvdread/dvd_reader.h DVDOpen2
++enabled cedar             && require cedar vdecoder.h CreateVideoDecoder -lvdecoder -lMemAdapter -lVE -lvideoengine -lcdc_base
+ enabled libfdk_aac        && { check_pkg_config libfdk_aac fdk-aac "fdk-aac/aacenc_lib.h" aacEncOpen ||
+                                { require libfdk_aac fdk-aac/aacenc_lib.h aacEncOpen -lfdk-aac &&
+                                  warn "using libfdk without pkg-config"; } }
+diff --git a/libavcodec/Makefile b/libavcodec/Makefile
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -424,6 +424,16 @@
+ OBJS-$(CONFIG_H264_OMX_ENCODER)        += omx.o
+ OBJS-$(CONFIG_H264_QSV_DECODER)        += qsvdec.o
+ OBJS-$(CONFIG_H264_QSV_ENCODER)        += qsvenc_h264.o
++OBJS-$(CONFIG_H264_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_HEVC_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_VP9_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_VP8_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_MPEG1_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_MPEG2_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_MPEG4_CEDAR_DECODER)      += cedardec.o
++OBJS-$(CONFIG_H263_CEDAR_DECODER)       += cedardec.o
++OBJS-$(CONFIG_FLV_CEDAR_DECODER)        += cedardec.o
++OBJS-$(CONFIG_MJPEG_CEDAR_DECODER)      += cedardec.o
+ OBJS-$(CONFIG_H264_RKMPP_DECODER)      += rkmppdec.o
+ OBJS-$(CONFIG_H264_VAAPI_ENCODER)      += vaapi_encode_h264.o h264_levels.o \
+                                           h2645data.o hw_base_encode_h264.o
+diff --git a/libavcodec/allcodecs.c b/libavcodec/allcodecs.c
+--- a/libavcodec/allcodecs.c
++++ b/libavcodec/allcodecs.c
+@@ -146,6 +146,7 @@
+ extern const FFCodec ff_h263p_encoder;
+ extern const FFCodec ff_h263p_decoder;
+ extern const FFCodec ff_h263_v4l2m2m_decoder;
++extern const FFCodec ff_h264_cedar_decoder;
+ extern const FFCodec ff_h264_decoder;
+ extern const FFCodec ff_h264_v4l2m2m_decoder;
+ extern const FFCodec ff_h264_mediacodec_decoder;
+@@ -155,6 +156,7 @@
+ extern const FFCodec ff_h264_rkmpp_decoder;
+ extern const FFCodec ff_hap_encoder;
+ extern const FFCodec ff_hap_decoder;
++extern const FFCodec ff_hevc_cedar_decoder;
+ extern const FFCodec ff_hevc_decoder;
+ extern const FFCodec ff_hevc_qsv_decoder;
+ extern const FFCodec ff_hevc_rkmpp_decoder;
+@@ -200,10 +202,16 @@
+ extern const FFCodec ff_mobiclip_decoder;
+ extern const FFCodec ff_motionpixels_decoder;
+ extern const FFCodec ff_mpeg1video_encoder;
++extern const FFCodec ff_mpeg1_cedar_decoder;
+ extern const FFCodec ff_mpeg1video_decoder;
+ extern const FFCodec ff_mpeg2video_encoder;
++extern const FFCodec ff_mpeg2_cedar_decoder;
+ extern const FFCodec ff_mpeg2video_decoder;
+ extern const FFCodec ff_mpeg4_encoder;
++extern const FFCodec ff_mpeg4_cedar_decoder;
++extern const FFCodec ff_h263_cedar_decoder;
++extern const FFCodec ff_flv_cedar_decoder;
++extern const FFCodec ff_mjpeg_cedar_decoder;
+ extern const FFCodec ff_mpeg4_decoder;
+ extern const FFCodec ff_mpeg4_v4l2m2m_decoder;
+ extern const FFCodec ff_mpeg4_mmal_decoder;
+@@ -372,9 +380,11 @@
+ extern const FFCodec ff_vp6a_decoder;
+ extern const FFCodec ff_vp6f_decoder;
+ extern const FFCodec ff_vp7_decoder;
++extern const FFCodec ff_vp8_cedar_decoder;
+ extern const FFCodec ff_vp8_decoder;
+ extern const FFCodec ff_vp8_rkmpp_decoder;
+ extern const FFCodec ff_vp8_v4l2m2m_decoder;
++extern const FFCodec ff_vp9_cedar_decoder;
+ extern const FFCodec ff_vp9_decoder;
+ extern const FFCodec ff_vp9_rkmpp_decoder;
+ extern const FFCodec ff_vp9_v4l2m2m_decoder;
+diff --git a/libavcodec/cedardec.c b/libavcodec/cedardec.c
+new file mode 100644
+--- /dev/null
++++ b/libavcodec/cedardec.c
+@@ -0,0 +1,1091 @@
++/*
++ * Allwinner Cedar (libvdecoder) hardware decoders for the A733 (sun60iw2): H.264, HEVC (8/10 bit), VP9, VP8, MPEG-1/2/4.
++ *
++ * The call sequence into the vendor library follows two MIT-licensed projects:
++ *  - github.com/Jiarbuz/a733-zero-copy ((c) 2026 skamagedon): GetVeOpsS(0), CdcMemOpen (not CdcMemSetup), AddVDPlugin from
++ *    libvideoengine, one whole access unit per packet.
++ *  - github.com/matweew/mpv-tsp, cedar/cedardec.c ((c) 2026 Stanislav Matveyev): the findings that made streams decode correctly:
++ *      * nAlignStride = 32 (the VE writes rows padded to 32 pixels; without it widths that are not a multiple of 32 come out wrong),
++ *      * no timestamps are given to the decoder (it drops frames it thinks are late); pictures come out in display order and take
++ *        the smallest pending input timestamp, together with that packet's discard flag (MP4 edit-list pre-roll),
++ *      * High 10 / 4:2:2 / 4:4:4 are refused at init so that players fall back to the software decoder.
++ *
++ * Output has two forms, negotiated through get_format():
++ *  - AV_PIX_FMT_DRM_PRIME (zero copy): the frame carries a duplicate of the picture's dma-buf fd and the picture goes back to the
++ *    decoder only when the last user of the frame releases it (the vendor model: the FBM is the bridge to the display, which
++ *    holds a picture until it is done with it). Offered to applications that ask for it (mpv hwdec).
++ *  - plain NV12 (or P010LE with the experimental out10 mode): the picture is copied into ordinary AVFrame memory.
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later
++ * version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public License for more details.
++ */
++
++#include "config.h"
++#include "config_components.h"
++
++#include <dlfcn.h>
++#include <errno.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/resource.h>
++#include <fcntl.h>
++#ifndef F_DUPFD_CLOEXEC
++#define F_DUPFD_CLOEXEC 1030
++#endif
++#include <unistd.h>
++
++#include <vdecoder.h>
++#include <memoryAdapter.h>
++#include <veAdapter.h>
++
++#include "libavutil/hwcontext.h"
++#include "libavutil/hwcontext_drm.h"
++#include "libavutil/imgutils.h"
++#include "libavutil/log.h"
++#include "libavutil/mem.h"
++#include "libavutil/opt.h"
++#include "libavutil/pixdesc.h"
++#include "libavutil/thread.h"
++#include "libavutil/time.h"
++#include "avcodec.h"
++#include "codec_internal.h"
++#include "decode.h"
++#include "hwconfig.h"
++
++/*
++ * The vendor libraries (libcdc_base, libvdecoder, libvideoengine, the codec plugins) log with printf(), i.e. to STDOUT, and the
++ * level comes from /etc/cedarc.conf (or a chatty default when the file is not visible, as inside a Flatpak). A decoder that
++ * prints to stdout corrupts every program that parses it: ffprobe -print_format json, ffmpeg writing to a pipe, and the Stremio
++ * server, which dies with "Invalid JSON" when its ffprobe output starts with "WARNING: cedarc <AddVDPlugin ...".
++ *
++ * So every call into the vendor code is bracketed: GLOBAL_LOG_LEVEL (an exported variable of libcdc_base) is set above the
++ * highest level used (7 = error), and, for what is printed anyway (the library re-reads the level from cedarc.conf inside
++ * InitializeVideoDecoder), the libc variable "stdout" is pointed at stderr for the duration of the call. glibc's printf() reads
++ * that variable. A depth counter under a mutex keeps several decoders/threads from restoring a stale value.
++ */
++static pthread_mutex_t cedar_log_lock = PTHREAD_MUTEX_INITIALIZER;
++static int cedar_log_depth;
++static FILE *cedar_saved_stdout;
++static unsigned *cedar_log_level;
++
++static void cedar_vendor_enter(void)
++{
++    pthread_mutex_lock(&cedar_log_lock);
++    if (!cedar_log_level)
++        cedar_log_level = dlsym(RTLD_DEFAULT, "GLOBAL_LOG_LEVEL");
++    if (cedar_log_level)
++        *cedar_log_level = 7;
++    if (cedar_log_depth++ == 0) {
++        cedar_saved_stdout = stdout;
++        stdout = stderr;
++    }
++    pthread_mutex_unlock(&cedar_log_lock);
++}
++
++static void cedar_vendor_leave(void)
++{
++    pthread_mutex_lock(&cedar_log_lock);
++    if (--cedar_log_depth == 0)
++        stdout = cedar_saved_stdout;
++    if (cedar_log_level)
++        *cedar_log_level = 7;
++    pthread_mutex_unlock(&cedar_log_lock);
++}
++
++#define CEDAR_CALL(call) ({ cedar_vendor_enter(); __typeof__(call) cedar_r_ = (call); cedar_vendor_leave(); cedar_r_; })
++#define CEDAR_CALLV(call) do { cedar_vendor_enter(); call; cedar_vendor_leave(); } while (0)
++
++/* Vendor entry points. The macros take the name of the function, so the body below is unchanged. */
++#define AddVDPlugin()                            CEDAR_CALLV(AddVDPlugin())
++#define MemAdapterGetOpsS()                      CEDAR_CALL(MemAdapterGetOpsS())
++#define GetVeOpsS(a)                             CEDAR_CALL(GetVeOpsS(a))
++#define CreateVideoDecoder()                     CEDAR_CALL(CreateVideoDecoder())
++#define DestroyVideoDecoder(a)                   CEDAR_CALLV(DestroyVideoDecoder(a))
++#define InitializeVideoDecoder(a, b, c)          CEDAR_CALL(InitializeVideoDecoder(a, b, c))
++#define ResetVideoDecoder(a)                     CEDAR_CALLV(ResetVideoDecoder(a))
++#define DecodeVideoStream(a, b, c, d, e)         CEDAR_CALL(DecodeVideoStream(a, b, c, d, e))
++#define RequestPicture(a, b)                     CEDAR_CALL(RequestPicture(a, b))
++#define ReturnPicture(a, b)                      CEDAR_CALL(ReturnPicture(a, b))
++#define RequestVideoStreamBuffer(a, b, c, d, e, f, g) CEDAR_CALL(RequestVideoStreamBuffer(a, b, c, d, e, f, g))
++#define SubmitVideoStreamData(a, b, c)           CEDAR_CALL(SubmitVideoStreamData(a, b, c))
++#define GetVideoFbmBufInfo(a)                    CEDAR_CALL(GetVideoFbmBufInfo(a))
++#define SetVideoFbmBufAddress(a, b, c)           CEDAR_CALL(SetVideoFbmBufAddress(a, b, c))
++#define SetVideoFbmBufRelease(a)                 CEDAR_CALL(SetVideoFbmBufRelease(a))
++#define CdcMemOpen(a)                            CEDAR_CALL(CdcMemOpen(a))
++#define CdcMemClose(a)                           CEDAR_CALLV(CdcMemClose(a))
++#define CdcMemPalloc(a, b, c, d)                 CEDAR_CALL(CdcMemPalloc(a, b, c, d))
++#define CdcMemPfree(a, b, c, d)                  CEDAR_CALLV(CdcMemPfree(a, b, c, d))
++#define CdcMemGetPhysicAddress(a, b)             CEDAR_CALL(CdcMemGetPhysicAddress(a, b))
++#define CdcMemFlushCache(a, b, c)                CEDAR_CALLV(CdcMemFlushCache(a, b, c))
++
++#define CEDAR_FOURCC_NV12   0x3231564E  /* DRM_FORMAT_NV12 ('N','V','1','2'); drm_fourcc.h is not on the include path */
++#define CEDAR_MOD_LINEAR    0           /* DRM_FORMAT_MOD_LINEAR */
++#define CEDAR_DRM_BUFFERS   14          /* frame buffers when pictures are handed to the display, which holds several of them */
++#define CEDAR_DRM_HOLD      6          /* pictures the display may hold at the same time */
++
++#define CEDAR_OPS_TYPE_AW   0   /* GetVeOpsS(0): H.264/H.265 engine */
++#define CEDAR_MAX_FBM       32  /* frame buffers we may register */
++#define MAX_PENDING         64  /* packets in flight in the decoder */
++#define IDLE_BUSY_STEPS     64  /* iterations without progress before waiting between steps */
++#define IDLE_STALL_STEPS    4000/* iterations (about 4 s) without any progress before giving up */
++
++typedef struct CedarPktInfo {
++    int64_t pts;
++    int discard;
++} CedarPktInfo;
++
++/*
++ * State shared by the decoder and the frames it exported. A frame can outlive the decoder (the display releases it later), so the
++ * state is reference counted; "dec" is cleared when the decoder closes, "generation" changes when the decoder is flushed (the
++ * pictures given out before the flush no longer belong to the decoder and must not be returned).
++ */
++#define CEDAR_FDC 192
++typedef struct CedarShared {
++    pthread_mutex_t lock;
++    VideoDecoder *dec;
++    unsigned generation;
++    /* One exported fd per Cedar picture buffer, kept for the life of the buffer. Consumers (mpv's dmabuf-wayland) identify a buffer by
++     * the fd NUMBER and reuse their wl_buffer for it, so the same number must always mean the same dma-buf. A dup() per frame gives
++     * recycled numbers that name different buffers over time, and the display then shows old pictures. The fds live here, so they are
++     * closed only when the last exported frame and the decoder are gone. */
++    int      fdc_src[CEDAR_FDC];
++    int64_t  fdc_phys[CEDAR_FDC];
++    int      fdc_fd[CEDAR_FDC];
++    char     fdc_valid[CEDAR_FDC];
++    int      fdc_n, fdc_head, fdc_hint;
++} CedarShared;
++
++/* What the buffer of an exported frame needs in order to give the picture back. */
++typedef struct CedarFrameRef {
++    AVBufferRef *shared;
++    VideoPicture *pic;
++    unsigned generation;
++    int fd;                         /* our duplicate of the picture's dma-buf */
++} CedarFrameRef;
++
++typedef struct CedarContext {
++    AVClass *class;
++    AVBufferRef *shared_ref;        /* CedarShared */
++    int drm_out;                    /* frames are exported as AV_PIX_FMT_DRM_PRIME (negotiated in init) */
++    AVBufferRef *drm_dev;           /* DRM device context for the frames context */
++    AVBufferRef *frames_ref;        /* DRM frames context given to the exported frames */
++    int frames_w, frames_h;
++    int cedar_fmt;                  /* VIDEO_CODEC_FORMAT_* */
++    int gpu_buf;                    /* client-provided frame buffers ("new display" mode, bGpuBufValid = 1); see opt_clientbuf */
++    int fbm_ready;                  /* the client buffers were registered */
++    void *fbm_bufs[CEDAR_MAX_FBM];  /* the registered buffers (virtual addresses) */
++    int nb_fbm_bufs;
++    void *veops;                    /* ve ops given to the memory adapter */
++    int is10;                       /* 10-bit stream */
++    int out10;                      /* deliver 10-bit P010LE (experimental); default: 8-bit NV12 for every stream */
++    VideoDecoder *dec;
++    struct ScMemOpsS *memops;
++    AVPacket *pkt;                  /* packet waiting for room in the Cedar stream buffer */
++    int pkt_pending;
++    int eof;                        /* all input was submitted */
++    CedarPktInfo pending[MAX_PENDING];
++    int nb_pending;
++    int64_t nb_submitted, nb_pictures, nb_discarded, nb_no_pts;
++    int opt_fbuf;                   /* option: frame buffers (0 = library default) */
++    int opt_framepkg;               /* option: submit frame packages instead of a byte stream */
++    int opt_smooth;                 /* option: decode-smooth frame buffers */
++    int opt_clientbuf;              /* option: HEVC with client-allocated frame buffers (bGpuBufValid = 1); default: library buffers */
++} CedarContext;
++
++static AVOnce plugins_once = AV_ONCE_INIT;
++
++static void load_plugins(void)
++{
++    AddVDPlugin();                  /* the codec plugins next to libvideoengine.so */
++}
++
++/* High 10 / 4:2:2 / 4:4:4 H.264 (profile_idc 110/122/244/44) are beyond the hardware. */
++static int profile_supported(AVCodecContext *avctx)
++{
++    const uint8_t *p = avctx->extradata;
++    int size = avctx->extradata_size, profile = -1;
++
++    if (size >= 2 && p[0] == 1) {                       /* avcC */
++        profile = p[1];
++    } else {                                            /* Annex B: find the SPS */
++        for (int i = 0; i + 4 < size; i++)
++            if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1 && (p[i + 3] & 0x1f) == 7) {
++                profile = p[i + 4];
++                break;
++            }
++    }
++    if (profile < 0 && avctx->profile > 0)
++        profile = avctx->profile & 0xff;
++    return profile < 0 || profile <= 100;
++}
++
++/* Bit depth / chroma format that the stream announces, as far as it is known before decoding (-1: unknown). */
++static void stream_format(AVCodecContext *avctx, int *depth, int *chroma_ok)
++{
++    *depth = 8;
++    *chroma_ok = 1;
++    switch (avctx->pix_fmt) {
++    case AV_PIX_FMT_NONE:
++    case AV_PIX_FMT_YUV420P:
++    case AV_PIX_FMT_YUVJ420P:
++        break;
++    case AV_PIX_FMT_YUV420P10LE:
++        *depth = 10;
++        break;
++    default:                                            /* 4:2:2, 4:4:4, 12 bit, ...: not in the hardware */
++        *chroma_ok = 0;
++    }
++}
++
++/* Choose the Cedar codec for this stream; AVERROR(ENOSYS) makes the caller fall back to the software decoder. */
++static int codec_setup(AVCodecContext *avctx, CedarContext *c)
++{
++    int depth, chroma_ok;
++
++    stream_format(avctx, &depth, &chroma_ok);
++    if (!chroma_ok) {
++        av_log(avctx, AV_LOG_VERBOSE, "pixel format %s is not supported by the hardware; falling back\n",
++               av_get_pix_fmt_name(avctx->pix_fmt));
++        return AVERROR(ENOSYS);
++    }
++
++    switch (avctx->codec_id) {
++    case AV_CODEC_ID_H264:
++        if (!profile_supported(avctx) || depth != 8) {
++            av_log(avctx, AV_LOG_VERBOSE, "H.264 profile not supported by the hardware; falling back\n");
++            return AVERROR(ENOSYS);
++        }
++        c->cedar_fmt = VIDEO_CODEC_FORMAT_H264;
++        break;
++    case AV_CODEC_ID_HEVC: {
++        const uint8_t *p = avctx->extradata;
++        if (avctx->extradata_size >= 23 && p[0] == 1) {         /* hvcC */
++            int profile = p[1] & 0x1f, chroma = p[16] & 3, bd = (p[17] & 7) + 8;
++            if ((profile != 1 && profile != 2) || chroma != 1 || (bd != 8 && bd != 10)) {
++                av_log(avctx, AV_LOG_VERBOSE, "HEVC profile %d chroma %d depth %d not supported by the hardware; falling back\n",
++                       profile, chroma, bd);
++                return AVERROR(ENOSYS);
++            }
++            depth = bd;
++        }
++        c->cedar_fmt = VIDEO_CODEC_FORMAT_H265;
++        /*
++         * libcedarc 1.0.7 decodes HEVC (8 and 10 bit) into its own frame buffers (bGpuBufValid = 0), exactly like H.264: the
++         * pictures carry a valid dma-buf fd and, for 10 bit, the library allocates the low-2-bit area itself. The earlier belief that
++         * the HEVC engine "only works with client buffers" came from libcedarc-dev 1.0.4, whose libfbm.so corrupts the heap in that
++         * mode (fixed in 1.0.7, verified with the vendor demo and a minimal libvdecoder harness). The client-buffer path is kept
++         * behind the "client_buffers" option for comparison.
++         */
++        c->gpu_buf   = c->opt_clientbuf;
++        break;
++    }
++    case AV_CODEC_ID_VP9:
++        if (avctx->profile == 2 || avctx->profile == 3)         /* VP9 profiles 2/3 are 10/12-bit */
++            depth = avctx->profile == 2 ? 10 : 12;
++        if (depth != 8 && depth != 10)
++            return AVERROR(ENOSYS);
++        c->cedar_fmt = VIDEO_CODEC_FORMAT_VP9;
++        break;
++    case AV_CODEC_ID_VP8:       c->cedar_fmt = VIDEO_CODEC_FORMAT_VP8;   break;
++    case AV_CODEC_ID_MPEG1VIDEO:c->cedar_fmt = VIDEO_CODEC_FORMAT_MPEG1; break;
++    case AV_CODEC_ID_MPEG2VIDEO:c->cedar_fmt = VIDEO_CODEC_FORMAT_MPEG2; break;
++    /* Measured on the A733 library: MPEG-4 part 2 (ASP) only decodes with the XVID format id; VIDEO_CODEC_FORMAT_MPEG4 returns no pictures. */
++    case AV_CODEC_ID_MPEG4:     c->cedar_fmt = VIDEO_CODEC_FORMAT_XVID;  break;
++    case AV_CODEC_ID_H263:      c->cedar_fmt = VIDEO_CODEC_FORMAT_H263;  break;
++    case AV_CODEC_ID_FLV1:      c->cedar_fmt = VIDEO_CODEC_FORMAT_SORENSSON_H263; break;
++    case AV_CODEC_ID_MJPEG:     c->cedar_fmt = VIDEO_CODEC_FORMAT_MJPEG; break;
++    default:
++        return AVERROR(ENOSYS);
++    }
++    if (getenv("CEDAR_FMT"))                        /* experiment: override the Cedar codec format (hex) */
++        c->cedar_fmt = (int)strtol(getenv("CEDAR_FMT"), NULL, 0);
++    c->is10  = depth == 10;
++    c->out10 = c->is10 && getenv("CEDAR_P010");
++    return 0;
++}
++
++static void cedar_shared_free(void *opaque, uint8_t *data)
++{
++    CedarShared *s = (CedarShared *)data;
++
++    for (int k = 0; k < s->fdc_n; k++)
++        close(s->fdc_fd[k]);
++
++    pthread_mutex_destroy(&s->lock);
++    av_free(s);
++}
++
++/* The last user of an exported frame is done with it: give the picture back to the decoder, if the decoder still wants it. */
++static void cedar_frame_free(void *opaque, uint8_t *data)
++{
++    CedarFrameRef *r = opaque;
++    CedarShared *s = (CedarShared *)r->shared->data;
++
++    pthread_mutex_lock(&s->lock);
++    if (s->dec && s->generation == r->generation)
++        ReturnPicture(s->dec, r->pic);
++    pthread_mutex_unlock(&s->lock);
++    if (r->fd >= 0)
++        close(r->fd);
++    av_buffer_unref(&r->shared);
++    av_free(data);                          /* the AVDRMFrameDescriptor */
++    av_free(r);
++}
++
++/* A frames context describing the exported frames, so that consumers see a normal hardware frame. Not fatal if it cannot be made. */
++static void cedar_update_frames_ctx(AVCodecContext *avctx, int width, int height)
++{
++    CedarContext *c = avctx->priv_data;
++    AVHWFramesContext *fc;
++    AVBufferRef *ref;
++
++    if (c->frames_ref && c->frames_w == width && c->frames_h == height)
++        return;
++    av_buffer_unref(&c->frames_ref);
++    if (!c->drm_dev) {
++        if (avctx->hw_device_ctx)
++            c->drm_dev = av_buffer_ref(avctx->hw_device_ctx);
++        else if (av_hwdevice_ctx_create(&c->drm_dev, AV_HWDEVICE_TYPE_DRM, "/dev/dri/renderD128", NULL, 0) < 0)
++            c->drm_dev = NULL;
++    }
++    if (!c->drm_dev)
++        return;
++    ref = av_hwframe_ctx_alloc(c->drm_dev);
++    if (!ref)
++        return;
++    fc = (AVHWFramesContext *)ref->data;
++    fc->format    = AV_PIX_FMT_DRM_PRIME;
++    fc->sw_format = AV_PIX_FMT_NV12;
++    fc->width     = width;
++    fc->height    = height;
++    if (av_hwframe_ctx_init(ref) < 0) {
++        av_buffer_unref(&ref);
++        return;
++    }
++    c->frames_ref = ref;
++    c->frames_w   = width;
++    c->frames_h   = height;
++}
++
++
++/* Invalidate the cache (the reset may recreate the picture buffers); the fds stay open until the shared state is freed. */
++static void cedar_fdcache_invalidate(CedarShared *s)
++{
++    pthread_mutex_lock(&s->lock);
++    memset(s->fdc_valid, 0, sizeof(s->fdc_valid));
++    pthread_mutex_unlock(&s->lock);
++}
++
++/* An fd for the picture's dma-buf whose number is stable for as long as the buffer lives, and is not reused soon after it is closed. */
++static int cedar_export_fd(CedarShared *s, const VideoPicture *pic)
++{
++    struct rlimit rl;
++    long lim = 900;
++    int fd = -1, slot;
++
++    pthread_mutex_lock(&s->lock);
++    for (int i = 0; i < s->fdc_n; i++) {
++        if (s->fdc_valid[i] && s->fdc_src[i] == pic->nBufFd && s->fdc_phys[i] == (int64_t)pic->phyYBufAddr) {
++            fd = s->fdc_fd[i];
++            goto out;
++        }
++    }
++    if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && (long)rl.rlim_cur - 16 < lim)
++        lim = (long)rl.rlim_cur - 16;
++    if (s->fdc_hint < 200 || s->fdc_hint > lim)
++        s->fdc_hint = 200;
++    fd = fcntl(pic->nBufFd, F_DUPFD_CLOEXEC, s->fdc_hint);
++    if (fd < 0)
++        goto out;
++    s->fdc_hint = fd + 1;
++    if (s->fdc_n < CEDAR_FDC) {
++        slot = s->fdc_n++;
++    } else {                                        /* ring: drop the oldest entry */
++        slot = s->fdc_head;
++        s->fdc_head = (s->fdc_head + 1) % CEDAR_FDC;
++        close(s->fdc_fd[slot]);
++    }
++    s->fdc_src[slot]   = pic->nBufFd;
++    s->fdc_phys[slot]  = (int64_t)pic->phyYBufAddr;
++    s->fdc_fd[slot]    = fd;
++    s->fdc_valid[slot] = 1;
++out:
++    pthread_mutex_unlock(&s->lock);
++    return fd;
++}
++
++/*
++ * Hand the picture's dma-buf to the application instead of copying it. The picture stays with the frame until the frame is
++ * released. Geometry follows the decoder's own layout: nHeight is the padded height, the chroma plane starts at pData1 - pData0,
++ * and the visible size is smaller than the buffer, which the importer handles through width/height and the pitch.
++ */
++static int cedar_export_drm(AVCodecContext *avctx, AVFrame *frame, VideoPicture *pic, int stride, int width, int height)
++{
++    CedarContext *c = avctx->priv_data;
++    CedarShared *s = (CedarShared *)c->shared_ref->data;
++    AVDRMFrameDescriptor *desc;
++    CedarFrameRef *ref;
++    AVBufferRef *buf;
++    int fd;
++
++    if (pic->nBufFd < 0) {
++        av_log(avctx, AV_LOG_ERROR, "the Cedar picture has no dma-buf fd\n");
++        return AVERROR_EXTERNAL;
++    }
++    fd = cedar_export_fd(s, pic);
++    if (fd < 0)
++        return AVERROR(errno);
++    if (getenv("CEDAR_DEBUG") && c->nb_pictures < 4) {      /* check that the exported fd really shows what the decoder wrote */
++        const size_t chroma = pic->pData1 - pic->pData0;
++        uint8_t *m = mmap(NULL, pic->nBufSize, PROT_READ, MAP_SHARED, fd, 0);
++        if (m != MAP_FAILED) {
++            size_t nz = 0, n = 4096;
++            for (size_t i = 0; i < n; i++)
++                nz += m[chroma + i] != 0;
++            av_log(avctx, AV_LOG_WARNING, "CEDARDBG fd=%d size=%d stride=%d lineStride=%d w=%d h=%d chroma_off=%zu phys_off=%ld "
++                   "Y_match=%d C_match=%d C_nonzero_in_fd=%zu/4096 first_fd=%02x%02x first_C_fd=%02x%02x first_C_virt=%02x%02x\n",
++                   pic->nBufFd, pic->nBufSize, stride, pic->nLineStride, pic->nWidth, pic->nHeight, chroma,
++                   (long)(pic->phyCBufAddr - pic->phyYBufAddr),
++                   !memcmp(m, pic->pData0, 4096), !memcmp(m + chroma, pic->pData1, 4096), nz,
++                   m[0], m[1], m[chroma], m[chroma + 1], ((uint8_t *)pic->pData1)[0], ((uint8_t *)pic->pData1)[1]);
++            munmap(m, pic->nBufSize);
++        } else {
++            av_log(avctx, AV_LOG_WARNING, "CEDARDBG mmap of the dma-buf failed: %s\n", strerror(errno));
++        }
++    }
++    desc = av_mallocz(sizeof(*desc));
++    ref  = av_mallocz(sizeof(*ref));
++    if (!desc || !ref) {
++        av_free(desc);
++        av_free(ref);
++        return AVERROR(ENOMEM);
++    }
++    desc->nb_objects                = 1;
++    desc->objects[0].fd             = fd;
++    desc->objects[0].size           = pic->nBufSize;
++    /* The buffer is linear. Some importers (mutter/Mesa EGL on this stack) only list NV12 with the implicit modifier
++     * (DRM_FORMAT_MOD_INVALID), and Wayland clients such as mpv's dmabuf-wayland need an exact format+modifier match. */
++    desc->objects[0].format_modifier = getenv("CEDAR_DRM_MODIFIER_LINEAR") ? CEDAR_MOD_LINEAR : 0x00ffffffffffffffULL /* DRM_FORMAT_MOD_INVALID */;
++    desc->nb_layers                 = 1;
++    desc->layers[0].format          = getenv("CEDAR_NV21") ? 0x3132564E /* DRM_FORMAT_NV21: TEST only */ : CEDAR_FOURCC_NV12;
++    desc->layers[0].nb_planes       = 2;
++    desc->layers[0].planes[0].object_index = 0;
++    desc->layers[0].planes[0].offset       = 0;
++    desc->layers[0].planes[0].pitch        = stride;
++    desc->layers[0].planes[1].object_index = 0;
++    desc->layers[0].planes[1].offset       = pic->pData1 - pic->pData0;
++    desc->layers[0].planes[1].pitch        = stride;
++
++    pthread_mutex_lock(&s->lock);
++    ref->generation = s->generation;
++    pthread_mutex_unlock(&s->lock);
++    ref->shared = av_buffer_ref(c->shared_ref);
++    ref->pic    = pic;
++    ref->fd     = -1;                         /* the fd belongs to the shared state */
++    buf = ref->shared ? av_buffer_create((uint8_t *)desc, sizeof(*desc), cedar_frame_free, ref, AV_BUFFER_FLAG_READONLY) : NULL;
++    if (!buf) {
++        av_buffer_unref(&ref->shared);
++        av_free(desc);
++        av_free(ref);
++        return AVERROR(ENOMEM);
++    }
++
++    int fh = height, crop_b = 0;
++    cedar_update_frames_ctx(avctx, width, fh);
++    if (c->frames_ref)
++        frame->hw_frames_ctx = av_buffer_ref(c->frames_ref);
++    frame->buf[0]  = buf;
++    frame->data[0] = (uint8_t *)desc;
++    frame->format  = AV_PIX_FMT_DRM_PRIME;
++    frame->width   = width;
++    frame->height  = fh;
++    frame->crop_bottom = crop_b;
++    return 0;
++}
++
++static av_cold int cedar_close(AVCodecContext *avctx)
++{
++    CedarContext *c = avctx->priv_data;
++
++    av_log(avctx, AV_LOG_VERBOSE, "%"PRId64" packets, %"PRId64" pictures (%"PRId64" discarded, %"PRId64" without pts)\n",
++           c->nb_submitted, c->nb_pictures, c->nb_discarded, c->nb_no_pts);
++    if (c->shared_ref) {                    /* exported frames that are still alive must not call into the decoder any more */
++        CedarShared *s = (CedarShared *)c->shared_ref->data;
++        pthread_mutex_lock(&s->lock);
++        s->dec = NULL;
++        pthread_mutex_unlock(&s->lock);
++    }
++    if (c->dec) {
++        if (c->fbm_ready)
++            SetVideoFbmBufRelease(c->dec);
++        DestroyVideoDecoder(c->dec);
++    }
++    c->dec = NULL;
++    av_buffer_unref(&c->shared_ref);
++    av_buffer_unref(&c->frames_ref);
++    av_buffer_unref(&c->drm_dev);
++    for (int i = 0; i < c->nb_fbm_bufs; i++)
++        CdcMemPfree(c->memops, c->fbm_bufs[i], c->veops, NULL);
++    c->nb_fbm_bufs = 0;
++    if (c->memops)
++        CdcMemClose(c->memops);
++    c->memops = NULL;
++    av_packet_free(&c->pkt);
++    return 0;
++}
++
++static av_cold int cedar_init(AVCodecContext *avctx)
++{
++    CedarContext *c = avctx->priv_data;
++    VideoStreamInfo si;
++    VConfig vc;
++
++    int ret = codec_setup(avctx, c);
++    if (ret < 0)
++        return ret;
++    ff_thread_once(&plugins_once, load_plugins);
++
++    c->pkt = av_packet_alloc();
++    if (!c->pkt)
++        return AVERROR(ENOMEM);
++
++    c->memops = MemAdapterGetOpsS();
++    if (!c->memops || CdcMemOpen(c->memops) != 0) {
++        c->memops = NULL;
++        av_log(avctx, AV_LOG_ERROR, "could not open the Cedar memory adapter (is /dev/dma_heap/system accessible?)\n");
++        return AVERROR_EXTERNAL;
++    }
++    c->dec = CreateVideoDecoder();
++    if (!c->dec) {
++        av_log(avctx, AV_LOG_ERROR, "CreateVideoDecoder failed\n");
++        return AVERROR_EXTERNAL;
++    }
++    {
++        CedarShared *s = av_mallocz(sizeof(*s));
++        if (!s)
++            return AVERROR(ENOMEM);
++        pthread_mutex_init(&s->lock, NULL);
++        s->dec = c->dec;
++        c->shared_ref = av_buffer_create((uint8_t *)s, sizeof(*s), cedar_shared_free, NULL, 0);
++        if (!c->shared_ref) {
++            pthread_mutex_destroy(&s->lock);
++            av_free(s);
++            return AVERROR(ENOMEM);
++        }
++    }
++
++    /*
++     * Offer the display a zero-copy format. The application's get_format() picks it only when it can use it (mpv with a drmprime
++     * hwdec); everything else gets NV12 as before. 10-bit output (experimental) is always copied.
++     */
++    {
++        enum AVPixelFormat fmts[3] = { AV_PIX_FMT_NONE, AV_PIX_FMT_NONE, AV_PIX_FMT_NONE };
++        if (c->out10) {
++            fmts[0] = AV_PIX_FMT_P010LE;
++        } else {
++            fmts[0] = AV_PIX_FMT_DRM_PRIME;
++            fmts[1] = AV_PIX_FMT_NV12;
++        }
++        avctx->pix_fmt = ff_get_format(avctx, fmts);
++        c->drm_out = avctx->pix_fmt == AV_PIX_FMT_DRM_PRIME;
++        if (getenv("CEDAR_FORCE_DRM_PRIME") && !c->out10) {     /* TEST: export DRM_PRIME whatever the application negotiated */
++            avctx->pix_fmt = AV_PIX_FMT_DRM_PRIME;
++            c->drm_out     = 1;
++        }
++    }
++
++    memset(&si, 0, sizeof(si));
++    si.eCodecFormat    = c->cedar_fmt;
++    if (avctx->codec_id != AV_CODEC_ID_H264 && avctx->codec_id != AV_CODEC_ID_HEVC && avctx->extradata_size > 0) {
++        si.pCodecSpecificData    = (char *)avctx->extradata;
++        si.nCodecSpecificDataLen = avctx->extradata_size;
++    }
++    if (avctx->framerate.num > 0 && avctx->framerate.den > 0)
++        si.nFrameRate = (int)(1000.0 * avctx->framerate.num / avctx->framerate.den);
++    si.nWidth          = avctx->width;
++    si.nHeight         = avctx->height;
++    si.bIsFramePackage = c->opt_framepkg;
++    if (getenv("CEDAR_H265_REFS"))
++        si.h265ReferencePictureNum = atoi(getenv("CEDAR_H265_REFS"));       /* 1: one access unit per submitted packet */
++
++    memset(&vc, 0, sizeof(vc));
++    vc.memops                            = c->memops;
++    vc.veOpsS                            = GetVeOpsS(CEDAR_OPS_TYPE_AW);
++    vc.eOutputPixelFormat                = c->out10 ? PIXEL_FORMAT_P010_UV : PIXEL_FORMAT_NV12;
++    vc.bConvertVp910bitTo8bit            = 0;
++    vc.bGpuBufValid                      = c->gpu_buf;
++    c->veops                             = vc.veOpsS;
++    vc.nAlignStride                      = 32;  /* the VE writes 32-aligned rows */
++    vc.nDeInterlaceHoldingFrameBufferNum = 2;
++    vc.nDisplayHoldingFrameBufferNum     = c->drm_out ? CEDAR_DRM_HOLD : 2;
++    vc.nRotateHoldingFrameBufferNum      = 0;
++    vc.nDecodeSmoothFrameBufferNum       = c->opt_smooth;
++    if (c->opt_fbuf)
++        vc.nFrameBufferNum               = c->opt_fbuf;
++    else if (c->drm_out)
++        vc.nFrameBufferNum               = CEDAR_DRM_BUFFERS;
++
++    /* EXPERIMENT knobs (environment), mirroring what the vendor OMX component passes. */
++    if (getenv("CEDAR_NOVEOPS"))   vc.veOpsS = NULL;
++    if (getenv("CEDAR_DEINT"))     vc.nDeInterlaceHoldingFrameBufferNum = atoi(getenv("CEDAR_DEINT"));
++    if (getenv("CEDAR_DISPHOLD"))  vc.nDisplayHoldingFrameBufferNum = atoi(getenv("CEDAR_DISPHOLD"));
++    if (getenv("CEDAR_DISPERR"))   vc.bDispErrorFrame = atoi(getenv("CEDAR_DISPERR"));
++    if (getenv("CEDAR_OUTFMT"))    vc.eOutputPixelFormat = atoi(getenv("CEDAR_OUTFMT"));
++    if (InitializeVideoDecoder(c->dec, &si, &vc) != 0) {
++        av_log(avctx, AV_LOG_ERROR, "InitializeVideoDecoder failed\n");
++        return AVERROR_EXTERNAL;
++    }
++    av_log(avctx, AV_LOG_VERBOSE, "Allwinner Cedar decoder ready (%s, %s, frame_package=%d smooth=%d buffers=%d)\n",
++           avctx->codec->name, av_get_pix_fmt_name(avctx->pix_fmt), c->opt_framepkg, c->opt_smooth, c->opt_fbuf);
++    return 0;
++}
++
++
++/*
++ * Client-provided frame buffers (option client_buffers, HEVC only). With bGpuBufValid = 1, after the library has parsed the
++ * first SPS it describes the buffers it wants (GetVideoFbmBufInfo) and waits until the client registers them with
++ * SetVideoFbmBufAddress (dma-buf fd, virtual and physical address of each NV12/P010 buffer). This is the sequence the vendor OMX
++ * component performs in its zero-copy modes; the picture fields follow what it passes. It is NOT required for HEVC with
++ * libcedarc 1.0.7 (see codec_setup()).
++ */
++static int cedar_setup_fbm(AVCodecContext *avctx)
++{
++    CedarContext *c = avctx->priv_data;
++    FbmBufInfo *fi = GetVideoFbmBufInfo(c->dec);
++
++    if (!fi)
++        return 0;                                   /* not known yet */
++    if (fi->nBufNum <= 0 || fi->nBufNum > CEDAR_MAX_FBM) {
++        av_log(avctx, AV_LOG_ERROR, "Cedar asks for %d frame buffers\n", fi->nBufNum);
++        return AVERROR_EXTERNAL;
++    }
++    /*
++     * Layout from Allwinner's CedarC (fbm.c, "bGpuBufValid" branch): the 8-bit NV12 planes come first; a 10-bit stream
++     * additionally needs an area with the two low bits of every sample, placed right after them
++     * (nLower2BitBufOffset), with its own stride, ((W + 3) / 4 + 31) & ~31. Without that area the engine writes past the
++     * end of the buffer. AFBC (compressed) buffers have yet another layout and are not supported here.
++     */
++    int stride = fi->nBufWidth;
++    int height = fi->nBufHeight;
++    int size8  = stride * height * 3 / 2;
++    int l2str  = 0, l2size = 0, size;
++
++    if (fi->bAfbcModeFlag) {
++        av_log(avctx, AV_LOG_ERROR, "Cedar asks for AFBC frame buffers, which are not supported\n");
++        return AVERROR_PATCHWELCOME;
++    }
++    if (fi->b10bitVideoFlag) {
++        l2str  = (((fi->nBufWidth + 3) >> 2) + 31) & ~31;
++        l2size = l2str * height * 3 / 2;
++    }
++    size = size8 + l2size;
++
++    av_log(avctx, AV_LOG_VERBOSE, "Cedar frame buffers: %d of %dx%d (%s), stride %d, %d bytes each (+%d low-bit area), align %d\n",
++           fi->nBufNum, fi->nBufWidth, fi->nBufHeight, fi->b10bitVideoFlag ? "10 bit stream" : "8 bit stream",
++           stride, size, l2size, fi->nAlignValue);
++
++    for (int i = 0; i < fi->nBufNum; i++) {
++        VideoPicture pic;
++        char *virt = CdcMemPalloc(c->memops, size, c->veops, NULL);
++        if (!virt) {
++            av_log(avctx, AV_LOG_ERROR, "could not allocate a %d byte frame buffer\n", size);
++            return AVERROR(ENOMEM);
++        }
++        c->fbm_bufs[c->nb_fbm_bufs++] = virt;
++        memset(&pic, 0, sizeof(pic));
++        pic.nID           = i;
++        pic.nBufId        = i;
++        pic.ePixelFormat  = fi->ePixelFormat;
++        pic.nWidth        = fi->nBufWidth;
++        pic.nHeight       = fi->nBufHeight;
++        pic.nLineStride   = stride;
++        pic.pData0        = virt;
++        pic.pData1        = virt + (size_t)stride * height;
++        pic.phyYBufAddr   = (size_addr)(uintptr_t)CdcMemGetPhysicAddress(c->memops, virt);
++        pic.phyCBufAddr   = pic.phyYBufAddr + (size_t)stride * height;
++        pic.nBufFd        = c->memops->get_fd_by_vir ? c->memops->get_fd_by_vir(virt) : -1;
++        pic.nBufSize      = size;
++        pic.b10BitPicFlag = fi->b10bitVideoFlag;
++        if (fi->b10bitVideoFlag) {
++            pic.nLower2BitBufSize   = l2size;
++            pic.nLower2BitBufOffset = size8;
++            pic.nLower2BitBufStride = l2str;
++        }
++        SetVideoFbmBufAddress(c->dec, &pic, 0);
++    }
++    c->fbm_ready = 1;
++    return 0;
++}
++
++/* The next picture takes the smallest pending input timestamp. */
++static CedarPktInfo cedar_take_pts(CedarContext *c)
++{
++    CedarPktInfo info = { AV_NOPTS_VALUE, 0 };
++    int min = 0;
++
++    c->nb_pictures++;
++    if (!c->nb_pending) {
++        c->nb_no_pts++;
++        return info;
++    }
++    for (int i = 1; i < c->nb_pending; i++)
++        if (c->pending[i].pts < c->pending[min].pts)
++            min = i;
++    info = c->pending[min];
++    c->pending[min] = c->pending[--c->nb_pending];
++    return info;
++}
++
++/* Copy the next decoded picture, if any, into frame. Pictures of discarded packets go straight back to the decoder. */
++static int cedar_output(AVCodecContext *avctx, AVFrame *frame)
++{
++    CedarContext *c = avctx->priv_data;
++    VideoPicture *pic;
++    CedarPktInfo info;
++    int left, top, width, height, ret, is10, bps, stride, exported = 0;
++
++    for (;;) {
++        pic = RequestPicture(c->dec, 0);
++        if (!pic)
++            return AVERROR(EAGAIN);
++        info = cedar_take_pts(c);
++        if (!info.discard)
++            break;
++        c->nb_discarded++;
++        ReturnPicture(c->dec, pic);
++    }
++
++    is10 = c->out10;
++    if (pic->bEnableAfbcFlag ||
++        (!is10 && pic->ePixelFormat != PIXEL_FORMAT_NV12) ||
++        (is10 && pic->ePixelFormat != PIXEL_FORMAT_P010_UV && pic->ePixelFormat != PIXEL_FORMAT_AW_P010_LE_UV)) {
++        av_log(avctx, AV_LOG_ERROR, "unsupported Cedar picture (afbc=%d format=%d 10bit=%d)\n",
++               pic->bEnableAfbcFlag, pic->ePixelFormat, is10);
++        ret = AVERROR_PATCHWELCOME;
++        goto out;
++    }
++    bps = is10 ? 2 : 1;
++    if (c->nb_pictures == 1)
++        av_log(avctx, AV_LOG_VERBOSE, "picture %dx%d stride %d crop l%d t%d r%d b%d, chroma at +%td, buffer %d bytes, pixel format %d%s\n",
++               pic->nWidth, pic->nHeight, pic->nLineStride, pic->nLeftOffset, pic->nTopOffset,
++               pic->nRightOffset, pic->nBottomOffset, pic->pData1 - pic->pData0, pic->nBufSize, pic->ePixelFormat,
++               is10 ? " (10 bit)" : "");
++
++    /* The byte pitch of a row: for 10-bit pictures nLineStride is in samples, the distance between the planes is not ambiguous. */
++    stride = pic->nLineStride;
++    if (pic->pData1 > pic->pData0 && pic->nHeight > 0)
++        stride = (int)((pic->pData1 - pic->pData0) / pic->nHeight);
++
++    left   = pic->nLeftOffset;
++    top    = pic->nTopOffset;
++    width  = (pic->nRightOffset  > left ? pic->nRightOffset  : pic->nWidth)  - left;
++    height = (pic->nBottomOffset > top  ? pic->nBottomOffset : pic->nHeight) - top;
++    if (width <= 0 || height <= 0 || left < 0 || top < 0) {
++        av_log(avctx, AV_LOG_ERROR, "Cedar picture geometry is inconsistent (%dx%d +%d+%d)\n", width, height, left, top);
++        ret = AVERROR_EXTERNAL;
++        goto out;
++    }
++    if (avctx->width != width || avctx->height != height) {
++        ret = ff_set_dimensions(avctx, width, height);
++        if (ret < 0)
++            goto out;
++    }
++
++    if (c->drm_out) {
++        if (left || top) {      /* an offset origin cannot be described to the importer; the format was promised at init */
++            av_log(avctx, AV_LOG_ERROR, "cannot export a picture cropped at the top/left (%d,%d) without a copy\n", left, top);
++            ret = AVERROR_PATCHWELCOME;
++            goto out;
++        }
++        ret = cedar_export_drm(avctx, frame, pic, stride, width, height);
++        if (ret < 0)
++            goto out;
++        exported = 1;
++        goto finish;
++    }
++
++    frame->format = is10 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12;
++    if (avctx->pix_fmt != frame->format)
++        avctx->pix_fmt = frame->format;
++    frame->width  = width;
++    frame->height = height;
++    ret = ff_get_buffer(avctx, frame, 0);
++    if (ret < 0)
++        goto out;
++
++    /* The hardware wrote to memory the CPU may still have cached. */
++    CdcMemFlushCache(c->memops, pic->pData0, stride * pic->nHeight);
++    CdcMemFlushCache(c->memops, pic->pData1, stride * pic->nHeight / 2);
++    if (getenv("CEDAR_DEBUG"))
++        av_log(avctx, AV_LOG_WARNING, "COPY w%d h%d bps%d  ls0 %d ls1 %d  buf0 %zu buf1 %zu  nLineStride %d  derived_stride %d  nWidth %d nHeight %d  gap %td  left %d top %d  pData0 %p pData1 %p\n",
++               width, height, bps, frame->linesize[0], frame->linesize[1],
++               frame->buf[0] ? frame->buf[0]->size : 0, frame->buf[1] ? frame->buf[1]->size : 0,
++               pic->nLineStride, stride, pic->nWidth, pic->nHeight, pic->pData1 - pic->pData0, left, top, pic->pData0, pic->pData1);
++    if (getenv("CEDAR_NOCOPY"))
++        goto finish;
++    av_image_copy_plane(frame->data[0], frame->linesize[0],
++                        (const uint8_t *)pic->pData0 + (size_t)top * stride + (size_t)left * bps,
++                        stride, width * bps, height);
++    av_image_copy_plane(frame->data[1], frame->linesize[1],
++                        (const uint8_t *)pic->pData1 + (size_t)(top / 2) * stride + (size_t)(left & ~1) * bps,
++                        stride, ((width + 1) & ~1) * bps, (height + 1) / 2);
++
++finish:
++    frame->pts     = info.pts;
++    frame->pkt_dts = AV_NOPTS_VALUE;
++    frame->flags  &= ~AV_FRAME_FLAG_DISCARD;    /* ff_get_buffer() took it from the last packet */
++    if (pic->bIsProgressive == 0) {
++        frame->flags |= AV_FRAME_FLAG_INTERLACED;
++        if (pic->bTopFieldFirst)
++            frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
++    }
++    if (pic->bFrameErrorFlag)
++        frame->decode_error_flags |= FF_DECODE_ERROR_INVALID_BITSTREAM;
++    ret = 0;
++    if (exported)
++        return 0;                                /* the picture goes back when the frame is released */
++out:
++    ReturnPicture(c->dec, pic);
++    return ret;
++}
++
++/* Put the pending packet into the decoder's stream buffer; AVERROR(EAGAIN) if it is full. */
++static int cedar_submit(AVCodecContext *avctx)
++{
++    CedarContext *c = avctx->priv_data;
++    AVPacket *pkt = c->pkt;
++    VideoStreamDataInfo di;
++    char *buf0, *buf1;
++    int size0, size1, first;
++
++    if (RequestVideoStreamBuffer(c->dec, pkt->size, &buf0, &size0, &buf1, &size1, 0) || size0 + size1 < pkt->size)
++        return AVERROR(EAGAIN);
++    first = FFMIN(pkt->size, size0);
++    memcpy(buf0, pkt->data, first);
++    if (first < pkt->size)
++        memcpy(buf1, pkt->data + first, pkt->size - first);
++
++    memset(&di, 0, sizeof(di));
++    di.pData        = buf0;
++    di.nLength      = pkt->size;
++    di.nPts         = -1;                       /* timestamps are not given to the decoder */
++    di.bIsFirstPart = 1;
++    di.bIsLastPart  = 1;
++    di.bValid       = 1;
++    if (pkt->pts != AV_NOPTS_VALUE || pkt->dts != AV_NOPTS_VALUE) {
++        if (c->nb_pending == MAX_PENDING)       /* frames the decoder dropped: forget the oldest */
++            memmove(c->pending, c->pending + 1, --c->nb_pending * sizeof(*c->pending));
++        c->pending[c->nb_pending++] = (CedarPktInfo) {
++            .pts     = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts,
++            .discard = !!(pkt->flags & AV_PKT_FLAG_DISCARD),
++        };
++    }
++    if (SubmitVideoStreamData(c->dec, &di, 0)) {
++        av_log(avctx, AV_LOG_ERROR, "SubmitVideoStreamData failed\n");
++        return AVERROR_EXTERNAL;
++    }
++    av_packet_unref(pkt);
++    c->pkt_pending = 0;
++    c->nb_submitted++;
++    return 0;
++}
++
++/*
++ * EAGAIN may be returned only after ff_decode_get_packet() itself said EAGAIN: if the decode layer still holds a packet that
++ * we did not take, avcodec_send_packet() answers EAGAIN as well and the caller aborts ("a decoder returned an unexpected error
++ * code"). So when blocked (Cedar's stream buffer full, or too many packets in flight) we wait for the decoder to produce
++ * pictures instead of returning, and fail loudly if it never does.
++ */
++static int cedar_receive_frame(AVCodecContext *avctx, AVFrame *frame)
++{
++    CedarContext *c = avctx->priv_data;
++    int ret, idle = 0;
++
++    for (;;) {
++        int need_input = 0, progress = 0;
++
++        ret = cedar_output(avctx, frame);
++        if (ret != AVERROR(EAGAIN))
++            return ret;
++
++        /* Feed input: one packet at a time, at most MAX_PENDING ahead of the output. */
++        if (!c->eof && (c->pkt_pending || c->nb_pending < MAX_PENDING)) {
++            if (!c->pkt_pending) {
++                ret = ff_decode_get_packet(avctx, c->pkt);
++                if (ret == AVERROR_EOF)
++                    c->eof = 1;
++                else if (ret == 0)
++                    c->pkt_pending = 1;
++                else if (ret == AVERROR(EAGAIN))
++                    need_input = 1;                 /* the decode layer holds nothing: asking for input is legitimate */
++                else
++                    return ret;
++            }
++            if (c->pkt_pending) {
++                ret = cedar_submit(avctx);
++                if (ret == 0)
++                    progress = 1;
++                else if (ret != AVERROR(EAGAIN))
++                    return ret;
++            }
++        }
++
++        ret = DecodeVideoStream(c->dec, c->eof, 0, 0, 0);
++        if (c->gpu_buf && !c->fbm_ready) {
++            int r = cedar_setup_fbm(avctx);
++            if (r < 0)
++                return r;
++            if (c->fbm_ready)
++                progress = 1;
++        }
++        switch (ret) {
++        case VDECODE_RESULT_FRAME_DECODED:
++        case VDECODE_RESULT_KEYFRAME_DECODED:
++            progress = 1;
++            break;
++        case VDECODE_RESULT_OK:
++        case VDECODE_RESULT_CONTINUE:
++        case VDECODE_RESULT_NO_FRAME_BUFFER:
++        case VDECODE_RESULT_RESOLUTION_CHANGE:
++            break;
++        case VDECODE_RESULT_NO_BITSTREAM:
++            if (c->eof) {
++                ret = cedar_output(avctx, frame);
++                return ret == AVERROR(EAGAIN) ? AVERROR_EOF : ret;
++            }
++            if (need_input && !c->pkt_pending)
++                return AVERROR(EAGAIN);             /* nothing to decode and nothing to feed: wait for the caller */
++            break;
++        default:
++            av_log(avctx, AV_LOG_ERROR, "DecodeVideoStream failed: %d\n", ret);
++            return AVERROR_EXTERNAL;
++        }
++
++        if (progress) {
++            idle = 0;
++            continue;
++        }
++        if (++idle > IDLE_STALL_STEPS) {
++            av_log(avctx, AV_LOG_ERROR, "Cedar decoder stalled (pending packets %d, packet waiting %d)\n",
++                   c->nb_pending, c->pkt_pending);
++            return AVERROR_EXTERNAL;
++        }
++        if (idle > IDLE_BUSY_STEPS)
++            av_usleep(1000);
++    }
++}
++
++static void cedar_flush(AVCodecContext *avctx)
++{
++    CedarContext *c = avctx->priv_data;
++
++    if (c->shared_ref) {
++        CedarShared *s = (CedarShared *)c->shared_ref->data;
++        pthread_mutex_lock(&s->lock);
++        s->generation++;                    /* pictures still held by the display are not the decoder's after the reset */
++        pthread_mutex_unlock(&s->lock);
++    }
++    if (c->shared_ref)
++        cedar_fdcache_invalidate((CedarShared *)c->shared_ref->data);   /* the buffers may be recreated by the reset */
++    if (c->dec)
++        ResetVideoDecoder(c->dec);
++    av_packet_unref(c->pkt);
++    c->pkt_pending = 0;
++    c->eof         = 0;
++    c->nb_pending  = 0;
++}
++
++#define OFFSET(x) offsetof(CedarContext, x)
++#define VD (AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_DECODING_PARAM)
++static const AVOption cedar_options[] = {
++    { "frame_buffers",  "Cedar frame buffers (0: library default)",              OFFSET(opt_fbuf),     AV_OPT_TYPE_INT,  { .i64 = 0 }, 0, 64, VD },
++    { "frame_package",  "submit one access unit per packet as a frame package", OFFSET(opt_framepkg), AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0,  1, VD },
++    { "smooth_buffers", "Cedar decode-smooth frame buffers",                     OFFSET(opt_smooth),   AV_OPT_TYPE_INT,  { .i64 = 3 }, 0, 16, VD },
++    { "client_buffers", "HEVC: allocate the frame buffers in the client (bGpuBufValid=1)", OFFSET(opt_clientbuf), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VD },
++    { NULL }
++};
++
++/* DRM_PRIME frames come out of the decoder itself (no hwaccel): an internal hardware configuration, as v4l2m2m and rkmpp have. */
++static const AVCodecHWConfigInternal *const cedar_hw_configs[] = {
++    &(const AVCodecHWConfigInternal) {
++        .public = {
++            .pix_fmt     = AV_PIX_FMT_DRM_PRIME,
++            .methods     = AV_CODEC_HW_CONFIG_METHOD_INTERNAL,
++            .device_type = AV_HWDEVICE_TYPE_DRM,
++        },
++        .hwaccel = NULL,
++    },
++    NULL
++};
++
++#if LIBAVCODEC_VERSION_MAJOR >= 62
++#define CEDAR_PIXFMTS(...) CODEC_PIXFMTS(__VA_ARGS__)
++#else
++#define CEDAR_PIXFMTS(...) .p.pix_fmts = (const enum AVPixelFormat[]) { __VA_ARGS__, AV_PIX_FMT_NONE }
++#endif
++
++#define CEDAR_DECODER(NAME, LONG, ID, BSF, ...)                                        \
++static const AVClass cedar_##NAME##_class = {                                          \
++    .class_name = #NAME "_cedar",                                                      \
++    .item_name  = av_default_item_name,                                                \
++    .option     = cedar_options,                                                       \
++    .version    = LIBAVUTIL_VERSION_INT,                                               \
++};                                                                                     \
++const FFCodec ff_##NAME##_cedar_decoder = {                                            \
++    .p.name         = #NAME "_cedar",                                                  \
++    CODEC_LONG_NAME(LONG " (Allwinner Cedar hardware decoder)"),                       \
++    .p.type         = AVMEDIA_TYPE_VIDEO,                                              \
++    .p.id           = ID,                                                              \
++    .priv_data_size = sizeof(CedarContext),                                            \
++    .init           = cedar_init,                                                      \
++    .close          = cedar_close,                                                     \
++    FF_CODEC_RECEIVE_FRAME_CB(cedar_receive_frame),                                    \
++    .flush          = cedar_flush,                                                     \
++    .p.priv_class   = &cedar_##NAME##_class,                                           \
++    .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_AVOID_PROBING,                 \
++    CEDAR_PIXFMTS(__VA_ARGS__),                                                        \
++    .bsfs           = BSF,                                                             \
++    .p.wrapper_name = "cedar",                                                         \
++    .hw_configs     = cedar_hw_configs,                                                \
++    .caps_internal  = FF_CODEC_CAP_NOT_INIT_THREADSAFE | FF_CODEC_CAP_INIT_CLEANUP,    \
++}
++
++#if CONFIG_H264_CEDAR_DECODER
++CEDAR_DECODER(h264,  "H.264",  AV_CODEC_ID_H264,       "h264_mp4toannexb", AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_HEVC_CEDAR_DECODER
++CEDAR_DECODER(hevc,  "HEVC",   AV_CODEC_ID_HEVC,       "hevc_mp4toannexb", AV_PIX_FMT_NV12, AV_PIX_FMT_P010LE);
++#endif
++#if CONFIG_VP9_CEDAR_DECODER
++CEDAR_DECODER(vp9,   "VP9",    AV_CODEC_ID_VP9,        NULL,               AV_PIX_FMT_NV12, AV_PIX_FMT_P010LE);
++#endif
++#if CONFIG_VP8_CEDAR_DECODER
++CEDAR_DECODER(vp8,   "VP8",    AV_CODEC_ID_VP8,        NULL,               AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_MPEG1_CEDAR_DECODER
++CEDAR_DECODER(mpeg1, "MPEG-1", AV_CODEC_ID_MPEG1VIDEO, NULL,               AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_MPEG2_CEDAR_DECODER
++CEDAR_DECODER(mpeg2, "MPEG-2", AV_CODEC_ID_MPEG2VIDEO, NULL,               AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_MPEG4_CEDAR_DECODER
++CEDAR_DECODER(mpeg4, "MPEG-4 part 2", AV_CODEC_ID_MPEG4, NULL,             AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_H263_CEDAR_DECODER
++CEDAR_DECODER(h263,  "H.263",  AV_CODEC_ID_H263,       NULL,               AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_FLV_CEDAR_DECODER
++CEDAR_DECODER(flv,   "Sorenson Spark (FLV1)", AV_CODEC_ID_FLV1, NULL,           AV_PIX_FMT_NV12);
++#endif
++#if CONFIG_MJPEG_CEDAR_DECODER
++CEDAR_DECODER(mjpeg, "MJPEG",  AV_CODEC_ID_MJPEG,      NULL,               AV_PIX_FMT_NV12);
++#endif

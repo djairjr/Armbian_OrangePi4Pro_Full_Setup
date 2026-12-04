@@ -1,0 +1,833 @@
+From 888c91ed1b6632f07ebc025a8b56fe790ffa00a9 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme <djairguilherme@djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 19:44:16 -0300
+Subject: [PATCH] pvr: VK_EXT_vertex_input_dynamic_state through vertex shader
+ variants
+
+The attribute formats are compiled into the vertex shader and the PDS attribute
+programs hold offsets, strides and rates, so a pipeline created with dynamic
+vertex input keeps its vertex shader NIR and builds one variant per distinct
+vertex input state it is drawn with (compiled-shader cache applies). Command
+buffers now provide the storage the common runtime needs for
+vkCmdSetVertexInputEXT.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c |  89 +++-
+ src/imagination/vulkan/pvr_arch_pipeline.c   | 423 +++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_queue.c      |  11 +-
+ src/imagination/vulkan/pvr_cmd_buffer.h      |   8 +
+ src/imagination/vulkan/pvr_physical_device.c |   2 +
+ src/imagination/vulkan/pvr_pipeline.h        |  39 ++
+ 6 files changed, 552 insertions(+), 20 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 338a9f22fab..cf7f6de27d2 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -285,6 +285,7 @@ static VkResult pvr_cmd_buffer_create(struct pvr_device *device,
+    }
+ 
+    cmd_buffer->device = device;
++   cmd_buffer->vk.dynamic_graphics_state.vi = &cmd_buffer->state.vertex_input;
+ 
+    /* Initialize tracing for this command buffer */
+    pvr_cmd_buffer_utrace_init(cmd_buffer);
+@@ -2971,11 +2972,29 @@ static void pvr_cmd_bind_compute_pipeline(
+    cmd_buffer->state.dirty.compute_pipeline_binding = true;
+ }
+ 
++/* The vertex shader data and state a draw uses: the variant for the current
++ * dynamic vertex input, or the pipeline's own.
++ */
++static inline const pco_data *
++pvr_cmd_vs_data(const struct pvr_cmd_buffer_state *state)
++{
++   return state->vs_variant ? &state->vs_variant->vs_data
++                            : &state->gfx_pipeline->vs_data;
++}
++
++static inline const struct pvr_vertex_shader_state *
++pvr_cmd_vertex_state(const struct pvr_cmd_buffer_state *state)
++{
++   return state->vs_variant ? &state->vs_variant->vertex
++                            : &state->gfx_pipeline->shader_state.vertex;
++}
++
+ static void pvr_cmd_bind_graphics_pipeline(
+    const struct pvr_graphics_pipeline *const gfx_pipeline,
+    struct pvr_cmd_buffer *const cmd_buffer)
+ {
+    cmd_buffer->state.gfx_pipeline = gfx_pipeline;
++   cmd_buffer->state.vs_variant = NULL;
+    cmd_buffer->state.dirty.gfx_pipeline_binding = true;
+ 
+    vk_cmd_set_dynamic_graphics_state(&cmd_buffer->vk,
+@@ -5471,9 +5490,9 @@ static VkResult
+ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+                          const struct pvr_graphics_pipeline *const gfx_pipeline)
+ {
+-   const struct pvr_vertex_shader_state *const vertex_state =
+-      &gfx_pipeline->shader_state.vertex;
+    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
++   const struct pvr_vertex_shader_state *const vertex_state =
++      pvr_cmd_vertex_state(state);
+    const struct pvr_pds_info *const pds_info = state->pds_shader.info;
+    struct pvr_suballoc_bo *pvr_bo;
+    const uint8_t *entries;
+@@ -5516,7 +5535,7 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+          const struct pvr_const_map_entry_doutu_address *const doutu_addr =
+             (struct pvr_const_map_entry_doutu_address *)entries;
+ 
+-         const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
++         const pco_data *const vs_data = pvr_cmd_vs_data(state);
+          const pvr_dev_addr_t exec_addr =
+             PVR_DEV_ADDR_OFFSET(vertex_state->shader_bo->dev_addr,
+                                 vs_data->common.entry_offset);
+@@ -5871,7 +5890,7 @@ static VkResult pvr_setup_descriptor_mappings(
+    switch (stage) {
+    case PVR_STAGE_ALLOCATION_VERTEX_GEOMETRY:
+       desc_state = &cmd_buffer->state.gfx_desc_state;
+-      data = &cmd_buffer->state.gfx_pipeline->vs_data;
++      data = pvr_cmd_vs_data(&cmd_buffer->state);
+       break;
+ 
+    case PVR_STAGE_ALLOCATION_FRAGMENT:
+@@ -6938,9 +6957,10 @@ pvr_update_draw_state(struct pvr_cmd_buffer_state *const state,
+ }
+ 
+ static uint32_t pvr_calc_shared_regs_count(
+-   const struct pvr_graphics_pipeline *const gfx_pipeline)
++   const struct pvr_graphics_pipeline *const gfx_pipeline,
++   const pco_data *const vs_data)
+ {
+-   uint32_t shared_regs = gfx_pipeline->vs_data.common.shareds;
++   uint32_t shared_regs = vs_data->common.shareds;
+ 
+    if (gfx_pipeline->shader_state.fragment.shader_bo) {
+       uint32_t fragment_regs = gfx_pipeline->fs_data.common.shareds;
+@@ -6958,8 +6978,8 @@ pvr_emit_dirty_pds_state(const struct pvr_cmd_buffer *const cmd_buffer,
+    const struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
+    const struct pvr_stage_allocation_descriptor_state
+       *const vertex_descriptor_state =
+-         &state->gfx_pipeline->shader_state.vertex.descriptor_state;
+-   const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
++         &pvr_cmd_vertex_state(state)->descriptor_state;
++   const pco_data *const vs_data = pvr_cmd_vs_data(state);
+    struct pvr_csb *const csb = &sub_cmd->control_stream;
+ 
+    if (!vertex_descriptor_state->pds_info.code_size_in_dwords)
+@@ -7003,7 +7023,7 @@ static void pvr_setup_output_select(struct pvr_cmd_buffer *const cmd_buffer)
+       cmd_buffer->state.gfx_pipeline;
+    struct ROGUE_TA_STATE_HEADER *const header = &cmd_buffer->state.emit_header;
+    struct pvr_ppp_state *const ppp_state = &cmd_buffer->state.ppp_state;
+-   const pco_data *const vs_data = &gfx_pipeline->vs_data;
++   const pco_data *const vs_data = pvr_cmd_vs_data(&cmd_buffer->state);
+    const pco_data *const fs_data = &gfx_pipeline->fs_data;
+    uint32_t output_selects;
+    uint32_t varying[2];
+@@ -8727,7 +8747,7 @@ static void pvr_emit_dirty_vdm_state(struct pvr_cmd_buffer *const cmd_buffer,
+       dynamic_state->rs.provoking_vertex;
+    const VkPrimitiveTopology topology = dynamic_state->ia.primitive_topology;
+    const struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
+-   const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
++   const pco_data *const vs_data = pvr_cmd_vs_data(state);
+    struct pvr_csb *const csb = &sub_cmd->control_stream;
+    uint32_t max_instances;
+    uint32_t cam_size;
+@@ -8838,13 +8858,52 @@ static void pvr_emit_dirty_vdm_state(struct pvr_cmd_buffer *const cmd_buffer,
+    pvr_csb_clear_relocation_mark(csb);
+ }
+ 
++/* Picks the vertex shader variant for the dynamic vertex input of the bound
++ * pipeline (building it on first use) and marks the state that depends on the
++ * vertex shader dirty when it changes.
++ */
++static VkResult
++pvr_cmd_select_vs_variant(struct pvr_cmd_buffer *cmd_buffer)
++{
++   struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
++   const struct vk_vertex_input_state *vi =
++      cmd_buffer->vk.dynamic_graphics_state.vi;
++   const struct pvr_vs_variant *variant = NULL;
++   VkResult result;
++
++   if (!state->gfx_pipeline->vi_dynamic || !vi) {
++      state->vs_variant = NULL;
++      return VK_SUCCESS;
++   }
++
++   result = pvr_arch_gfx_pipeline_get_vs_variant(
++      cmd_buffer->device,
++      (struct pvr_graphics_pipeline *)state->gfx_pipeline,
++      vi,
++      &variant);
++   if (result != VK_SUCCESS)
++      return result;
++
++   if (variant != state->vs_variant) {
++      state->vs_variant = variant;
++      state->dirty.gfx_pipeline_binding = true;
++      state->dirty.vertex_bindings = true;
++   }
++
++   return VK_SUCCESS;
++}
++
+ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+ {
+    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
+    struct vk_dynamic_graphics_state *const dynamic_state =
+       &cmd_buffer->vk.dynamic_graphics_state;
+    const struct pvr_graphics_pipeline *const gfx_pipeline = state->gfx_pipeline;
+-   const pco_data *const vs_data = &gfx_pipeline->vs_data;
++   VkResult variant_result = pvr_cmd_select_vs_variant(cmd_buffer);
++   if (variant_result != VK_SUCCESS)
++      return variant_result;
++
++   const pco_data *const vs_data = pvr_cmd_vs_data(state);
+    const pco_data *const fs_data = &gfx_pipeline->fs_data;
+    struct pvr_sub_cmd_gfx *sub_cmd;
+    bool fstencil_writemask_zero;
+@@ -8934,12 +8993,12 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+          prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASIC;
+ 
+       program =
+-         &gfx_pipeline->shader_state.vertex.pds_attrib_programs[prog_type];
++         &pvr_cmd_vertex_state(state)->pds_attrib_programs[prog_type];
+       state->pds_shader.info = &program->info;
+       state->pds_shader.code_offset = program->program.code_offset;
+ 
+       state->max_shared_regs =
+-         MAX2(state->max_shared_regs, pvr_calc_shared_regs_count(gfx_pipeline));
++         MAX2(state->max_shared_regs, pvr_calc_shared_regs_count(gfx_pipeline, vs_data));
+ 
+       pvr_setup_vertex_buffers(cmd_buffer, gfx_pipeline);
+    }
+@@ -9011,7 +9070,7 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+       result = pvr_setup_descriptor_mappings(
+          cmd_buffer,
+          PVR_STAGE_ALLOCATION_VERTEX_GEOMETRY,
+-         &state->gfx_pipeline->shader_state.vertex.descriptor_state,
++         &pvr_cmd_vertex_state(state)->descriptor_state,
+          NULL,
+          &pds_vertex_descriptor_data_offset);
+       if (result != VK_SUCCESS) {
+@@ -9276,7 +9335,7 @@ static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+ 
+-   const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
++   const pco_data *const vs_data = pvr_cmd_vs_data(state);
+    struct ROGUE_VDMCTRL_INDEX_LIST0 list_hdr = { pvr_cmd_header(
+       VDMCTRL_INDEX_LIST0) };
+    pvr_dev_addr_t index_buffer_addr = PVR_DEV_ADDR_INVALID;
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 0fbc1877e13..f1e8478da89 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1666,6 +1666,9 @@ static void pvr_pipeline_xfb_shader_state_fini(
+    local_xfb_state->varyings = NULL;
+ }
+ 
++static void pvr_vs_variant_destroy(struct pvr_device *device,
++                                   struct pvr_vs_variant *variant);
++
+ static void pvr_pipeline_destroy_shader_data(pco_data *data, bool vs)
+ {
+    for (unsigned u = 0; u < ARRAY_SIZE(data->common.desc_sets); ++u) {
+@@ -1686,6 +1689,20 @@ pvr_graphics_pipeline_destroy(struct pvr_device *const device,
+    struct pvr_fragment_shader_state *fragment_state =
+       &gfx_pipeline->shader_state.fragment;
+ 
++   if (gfx_pipeline->vi_dynamic) {
++      list_for_each_entry_safe (struct pvr_vs_variant,
++                                variant,
++                                &gfx_pipeline->vs_variants,
++                                link) {
++         list_del(&variant->link);
++         pvr_vs_variant_destroy(device, variant);
++      }
++
++      simple_mtx_destroy(&gfx_pipeline->vs_variants_mtx);
++   }
++
++   ralloc_free(gfx_pipeline->vs_variant_mem);
++
+    pvr_pds_descriptor_program_destroy(
+       device,
+       allocator,
+@@ -3531,6 +3548,366 @@ err_free_xfb_state:
+    return result;
+ }
+ 
++/******************************************************************************
++   Dynamic vertex input: vertex shader variants
++ ******************************************************************************/
++
++/* The format of an attribute the shader reads when nothing better is known. */
++static VkFormat pvr_vs_default_input_format(const struct glsl_type *type)
++{
++   const struct glsl_type *elem = glsl_without_array_or_matrix(type);
++   const unsigned comps = CLAMP(glsl_get_vector_elements(elem), 1, 4);
++
++   static const VkFormat sfloat[4] = { VK_FORMAT_R32_SFLOAT,
++                                       VK_FORMAT_R32G32_SFLOAT,
++                                       VK_FORMAT_R32G32B32_SFLOAT,
++                                       VK_FORMAT_R32G32B32A32_SFLOAT };
++   static const VkFormat sint[4] = { VK_FORMAT_R32_SINT,
++                                     VK_FORMAT_R32G32_SINT,
++                                     VK_FORMAT_R32G32B32_SINT,
++                                     VK_FORMAT_R32G32B32A32_SINT };
++   static const VkFormat uint[4] = { VK_FORMAT_R32_UINT,
++                                     VK_FORMAT_R32G32_UINT,
++                                     VK_FORMAT_R32G32B32_UINT,
++                                     VK_FORMAT_R32G32B32A32_UINT };
++
++   switch (glsl_get_base_type(elem)) {
++   case GLSL_TYPE_INT:
++      return sint[comps - 1];
++   case GLSL_TYPE_UINT:
++      return uint[comps - 1];
++   default:
++      return sfloat[comps - 1];
++   }
++}
++
++/* Vertex input used to compile the pipeline's own vertex shader when the vertex
++ * input is dynamic: one tightly packed binding per attribute the shader reads,
++ * in the format its declared type implies.
++ */
++static void pvr_vs_default_vertex_input(
++   nir_shader *nir,
++   VkVertexInputBindingDescription bindings[PVR_MAX_VERTEX_INPUT_BINDINGS],
++   VkVertexInputAttributeDescription attribs[PVR_MAX_VERTEX_INPUT_BINDINGS],
++   VkPipelineVertexInputStateCreateInfo *ci)
++{
++   uint32_t count = 0;
++
++   nir_foreach_shader_in_variable (var, nir) {
++      const unsigned slots = glsl_count_attribute_slots(var->type, true);
++
++      for (unsigned s = 0; s < slots; s++) {
++         const int loc = var->data.location + s - VERT_ATTRIB_GENERIC0;
++         const VkFormat format = pvr_vs_default_input_format(var->type);
++
++         if (loc < 0 || loc >= PVR_MAX_VERTEX_INPUT_BINDINGS ||
++             count >= PVR_MAX_VERTEX_INPUT_BINDINGS)
++            continue;
++
++         bindings[count] = (VkVertexInputBindingDescription){
++            .binding = loc,
++            .stride = vk_format_get_blocksize(format),
++            .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
++         };
++         attribs[count] = (VkVertexInputAttributeDescription){
++            .location = loc,
++            .binding = loc,
++            .format = format,
++            .offset = 0,
++         };
++         count++;
++      }
++   }
++
++   *ci = (VkPipelineVertexInputStateCreateInfo){
++      .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
++      .vertexBindingDescriptionCount = count,
++      .pVertexBindingDescriptions = bindings,
++      .vertexAttributeDescriptionCount = count,
++      .pVertexAttributeDescriptions = attribs,
++   };
++}
++
++/* Hash of everything in the vertex input that reaches the compiled shader or
++ * the PDS attribute programs, for the attributes the shader reads.
++ */
++static void pvr_vs_variant_key(const struct vk_vertex_input_state *vi,
++                               uint32_t read_mask,
++                               uint8_t key[BLAKE3_OUT_LEN])
++{
++   struct mesa_blake3 ctx;
++
++   _mesa_blake3_init(&ctx);
++
++   u_foreach_bit (loc, read_mask & vi->attributes_valid) {
++      const struct vk_vertex_attribute_state *attr = &vi->attributes[loc];
++      const struct vk_vertex_binding_state *binding = &vi->bindings[attr->binding];
++      const uint32_t words[8] = { loc,
++                                  attr->binding,
++                                  attr->format,
++                                  attr->offset,
++                                  binding->stride,
++                                  binding->input_rate,
++                                  binding->divisor,
++                                  0 };
++
++      _mesa_blake3_update(&ctx, words, sizeof(words));
++   }
++
++   _mesa_blake3_final(&ctx, key);
++}
++
++static void pvr_vs_variant_setup_vertex_dma(
++   const pco_vs_data *vs_data,
++   const struct vk_vertex_input_state *vi,
++   struct pvr_pds_vertex_dma *dma_descriptions,
++   uint32_t *dma_count)
++{
++   u_foreach_bit (loc, vi->attributes_valid) {
++      const struct vk_vertex_attribute_state *attr = &vi->attributes[loc];
++      const struct vk_vertex_binding_state *binding = &vi->bindings[attr->binding];
++      const pco_range *attrib_range = &vs_data->attribs[loc + VERT_ATTRIB_GENERIC0];
++      const struct util_format_description *fmt_description =
++         vk_format_description(attr->format);
++      struct pvr_pds_vertex_dma *dma_desc;
++
++      /* Attributes the shader does not read. */
++      if (!attrib_range->count)
++         continue;
++
++      dma_desc = &dma_descriptions[*dma_count];
++      *dma_desc = (struct pvr_pds_vertex_dma){ 0 };
++
++      dma_desc->offset = attr->offset;
++      dma_desc->stride = binding->stride;
++      dma_desc->flags = 0;
++      if (binding->input_rate == VK_VERTEX_INPUT_RATE_INSTANCE)
++         dma_desc->flags |= PVR_PDS_VERTEX_DMA_FLAGS_INSTANCE_RATE;
++      dma_desc->size_in_dwords = attrib_range->count;
++      dma_desc->destination = attrib_range->start;
++      dma_desc->binding_index = attr->binding;
++      dma_desc->divisor = 1;
++      if (binding->input_rate == VK_VERTEX_INPUT_RATE_INSTANCE)
++         dma_desc->divisor = binding->divisor;
++      dma_desc->robustness_buffer_offset =
++         pvr_get_robustness_buffer_format_offset(attr->format);
++      dma_desc->attrib_size_in_bytes = fmt_description->block.bits / 8;
++
++      ++*dma_count;
++   }
++}
++
++static void pvr_vs_variant_destroy(struct pvr_device *device,
++                                   struct pvr_vs_variant *variant)
++{
++   for (uint32_t i = 0; i < ARRAY_SIZE(variant->vertex.pds_attrib_programs); i++) {
++      pvr_pds_vertex_attrib_program_destroy(device,
++                                            &device->vk.alloc,
++                                            &variant->vertex.pds_attrib_programs[i]);
++   }
++
++   pvr_pds_descriptor_program_destroy(device,
++                                      &device->vk.alloc,
++                                      &variant->vertex.descriptor_state);
++   pvr_bo_suballoc_free(variant->vertex.shader_bo);
++   pvr_pipeline_destroy_shader_data(&variant->vs_data, true);
++   vk_free(&device->vk.alloc, variant);
++}
++
++/* Compiles the pipeline's vertex shader again for another vertex input state. */
++static VkResult
++pvr_vs_variant_build(struct pvr_device *device,
++                     struct pvr_graphics_pipeline *gfx_pipeline,
++                     const struct vk_vertex_input_state *vi,
++                     struct pvr_vs_variant **variant_out)
++{
++   const VkPipelineCreateFlags2KHR create_flags = gfx_pipeline->base.pipeline_flags;
++   const uint32_t cache_line_size =
++      pvr_get_slc_cache_line_size(&device->pdevice->dev_info);
++   struct vk_pipeline_layout *layout = gfx_pipeline->base.layout;
++   pco_ctx *pco_ctx = device->pdevice->pco_ctx;
++   void *mem_ctx = ralloc_context(NULL);
++   struct pvr_pds_vertex_dma dma_descriptions[PVR_MAX_VERTEX_ATTRIB_DMAS];
++   uint32_t dma_count = 0;
++   struct pvr_vs_variant *variant;
++   pco_shader *pco = NULL;
++   pco_data data;
++   VkResult result;
++
++   variant = vk_zalloc(&device->vk.alloc,
++                       sizeof(*variant),
++                       8,
++                       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
++   if (!variant) {
++      ralloc_free(mem_ctx);
++      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
++
++   nir_shader *nir = nir_shader_clone(mem_ctx, gfx_pipeline->vs_nir_base);
++
++   data = gfx_pipeline->vs_data_base;
++   u_foreach_bit (loc, vi->attributes_valid & gfx_pipeline->vs_read_mask) {
++      data.vs.attrib_formats[loc + VERT_ATTRIB_GENERIC0] =
++         vk_format_to_pipe_format(vi->attributes[loc].format);
++   }
++
++   /* An attribute the shader reads but the application did not describe: its
++    * value is undefined, but it still has to be lowered.
++    */
++   u_foreach_bit (loc, gfx_pipeline->vs_read_mask & ~vi->attributes_valid) {
++      nir_foreach_shader_in_variable (var, nir) {
++         const int first = var->data.location - VERT_ATTRIB_GENERIC0;
++         const int slots = glsl_count_attribute_slots(var->type, true);
++
++         if ((int)loc >= first && (int)loc < first + slots) {
++            data.vs.attrib_formats[loc + VERT_ATTRIB_GENERIC0] =
++               vk_format_to_pipe_format(pvr_vs_default_input_format(var->type));
++            break;
++         }
++      }
++   }
++
++   const struct lower_ycbcr_state ycbcr_state = {
++      .set_layout_count = layout->set_count,
++      .set_layouts = layout->set_layouts,
++   };
++   NIR_PASS(_, nir, nir_pvr_lower_ycbcr_tex, lookup_ycbcr_conversion, &ycbcr_state);
++   pco_lower_nir(pco_ctx, nir, &data);
++   pco_postprocess_nir(pco_ctx, nir, &data);
++   pvr_postprocess_shader_data(&data, nir, NULL, layout, NULL);
++
++   if (data.common.bindless_unsupported) {
++      result = VK_ERROR_FEATURE_NOT_PRESENT;
++      goto err_free;
++   }
++
++   const bool use_shader_cache =
++      !(create_flags & (VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR |
++                        VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR));
++   uint8_t shader_key[BLAKE3_OUT_LEN];
++   struct pvr_cached_shader *cached = NULL;
++
++   if (use_shader_cache) {
++      pvr_shader_cache_key(&data, nir, shader_key);
++      cached = pvr_shader_cache_lookup(device, NULL, shader_key);
++   }
++
++   if (cached) {
++      pvr_pipeline_destroy_shader_data(&data, true);
++      pco = pvr_shader_cache_instantiate(device, cached, MESA_SHADER_VERTEX, mem_ctx);
++      vk_pipeline_cache_object_unref(&device->vk, &cached->base);
++   } else {
++      pco = pco_trans_nir(pco_ctx, nir, &data, mem_ctx);
++      if (!pco) {
++         result = VK_ERROR_INITIALIZATION_FAILED;
++         goto err_free;
++      }
++
++      pco_process_ir(pco_ctx, pco);
++      pco_encode_ir(pco_ctx, pco);
++
++      if (use_shader_cache)
++         pvr_shader_cache_add(device, NULL, shader_key, pco);
++   }
++
++   memcpy(&variant->vs_data, pco_shader_data(pco), sizeof(variant->vs_data));
++   variant->vertex.stage_state.pds_temps_count = ~0;
++
++   pvr_vs_variant_setup_vertex_dma(&variant->vs_data.vs,
++                                   vi,
++                                   dma_descriptions,
++                                   &dma_count);
++
++   result = pvr_gpu_upload_usc(device,
++                               pco_shader_binary_data(pco),
++                               pco_shader_binary_size(pco),
++                               cache_line_size,
++                               &variant->vertex.shader_bo);
++   if (result != VK_SUCCESS)
++      goto err_free_data;
++
++   result = pvr_pds_vertex_attrib_programs_create_and_upload(
++      device,
++      &device->vk.alloc,
++      &variant->vs_data,
++      dma_descriptions,
++      dma_count,
++      &variant->vertex.pds_attrib_programs);
++   if (result != VK_SUCCESS)
++      goto err_free_bo;
++
++   result = pvr_pds_descriptor_program_create_and_upload(
++      device,
++      &device->vk.alloc,
++      layout,
++      MESA_SHADER_VERTEX,
++      &variant->vs_data,
++      &variant->vertex.descriptor_state);
++   if (result != VK_SUCCESS)
++      goto err_free_attrib_programs;
++
++   ralloc_free(mem_ctx);
++   *variant_out = variant;
++   return VK_SUCCESS;
++
++err_free_attrib_programs:
++   for (uint32_t i = 0; i < ARRAY_SIZE(variant->vertex.pds_attrib_programs); i++) {
++      pvr_pds_vertex_attrib_program_destroy(device,
++                                            &device->vk.alloc,
++                                            &variant->vertex.pds_attrib_programs[i]);
++   }
++err_free_bo:
++   pvr_bo_suballoc_free(variant->vertex.shader_bo);
++err_free_data:
++   pvr_pipeline_destroy_shader_data(&variant->vs_data, true);
++   goto err_free_variant;
++err_free:
++   pvr_pipeline_destroy_shader_data(&data, true);
++err_free_variant:
++   vk_free(&device->vk.alloc, variant);
++   ralloc_free(mem_ctx);
++   return result;
++}
++
++/* Returns the vertex shader variant for the vertex input state, building it
++ * on first use. The variant stays valid until the pipeline is destroyed.
++ */
++VkResult PVR_PER_ARCH(gfx_pipeline_get_vs_variant)(
++   struct pvr_device *device,
++   struct pvr_graphics_pipeline *gfx_pipeline,
++   const struct vk_vertex_input_state *vi,
++   const struct pvr_vs_variant **variant_out)
++{
++   uint8_t key[BLAKE3_OUT_LEN];
++   struct pvr_vs_variant *variant = NULL;
++   VkResult result = VK_SUCCESS;
++
++   pvr_vs_variant_key(vi, gfx_pipeline->vs_read_mask, key);
++
++   simple_mtx_lock(&gfx_pipeline->vs_variants_mtx);
++
++   list_for_each_entry (struct pvr_vs_variant, v, &gfx_pipeline->vs_variants, link) {
++      if (!memcmp(v->key, key, sizeof(key))) {
++         variant = v;
++         break;
++      }
++   }
++
++   if (!variant) {
++      result = pvr_vs_variant_build(device, gfx_pipeline, vi, &variant);
++      if (result == VK_SUCCESS) {
++         memcpy(variant->key, key, sizeof(key));
++         list_addtail(&variant->link, &gfx_pipeline->vs_variants);
++      }
++   }
++
++   simple_mtx_unlock(&gfx_pipeline->vs_variants_mtx);
++
++   *variant_out = variant;
++   return result;
++}
++
++
+ static bool pvr_build_fs_passthrough(bool no_fragment_shader,
+                                      const struct pvr_device_info *dev_info)
+ {
+@@ -3621,6 +3998,15 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+    pco_shader **fs = &pco_shaders[MESA_SHADER_FRAGMENT];
+    void *shader_mem_ctx = ralloc_context(NULL);
+ 
++   /* With dynamic vertex input the pipeline's own vertex shader is compiled for
++    * a default input; draws use variants built from the real input.
++    */
++   const bool vi_dynamic = BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_VI);
++   VkGraphicsPipelineCreateInfo dyn_vi_create_info;
++   VkPipelineVertexInputStateCreateInfo dyn_vi_state;
++   VkVertexInputBindingDescription dyn_vi_bindings[PVR_MAX_VERTEX_INPUT_BINDINGS];
++   VkVertexInputAttributeDescription dyn_vi_attribs[PVR_MAX_VERTEX_INPUT_BINDINGS];
++
+    struct pvr_pds_vertex_dma vtx_dma_descriptions[PVR_MAX_VERTEX_ATTRIB_DMAS];
+    uint32_t vtx_dma_count = 0;
+    bool build_fs_passthrough = false;
+@@ -3643,6 +4029,16 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       if (result != VK_SUCCESS)
+          goto err_free_build_context;
+ 
++      if (vi_dynamic && stage == MESA_SHADER_VERTEX) {
++         pvr_vs_default_vertex_input(nir_shaders[stage],
++                                     dyn_vi_bindings,
++                                     dyn_vi_attribs,
++                                     &dyn_vi_state);
++         dyn_vi_create_info = *pCreateInfo;
++         dyn_vi_create_info.pVertexInputState = &dyn_vi_state;
++         pCreateInfo = &dyn_vi_create_info;
++      }
++
+       pvr_early_init_shader_data(&shader_data[stage],
+                                  nir_shaders[stage],
+                                  pCreateInfo,
+@@ -3686,6 +4082,27 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       nir_shaders[MESA_SHADER_FRAGMENT] = fs_pass;
+    }
+ 
++   if (vi_dynamic && nir_shaders[MESA_SHADER_VERTEX]) {
++      gfx_pipeline->vs_variant_mem = ralloc_context(NULL);
++      gfx_pipeline->vs_nir_base =
++         nir_shader_clone(gfx_pipeline->vs_variant_mem,
++                          nir_shaders[MESA_SHADER_VERTEX]);
++      gfx_pipeline->vs_data_base = shader_data[MESA_SHADER_VERTEX];
++      /* inputs_read is not gathered yet: use the input variables. */
++      nir_foreach_shader_in_variable (var, nir_shaders[MESA_SHADER_VERTEX]) {
++         const int first = var->data.location - VERT_ATTRIB_GENERIC0;
++         const int slots = glsl_count_attribute_slots(var->type, true);
++
++         for (int s = 0; s < slots; s++) {
++            if (first + s >= 0 && first + s < PVR_MAX_VERTEX_INPUT_BINDINGS)
++               gfx_pipeline->vs_read_mask |= BITFIELD_BIT(first + s);
++         }
++      }
++      simple_mtx_init(&gfx_pipeline->vs_variants_mtx, mtx_plain);
++      list_inithead(&gfx_pipeline->vs_variants);
++      gfx_pipeline->vi_dynamic = true;
++   }
++
+    for (mesa_shader_stage stage = 0; stage < MESA_SHADER_STAGES; ++stage) {
+       if (!nir_shaders[stage])
+          continue;
+@@ -3946,6 +4363,12 @@ err_free_vertex_bo:
+    pvr_bo_suballoc_free(vertex_state->shader_bo);
+ err_free_build_context:
+    ralloc_free(shader_mem_ctx);
++   if (gfx_pipeline->vi_dynamic) {
++      simple_mtx_destroy(&gfx_pipeline->vs_variants_mtx);
++      gfx_pipeline->vi_dynamic = false;
++   }
++   ralloc_free(gfx_pipeline->vs_variant_mem);
++   gfx_pipeline->vs_variant_mem = NULL;
+    if (!pCreateInfo->renderPass)
+       pvr_arch_destroy_mrt_setup(device, &mrt_setup);
+    return result;
+diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
+index 56d070f93f2..f70802977c4 100644
+--- a/src/imagination/vulkan/pvr_arch_queue.c
++++ b/src/imagination/vulkan/pvr_arch_queue.c
+@@ -810,11 +810,12 @@ static void pvr_apply_timestamp_lists(struct pvr_device *device,
+       }
+ 
+       if (wait_count) {
+-         vk_sync_wait_many(&device->vk,
+-                           wait_count,
+-                           waits,
+-                           VK_SYNC_WAIT_COMPLETE,
+-                           UINT64_MAX);
++         /* On failure (device lost) the slots are written anyway. */
++         ASSERTED VkResult wait_result = vk_sync_wait_many(&device->vk,
++                                                           wait_count,
++                                                           waits,
++                                                           VK_SYNC_WAIT_COMPLETE,
++                                                           UINT64_MAX);
+       }
+ 
+       const uint64_t now = os_time_get_nano();
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 1360e69040e..52c22deae5c 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -486,6 +486,14 @@ struct pvr_cmd_buffer_state {
+ 
+    struct pvr_vertex_binding vertex_bindings[PVR_MAX_VERTEX_INPUT_BINDINGS];
+ 
++   /* Vertex shader variant for the dynamic vertex input of the bound pipeline
++    * (NULL: use the pipeline's own vertex shader).
++    */
++   const struct pvr_vs_variant *vs_variant;
++
++   /* Storage of the dynamic vertex input (vkCmdSetVertexInputEXT). */
++   struct vk_vertex_input_state vertex_input;
++
+    struct {
+       struct pvr_buffer *buffer;
+       VkDeviceSize offset;
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index b577baad3f2..b21187e93c7 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -235,6 +235,7 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_tooling_info = true,
+       .EXT_transform_feedback = true,
+       .EXT_vertex_attribute_divisor = true,
++      .EXT_vertex_input_dynamic_state = true,
+       .EXT_zero_initialize_device_memory = true,
+ #ifdef PVR_USE_WSI_PLATFORM
+       .GOOGLE_display_timing =
+@@ -518,6 +519,7 @@ static void pvr_physical_device_get_supported_features(
+       /* VK_EXT_shader_demote_to_helper_invocation */
+       .shaderDemoteToHelperInvocation = true,
+       .pipelineCreationCacheControl = true,
++      .vertexInputDynamicState = true,
+ 
+       /* VK_EXT_shader_replicated_composites */
+       .shaderReplicatedComposites = true,
+diff --git a/src/imagination/vulkan/pvr_pipeline.h b/src/imagination/vulkan/pvr_pipeline.h
+index 2709838ebd9..3c3f67b916a 100644
+--- a/src/imagination/vulkan/pvr_pipeline.h
++++ b/src/imagination/vulkan/pvr_pipeline.h
+@@ -21,6 +21,8 @@
+ #include "pvr_csb.h"
+ #include "pvr_pds.h"
+ #include "util/shader_stats.h"
++#include "util/list.h"
++#include "util/simple_mtx.h"
+ 
+ struct pvr_suballoc_bo;
+ 
+@@ -139,6 +141,19 @@ struct pvr_compute_pipeline {
+    const char *cs_nir_str;
+ };
+ 
++/* A vertex shader compiled for one vertex input state. The attribute formats
++ * are compiled into the shader and the PDS attribute programs hold the
++ * offsets/strides/rates, so a pipeline created with dynamic vertex input builds
++ * one of these per distinct vertex input state it is drawn with. Variants live
++ * as long as the pipeline.
++ */
++struct pvr_vs_variant {
++   struct list_head link;
++   uint8_t key[32];
++   pco_data vs_data;
++   struct pvr_vertex_shader_state vertex;
++};
++
+ struct pvr_graphics_pipeline {
+    struct pvr_pipeline base;
+ 
+@@ -150,6 +165,19 @@ struct pvr_graphics_pipeline {
+    pco_data vs_data;
+    pco_data fs_data;
+ 
++   /* Dynamic vertex input (VK_EXT_vertex_input_dynamic_state): the vertex
++    * shader before lowering is kept to build variants from. vs_data/shader_state
++    * hold a variant built for a default input (needed to link with the
++    * fragment shader); draws use the variants below.
++    */
++   bool vi_dynamic;
++   uint32_t vs_read_mask;
++   void *vs_variant_mem;
++   struct nir_shader *vs_nir_base;
++   pco_data vs_data_base;
++   simple_mtx_t vs_variants_mtx;
++   struct list_head vs_variants;
++
+    struct {
+       struct pvr_vertex_shader_state vertex;
+       struct pvr_fragment_shader_state fragment;
+@@ -273,4 +301,15 @@ pvr_stage_mask_dst(VkPipelineStageFlags2 stage_mask)
+    return pvr_stage_mask(stage_mask);
+ }
+ 
++#ifdef PVR_PER_ARCH
++VkResult PVR_PER_ARCH(gfx_pipeline_get_vs_variant)(
++   struct pvr_device *device,
++   struct pvr_graphics_pipeline *gfx_pipeline,
++   const struct vk_vertex_input_state *vi,
++   const struct pvr_vs_variant **variant_out);
++
++#   define pvr_arch_gfx_pipeline_get_vs_variant \
++      PVR_PER_ARCH(gfx_pipeline_get_vs_variant)
++#endif
++
+ #endif /* PVR_PIPELINE_H */
+-- 
+2.55.0
+

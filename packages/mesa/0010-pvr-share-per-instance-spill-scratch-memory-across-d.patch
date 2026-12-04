@@ -1,0 +1,197 @@
+From bd99a5284fbcb14e64073980449082a3748b19e7 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 13:49:15 -0300
+Subject: [PATCH 10/10] pvr: share per-instance spill/scratch memory across
+ draws
+
+Every draw whose PDS program had a SPILL_INFO or SCRATCH_INFO special buffer
+allocated a fresh area of spill_block_size * total_instance_count bytes
+(32 KiB even for a shader that spills nothing, as block size is 4 bytes and
+there are 8192 instances). With 128 KiB suballocator blocks that is one new
+kernel buffer (create, vm map, mmap, later unmap and destroy) per four draws:
+recording a draw cost about 80 us, all of it in kernel calls, which is what
+made Luanti (Zink, thousands of draws per frame) run at 2 FPS.
+
+The memory is indexed by the USC instance slot, and a slot runs one task at a
+time, so it can be shared by all draws that use the same block size. Keep one
+buffer per (kind, size) in a small device cache.
+
+Synthetic benchmark (offscreen, 1920x1080, push constant per draw):
+ 20000 draws:  1621 ms -> 46 ms per frame (record 1592 ms -> 31 ms)
+  2000 draws:   188 ms -> 26 ms per frame
+CTS: 597 sampled tests (render passes, dynamic rendering, draw, GLSL loops and
+functions, compute): 236 pass, 0 fail, rest NotSupported.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 78 ++++++++++++++++----
+ src/imagination/vulkan/pvr_arch_device.c     |  5 ++
+ src/imagination/vulkan/pvr_device.h          | 16 ++++
+ 3 files changed, 85 insertions(+), 14 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index d1dc0119ca3..c69ba7c51be 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -5753,6 +5753,56 @@ static VkResult pvr_flush_push_descriptors(
+    return VK_SUCCESS;
+ }
+ 
++/* Returns the device address of a shared per-instance memory area of the
++ * given kind (0 spill, 1 scratch) and total size, creating it on first use.
++ */
++static VkResult pvr_get_instance_mem(struct pvr_cmd_buffer *cmd_buffer,
++                                     uint32_t kind,
++                                     uint64_t size,
++                                     pvr_dev_addr_t *addr_out)
++{
++   struct pvr_device *device = cmd_buffer->device;
++   struct pvr_instance_mem_cache *cache = &device->instance_mem_cache;
++   VkResult result = VK_SUCCESS;
++
++   simple_mtx_lock(&cache->mtx);
++
++   for (uint32_t i = 0; i < cache->count; i++) {
++      if (cache->entries[i].kind == kind && cache->entries[i].size == size) {
++         *addr_out = cache->entries[i].bo->vma->dev_addr;
++         goto out;
++      }
++   }
++
++   if (cache->count < ARRAY_SIZE(cache->entries)) {
++      struct pvr_bo *bo;
++      result = pvr_bo_alloc(device,
++                            device->heaps.general_heap,
++                            size,
++                            pvr_get_slc_cache_line_size(
++                               &device->pdevice->dev_info),
++                            0,
++                            &bo);
++      if (result == VK_SUCCESS) {
++         cache->entries[cache->count++] =
++            (struct pvr_instance_mem_cache_entry){ kind, size, bo };
++         *addr_out = bo->vma->dev_addr;
++      } else {
++         result = pvr_cmd_buffer_set_error_unwarned(cmd_buffer, result);
++      }
++   } else {
++      /* Too many distinct sizes: fall back to a per-use allocation. */
++      struct pvr_suballoc_bo *bo;
++      result = pvr_arch_cmd_buffer_upload_general(cmd_buffer, NULL, size, &bo);
++      if (result == VK_SUCCESS)
++         *addr_out = bo->dev_addr;
++   }
++
++out:
++   simple_mtx_unlock(&cache->mtx);
++   return result;
++}
++
+ static VkResult pvr_setup_descriptor_mappings(
+    struct pvr_cmd_buffer *const cmd_buffer,
+    enum pvr_stage_allocation stage,
+@@ -6150,18 +6200,18 @@ static VkResult pvr_setup_descriptor_mappings(
+ 
+             size_t total_spill_mem_size =
+                spill_block_size * rogue_get_total_instance_count(dev_info);
+-            struct pvr_suballoc_bo *spill_buffer_bo;
+-            result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
+-                                                        NULL,
+-                                                        total_spill_mem_size,
+-                                                        &spill_buffer_bo);
++            pvr_dev_addr_t spill_buffer_addr;
++            result = pvr_get_instance_mem(cmd_buffer,
++                                          0,
++                                          total_spill_mem_size,
++                                          &spill_buffer_addr);
+ 
+             if (result != VK_SUCCESS)
+                return result;
+ 
+             uint32_t spill_info[3] = {
+-               [0] = spill_buffer_bo->dev_addr.addr & 0xffffffff,
+-               [1] = spill_buffer_bo->dev_addr.addr >> 32,
++               [0] = spill_buffer_addr.addr & 0xffffffff,
++               [1] = spill_buffer_addr.addr >> 32,
+                [2] = spill_block_size,
+             };
+ 
+@@ -6187,18 +6237,18 @@ static VkResult pvr_setup_descriptor_mappings(
+ 
+             size_t total_scratch_mem_size =
+                scratch_block_size * rogue_get_total_instance_count(dev_info);
+-            struct pvr_suballoc_bo *scratch_buffer_bo;
+-            result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
+-                                                        NULL,
+-                                                        total_scratch_mem_size,
+-                                                        &scratch_buffer_bo);
++            pvr_dev_addr_t scratch_buffer_addr;
++            result = pvr_get_instance_mem(cmd_buffer,
++                                          1,
++                                          total_scratch_mem_size,
++                                          &scratch_buffer_addr);
+ 
+             if (result != VK_SUCCESS)
+                return result;
+ 
+             uint32_t scratch_info[3] = {
+-               [0] = scratch_buffer_bo->dev_addr.addr & 0xffffffff,
+-               [1] = scratch_buffer_bo->dev_addr.addr >> 32,
++               [0] = scratch_buffer_addr.addr & 0xffffffff,
++               [1] = scratch_buffer_addr.addr >> 32,
+                [2] = scratch_block_size,
+             };
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index d70020a1a96..176213d7c2c 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -982,6 +982,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+ 
+    simple_mtx_init(&device->rs_mtx, mtx_plain);
+    simple_mtx_init(&device->eot_cache.mtx, mtx_plain);
++   simple_mtx_init(&device->instance_mem_cache.mtx, mtx_plain);
+    list_inithead(&device->render_states);
+ 
+    *pDevice = pvr_device_to_handle(device);
+@@ -1039,6 +1040,10 @@ err_dec_device_count:
+       free(device->eot_cache.entries[i].binary);
+    simple_mtx_destroy(&device->eot_cache.mtx);
+ 
++   for (unsigned i = 0; i < device->instance_mem_cache.count; i++)
++      pvr_bo_free(device, device->instance_mem_cache.entries[i].bo);
++   simple_mtx_destroy(&device->instance_mem_cache.mtx);
++
+    pvr_bo_suballocator_fini(&device->suballoc_vis_test);
+    pvr_bo_suballocator_fini(&device->suballoc_usc);
+    pvr_bo_suballocator_fini(&device->suballoc_transfer);
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index d0236ff412e..b0935187023 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -138,6 +138,22 @@ struct pvr_device {
+ 
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+ 
++   /* Per-instance spill/scratch memory of the shaders. It is indexed by the
++    * USC instance slot, so it can be shared by every draw whose shaders use
++    * the same per-instance block size (slots run one task at a time). It was
++    * allocated again for every draw (32 KiB for a shader that spills
++    * nothing), which made draw recording kernel-bound: about 80 us per draw.
++    */
++   struct pvr_instance_mem_cache {
++      simple_mtx_t mtx;
++      uint32_t count;
++      struct pvr_instance_mem_cache_entry {
++         uint32_t kind; /* 0 spill, 1 scratch */
++         uint64_t size;
++         struct pvr_bo *bo;
++      } entries[16];
++   } instance_mem_cache;
++
+    /* Compiled SPM end-of-tile programs, keyed by their properties (they only
+     * depend on the framebuffer size, sample count, formats and scratch buffer
+     * address). With dynamic rendering a render state is built on every
+-- 
+2.55.0
+

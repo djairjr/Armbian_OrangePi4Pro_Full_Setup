@@ -1,0 +1,96 @@
+From ca5a4c06991fab22e1726f02bc8adad3022bbeb7 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme <djairguilherme@djair.jr@gmail.com>
+Date: Thu, 3 Dec 2026 16:37:27 -0300
+Subject: [PATCH] pvr: take the base vertex data of dynamic vertex input
+ pipelines after the preprocess and give every variant its own heap blocks
+
+vs_data_base was copied before pvr_preprocess_shader_data() built the descriptor
+bindings, so pvr_vs_variant_build() lowered the shader with desc_sets[].bindings
+NULL: should_vectorize_mem_early_cb() -> is_inline_ubo() dereferenced NULL for a
+vertex shader loading a UBO under robustness (Xorg glamor on zink: SIGSEGV at the
+first draw). The copy also shared the bindings and xfb_info blocks that each
+variant destroy frees. Copy after the preprocess and deep-copy both blocks for the
+base and for every variant.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 42 +++++++++++++++++++++-
+ 1 file changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index f1e8478da89..f9806e7c38a 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -3714,6 +3714,37 @@ static void pvr_vs_variant_destroy(struct pvr_device *device,
+    vk_free(&device->vk.alloc, variant);
+ }
+ 
++/* Gives dst its own copy of the heap blocks pco_data points to (descriptor
++ * bindings, transform feedback info) taken from src, allocated under ctx
++ * (NULL: a block the owner frees with pvr_pipeline_destroy_shader_data).
++ * The base vertex data of a dynamic vertex input pipeline is copied before the
++ * lowering of the pipeline's own shader, and every variant destroys the blocks
++ * of its pco_data: none of them may share a block.
++ */
++static void pvr_pco_data_dup_heap(pco_data *dst, const pco_data *src, void *ctx)
++{
++   for (unsigned u = 0; u < ARRAY_SIZE(src->common.desc_sets); ++u) {
++      const unsigned count = src->common.desc_sets[u].binding_count;
++      const pco_binding_data *bindings = src->common.desc_sets[u].bindings;
++
++      dst->common.desc_sets[u].bindings = NULL;
++      if (!bindings || !count)
++         continue;
++
++      const size_t size = count * sizeof(*bindings);
++      dst->common.desc_sets[u].bindings = ralloc_size(ctx, size);
++      memcpy(dst->common.desc_sets[u].bindings, bindings, size);
++   }
++
++   dst->vs.xfb_info = NULL;
++   if (src->vs.xfb_info) {
++      const size_t size = nir_xfb_info_size(src->vs.xfb_info->output_count);
++
++      dst->vs.xfb_info = ralloc_size(ctx, size);
++      memcpy(dst->vs.xfb_info, src->vs.xfb_info, size);
++   }
++}
++
+ /* Compiles the pipeline's vertex shader again for another vertex input state. */
+ static VkResult
+ pvr_vs_variant_build(struct pvr_device *device,
+@@ -3746,6 +3777,7 @@ pvr_vs_variant_build(struct pvr_device *device,
+    nir_shader *nir = nir_shader_clone(mem_ctx, gfx_pipeline->vs_nir_base);
+ 
+    data = gfx_pipeline->vs_data_base;
++   pvr_pco_data_dup_heap(&data, &gfx_pipeline->vs_data_base, NULL);
+    u_foreach_bit (loc, vi->attributes_valid & gfx_pipeline->vs_read_mask) {
+       data.vs.attrib_formats[loc + VERT_ATTRIB_GENERIC0] =
+          vk_format_to_pipe_format(vi->attributes[loc].format);
+@@ -4087,7 +4119,6 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       gfx_pipeline->vs_nir_base =
+          nir_shader_clone(gfx_pipeline->vs_variant_mem,
+                           nir_shaders[MESA_SHADER_VERTEX]);
+-      gfx_pipeline->vs_data_base = shader_data[MESA_SHADER_VERTEX];
+       /* inputs_read is not gathered yet: use the input variables. */
+       nir_foreach_shader_in_variable (var, nir_shaders[MESA_SHADER_VERTEX]) {
+          const int first = var->data.location - VERT_ATTRIB_GENERIC0;
+@@ -4114,6 +4145,15 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+                                  state,
+                                  &mrt_setup);
+ 
++      /* The base data of the vertex variants: after the preprocess (it builds
++       * the descriptor bindings) and before this stage is lowered. */
++      if (vi_dynamic && stage == MESA_SHADER_VERTEX) {
++         gfx_pipeline->vs_data_base = shader_data[stage];
++         pvr_pco_data_dup_heap(&gfx_pipeline->vs_data_base,
++                               &shader_data[stage],
++                               gfx_pipeline->vs_variant_mem);
++      }
++
+       const struct lower_ycbcr_state ycbcr_state = {
+          .set_layout_count = layout->set_count,
+          .set_layouts = layout->set_layouts,
+-- 
+2.55.0
+

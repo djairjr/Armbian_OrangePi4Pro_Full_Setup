@@ -1,0 +1,6 @@
+Base: upstream drm/imagination (Linux 6.18 tree, files in powervr-port/powervr.orig, copied 2026-11-19).
+0001-powervr-complete-orig-to-current.patch = EVERYTHING done to the module: `diff -ruN powervr.orig powervr` of the working tree that built the installed
+/lib/modules/6.6.98-vendor-sun60iw2/extra/powervr.ko (port to vendor 6.6.98 + A733 glue pvr_sunxi.c + module parameters + diagnostics).
+The older 0001-drm-imagination-6.18-to-vendor-6.6.98.patch and 0002-... are kept for history; the complete patch supersedes them.
+helpers/ and include/: the helper modules (drm_exec, drm_shmem_helper, gpu-sched, drm_gpuvm) and headers needed to build against the vendor 6.6.98 kernel.
+Build: see build-powervr.sh / build-helpers.sh (kernel headers: linux-headers-vendor-sun60iw2 26.11.0-trunk.146+a733.1).

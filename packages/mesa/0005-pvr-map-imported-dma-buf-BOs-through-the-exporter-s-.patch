@@ -1,0 +1,134 @@
+From 1ba55c30d8ac2acf7ec75c232f34f74e5bc2483f Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Tue, 1 Dec 2026 10:45:39 -0300
+Subject: [PATCH 5/6] pvr: map imported dma-buf BOs through the exporter's
+ dma-buf
+
+The powervr kernel module refuses to mmap GEM objects that do not carry
+DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS, which is never set on a BO imported
+from a dma-buf: DRM_IOCTL_PVR_GET_BO_MMAP_OFFSET succeeds but mmap() on the
+render node fails with EINVAL, so vkMapMemory returned
+VK_ERROR_MEMORY_MAP_FAILED for memory imported from a dma-heap.
+
+Map the exporter's dma-buf instead and bracket the CPU access with
+DMA_BUF_IOCTL_SYNC. Fixes dEQP-VK.memory.dma_heap_memory.*.
+---
+ .../vulkan/winsys/powervr/pvr_drm_bo.c        | 81 +++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
+index 15d4299f825..66cb4e54e07 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
+@@ -26,6 +26,8 @@
+ #include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
++#include <linux/dma-buf.h>
++#include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/types.h>
+ #include <vulkan/vulkan.h>
+@@ -299,6 +301,64 @@ VkResult pvr_drm_winsys_buffer_get_fd(struct pvr_winsys_bo *bo,
+    return VK_SUCCESS;
+ }
+ 
++/* The kernel module only lets userspace mmap GEM objects it allocated itself
++ * (DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS); a BO imported from a dma-buf never
++ * has that flag, so DRM_IOCTL_PVR_GET_BO_MMAP_OFFSET + mmap() on the render
++ * node fails with EINVAL. CPU access to an imported BO has to go through the
++ * exporter's dma-buf, bracketed by DMA_BUF_IOCTL_SYNC so the exporter can do
++ * its cache maintenance.
++ */
++static void pvr_drm_dmabuf_cpu_sync(struct pvr_drm_winsys *drm_ws,
++                                    uint32_t handle,
++                                    uint64_t flags)
++{
++   struct dma_buf_sync sync = { .flags = flags };
++   int fd;
++
++   if (drmPrimeHandleToFD(drm_ws->base.render_fd,
++                          handle,
++                          DRM_CLOEXEC | DRM_RDWR,
++                          &fd))
++      return;
++
++   drmIoctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++   close(fd);
++}
++
++static VkResult pvr_drm_map_imported_buffer(struct pvr_drm_winsys *drm_ws,
++                                            struct pvr_drm_winsys_bo *drm_bo,
++                                            void *addr,
++                                            void **map_out)
++{
++   VkResult result;
++   int fd;
++
++   if (drmPrimeHandleToFD(drm_ws->base.render_fd,
++                          drm_bo->handle,
++                          DRM_CLOEXEC | DRM_RDWR,
++                          &fd))
++      return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
++
++   result = pvr_mmap(addr,
++                     drm_bo->base.size,
++                     PROT_READ | PROT_WRITE,
++                     MAP_SHARED,
++                     fd,
++                     0,
++                     map_out);
++   if (result == VK_SUCCESS) {
++      struct dma_buf_sync sync = {
++         .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW,
++      };
++
++      drmIoctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++   }
++
++   close(fd);
++
++   return result;
++}
++
+ VkResult pvr_drm_winsys_buffer_map(struct pvr_winsys_bo *bo, void *addr)
+ {
+    struct pvr_drm_winsys_bo *drm_bo = to_pvr_drm_winsys_bo(bo);
+@@ -309,6 +369,19 @@ VkResult pvr_drm_winsys_buffer_map(struct pvr_winsys_bo *bo, void *addr)
+ 
+    assert(!bo->map);
+ 
++   if (bo->is_imported) {
++      result = pvr_drm_map_imported_buffer(drm_ws, drm_bo, addr, &map);
++      if (result != VK_SUCCESS)
++         goto err_out;
++
++      VG(VALGRIND_MALLOCLIKE_BLOCK(map, bo->size, 0, true));
++
++      pvr_drm_buffer_acquire(drm_bo);
++      bo->map = map;
++
++      return VK_SUCCESS;
++   }
++
+    result = pvr_drm_get_bo_mmap_offset(drm_ws, drm_bo->handle, &offset);
+    if (result != VK_SUCCESS)
+       goto err_out;
+@@ -341,6 +414,14 @@ VkResult pvr_drm_winsys_buffer_unmap(struct pvr_winsys_bo *bo, bool reserve)
+ 
+    assert(bo->map);
+ 
++   if (bo->is_imported) {
++      struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(bo->ws);
++
++      pvr_drm_dmabuf_cpu_sync(drm_ws,
++                              drm_bo->handle,
++                              DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW);
++   }
++
+    result = pvr_munmap(bo->map, bo->size, reserve);
+ 
+    VG(VALGRIND_FREELIKE_BLOCK(bo->map, 0));
+-- 
+2.55.0
+

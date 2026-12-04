@@ -1,0 +1,283 @@
+From df65935c85a598469e0d0c54b0b00ac7c700bcb5 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 10:41:02 -0300
+Subject: [PATCH 8/8] pvr: implement depthClamp by clamping the fragment depth
+ to the viewport range
+
+The ISP stores float depth (ZLS F32Z, 31-bit IEEE float) without saturating
+it, so with the clip volume disabled a D32_SFLOAT biased depth could be stored
+outside [minDepth, maxDepth] (CTS draw.depth_clamp.*depth_bias_clamp_input_
+positive stored 11921.6 instead of 1.0).
+
+When depth clamp is enabled (static or dynamic) the fragment shader now
+writes the interpolated depth through ISP depth feedback, clamped to the
+range of viewport 0 (min/max of minDepth and maxDepth). The range reaches the
+shader through two shared registers loaded from a new PDS special buffer
+(PVR_BUFFER_TYPE_DEPTH_RANGE), refreshed when the viewports change, and is
+read with nir_load_viewport_z_scale/offset.
+
+Found by comparing the control stream and kick registers of the vendor driver
+for the same CTS test: it runs the pixel shader with the DEPTH_FEEDBACK pass
+type (z-only render off) while our job was a z-only render.
+
+CTS (depth clamp/clip/range groups, 2587 tests): 135 pass, 0 fail, the rest
+NotSupported (depthBounds, depth_clamp_control, geometry shaders, ...).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_data.h                |  2 ++
+ src/imagination/pco/pco_nir_pvfio.c           | 20 ++++++++++++-
+ src/imagination/pco/pco_trans_nir.c           | 26 ++++++++++++++++
+ src/imagination/vulkan/pds/pvr_pds.h          |  1 +
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c |  1 +
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 30 +++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_pipeline.c    | 24 +++++++++++++++
+ src/imagination/vulkan/pvr_physical_device.c  |  2 +-
+ 8 files changed, 104 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index 0a50b113b0a..59897e84c51 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -101,6 +101,7 @@ typedef struct _pco_fs_data {
+    /* Blend options. */
+    nir_lower_blend_options blend_opts;
+    pco_range blend_consts;
++   pco_range depth_range; /** Viewport 0 depth range: [z scale (max - min), z offset (min)]. Present iff uses.depth_clamp. */
+    uint8_t blend_consts_needed;
+ 
+    uint16_t rasterization_samples;
+@@ -118,6 +119,7 @@ typedef struct _pco_fs_data {
+       bool phase_change; /** Whether the shader does a phase change. */
+       bool fbfetch; /** Whether the shader fetches from the framebuffer. */
+       bool depth_feedback;
++      bool depth_clamp; /** Input: depth clamp enabled, write the clamped depth through ISP feedback. */
+       bool discard;
+       bool sample_shading;
+       bool sample_locations;
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index 62da06ac80c..c099a974861 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -542,7 +542,8 @@ static bool shader_may_discard(nir_shader *shader)
+ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+ {
+    nir_shader *shader = b->shader;
+-   if ((shader->info.writes_memory || state->fs->z_replicate != ~0u) &&
++   if ((shader->info.writes_memory || state->fs->z_replicate != ~0u ||
++        state->fs->uses.depth_clamp) &&
+        !state->depth_feedback_src) {
+       nir_variable *var_pos = nir_get_variable_with_location(shader,
+                                                              nir_var_shader_in,
+@@ -566,6 +567,23 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+                         });
+    }
+ 
++   /* Depth clamp: the ISP does not saturate the depth it stores (D32F keeps
++    * the biased, unclamped value), so clamp it to the viewport depth range in
++    * the shader and write it through ISP feedback.
++    */
++   if (state->fs->uses.depth_clamp && state->depth_feedback_src) {
++      b->cursor = nir_before_block(
++         nir_start_block(nir_shader_get_entrypoint(shader)));
++      nir_def *z_scale = nir_load_viewport_z_scale(b);
++      nir_def *z_offset = nir_load_viewport_z_offset(b);
++      nir_def *z_other = nir_fadd(b, z_offset, z_scale);
++      nir_def *lo = nir_fmin(b, z_offset, z_other);
++      nir_def *hi = nir_fmax(b, z_offset, z_other);
++      b->cursor = nir_after_instr(nir_def_instr(state->depth_feedback_src));
++      state->depth_feedback_src =
++         nir_fmin(b, nir_fmax(b, state->depth_feedback_src, lo), hi);
++   }
++
+    /* Insert isp feedback instruction before the first store,
+     * or if there are no stores, at the end.
+     */
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 923c8140672..72a849c3197 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2734,6 +2734,26 @@ trans_blend_load(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref dest)
+                                   &range);
+ }
+ 
++static pco_instr *
++trans_depth_range_load(trans_ctx *tctx, nir_intrinsic_instr *intr, pco_ref dest)
++{
++   pco_range range = tctx->shader->data.fs.depth_range;
++
++   /* [0] = z scale, [1] = z offset. */
++   if (intr->intrinsic == nir_intrinsic_load_viewport_z_offset) {
++      range.start += 1;
++      range.count -= 1;
++   }
++
++   return trans_load_common_store(tctx,
++                                  intr,
++                                  dest,
++                                  pco_ref_null(),
++                                  0u,
++                                  false,
++                                  &range);
++}
++
+ /**
+  * \brief Translates a NIR intrinsic instruction into PCO.
+  *
+@@ -2881,6 +2901,12 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+       instr = trans_blend_load(tctx, intr, dest);
+       break;
+ 
++   case nir_intrinsic_load_viewport_z_scale:
++   case nir_intrinsic_load_viewport_z_offset:
++      assert(tctx->stage == MESA_SHADER_FRAGMENT);
++      instr = trans_depth_range_load(tctx, intr, dest);
++      break;
++
+    case nir_intrinsic_load_packed_sample_location_pco:
+       assert(tctx->stage == MESA_SHADER_FRAGMENT);
+       instr = trans_load_packed_sample_location(tctx, intr, dest, src[0]);
+diff --git a/src/imagination/vulkan/pds/pvr_pds.h b/src/imagination/vulkan/pds/pvr_pds.h
+index 33ee3a243c3..f9952cee9a6 100644
+--- a/src/imagination/vulkan/pds/pvr_pds.h
++++ b/src/imagination/vulkan/pds/pvr_pds.h
+@@ -929,6 +929,7 @@ struct pvr_pds_descriptor_set {
+ #define PVR_BUFFER_TYPE_SAMPLE_LOCATIONS (14)
+ #define PVR_BUFFER_TYPE_GLOBAL_SHMEM (15)
+ #define PVR_BUFFER_TYPE_BINDLESS_STATE (16)
++#define PVR_BUFFER_TYPE_DEPTH_RANGE (17)
+ #define PVR_BUFFER_TYPE_INVALID (~0)
+ 
+ struct pvr_pds_buffer {
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index 86a1e3951be..9f3d9407897 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -1613,6 +1613,7 @@ void pvr_pds_generate_descriptor_upload_program(
+       case PVR_BUFFER_TYPE_IA_SAMPLER:
+       case PVR_BUFFER_TYPE_FRONT_FACE_OP:
+       case PVR_BUFFER_TYPE_FS_META:
++      case PVR_BUFFER_TYPE_DEPTH_RANGE:
+       case PVR_BUFFER_TYPE_TILE_BUFFERS:
+       case PVR_BUFFER_TYPE_SPILL_INFO:
+       case PVR_BUFFER_TYPE_SCRATCH_INFO:
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 5d83102dfa3..d1dc0119ca3 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -6042,6 +6042,30 @@ static VkResult pvr_setup_descriptor_mappings(
+             break;
+          }
+ 
++         case PVR_BUFFER_TYPE_DEPTH_RANGE: {
++            const struct vk_viewport_state *vp =
++               &cmd_buffer->vk.dynamic_graphics_state.vp;
++            const VkViewport *viewport0 = &vp->viewports[0];
++            float depth_range[2] = {
++               viewport0->maxDepth - viewport0->minDepth,
++               viewport0->minDepth,
++            };
++
++            struct pvr_suballoc_bo *depth_range_bo;
++            result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
++                                                        depth_range,
++                                                        sizeof(depth_range),
++                                                        &depth_range_bo);
++            if (result != VK_SUCCESS)
++               return result;
++
++            PVR_WRITE(qword_buffer,
++                      depth_range_bo->dev_addr.addr,
++                      special_buff_entry->const_offset,
++                      pds_info->data_size_in_dwords);
++            break;
++         }
++
+          case PVR_BUFFER_TYPE_FS_META: {
+             uint32_t fs_meta = 0;
+ 
+@@ -8873,6 +8897,12 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+       state->dirty.fragment_descriptors = true;
+    }
+ 
++   if (gfx_pipeline->fs_data.fs.depth_range.count > 0 &&
++       (BITSET_TEST(dynamic_state->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS) ||
++        BITSET_TEST(dynamic_state->dirty, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT))) {
++      state->dirty.fragment_descriptors = true;
++   }
++
+    const struct pvr_fragment_shader_state *const fragment_shader_state =
+       &gfx_pipeline->shader_state.fragment;
+    bool skip_fs = fragment_shader_state->is_passthrough &&
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 8b9f915d7c4..e822ea3cd41 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -593,6 +593,14 @@ static VkResult pvr_pds_descriptor_program_create_and_upload(
+       };
+    }
+ 
++   if (stage == MESA_SHADER_FRAGMENT && data->fs.depth_range.count > 0) {
++      program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
++         .type = PVR_BUFFER_TYPE_DEPTH_RANGE,
++         .size_in_dwords = data->fs.depth_range.count,
++         .destination = data->fs.depth_range.start,
++      };
++   }
++
+    if (stage == MESA_SHADER_FRAGMENT && data->fs.meta.count > 0) {
+       program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
+          .type = PVR_BUFFER_TYPE_FS_META,
+@@ -2388,6 +2396,19 @@ static void pvr_setup_fs_blend(pco_data *data)
+    data->common.shareds += num_blend_consts;
+ }
+ 
++static void pvr_setup_fs_depth_range(pco_data *data)
++{
++   if (!data->fs.uses.depth_clamp)
++      return;
++
++   data->fs.depth_range = (pco_range){
++      .start = data->common.shareds,
++      .count = 2,
++   };
++
++   data->common.shareds += 2;
++}
++
+ static void pvr_init_fs_tile_buffers(pco_data *data)
+ {
+    if (!data->fs.num_tile_buffers)
+@@ -2765,6 +2786,8 @@ pvr_preprocess_shader_data(pco_data *data,
+       }
+ 
+       pvr_init_fs_blend(data, state->cb);
++      data->fs.uses.depth_clamp = BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_RS_DEPTH_CLAMP_ENABLE) ||
++                             (state->rs && state->rs->depth_clamp_enable);
+       pvr_init_fs_tile_buffers(data);
+ 
+       /* Alpha-to-coverage/-to-one are lowered to per-pixel code driven by the
+@@ -2856,6 +2879,7 @@ static void pvr_postprocess_shader_data(pco_data *data,
+       }
+ 
+       pvr_setup_fs_blend(data);
++      pvr_setup_fs_depth_range(data);
+       pvr_setup_fs_tile_buffers(data);
+       pvr_setup_fs_sample_locations(data);
+ 
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 7add670b02b..9a960102e6f 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -261,7 +261,7 @@ static void pvr_physical_device_get_supported_features(
+       .logicOp = true,
+       .multiDrawIndirect = true,
+       .drawIndirectFirstInstance = true,
+-      .depthClamp = false,
++      .depthClamp = true,
+       .depthBiasClamp = true,
+       .fillModeNonSolid = false,
+       .depthBounds = false,
+-- 
+2.55.0
+

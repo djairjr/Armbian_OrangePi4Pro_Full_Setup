@@ -1,0 +1,27 @@
+From b4dc6a89eed69d108e8f95414d839ed454fa9064 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 28 Nov 2026 06:55:27 -0300
+Subject: [PATCH 2/6] pvr: do not advertise VK_EXT_descriptor_indexing until it
+ is complete
+
+---
+ src/imagination/vulkan/pvr_physical_device.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index e40901e7efd..7929824e1b4 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -187,7 +187,8 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_swapchain_maintenance1 = PVR_USE_WSI_PLATFORM, /* the EXT name of the promoted extension: GTK 4.18 requests it */
+       .KHR_swapchain_mutable_format = PVR_USE_WSI_PLATFORM,
+       .KHR_synchronization2 = true,
+-      .EXT_descriptor_indexing = true,
++      /* VK_EXT_descriptor_indexing is not advertised: the non-uniform indexing of sampled image, storage buffer and texel buffer arrays
++       * and update-after-bind of texel buffers are not implemented, and advertising it fails the Vulkan CTS consistency checks. */
+       .KHR_timeline_semaphore = true,
+       .KHR_unified_image_layouts = true,
+       .KHR_uniform_buffer_standard_layout = true,
+-- 
+2.55.0
+

@@ -1,0 +1,238 @@
+From 080d64aa9a914a99643f8a4b9df63059a902c2fb Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 15:50:49 -0300
+Subject: [PATCH 13/13] pvr: sum multiview occlusion query results over the
+ views
+
+With multiview each view is its own render job, and all of them wrote their
+visibility count to the same query slot, so the last view overwrote the
+others (result 16 instead of 48 for three views).
+
+Each view's job now writes the slot query + ordinal of the view (through
+ISP_OCLQRY_BASE), the availability of every one of those queries is written,
+and the result of the first query is the sum over its views: on the CPU in
+vkGetQueryPoolResults (per-query view count kept in the pool) and on the GPU
+in the query copy kernel (new PVR_QUERY_COPY_DATA_VIEW_COUNT).
+
+CTS multiview + occlusion query groups (1237 tests): 1057 pass, 0 fail, 175
+NotSupported; 5 tests that crashed inside the long run pass when run alone with
+this build and with the previous one (flaky, not caused by this change).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h            |  3 ++
+ src/imagination/pco/usclib/common.cl          |  9 +++++
+ src/imagination/vulkan/pvr_arch_cmd_query.c   |  5 ++-
+ src/imagination/vulkan/pvr_arch_job_render.c  | 14 ++++++--
+ .../vulkan/pvr_arch_query_compute.c           | 17 +++++++++
+ src/imagination/vulkan/pvr_query.c            | 36 ++++++++++++++-----
+ src/imagination/vulkan/pvr_query.h            |  5 +++
+ 7 files changed, 76 insertions(+), 13 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index ce1ef4c513f..f9ab51f2e73 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -48,6 +48,9 @@ enum pvr_query_copy_data {
+    /** Number of 32-bit reports per query result. */
+    PVR_QUERY_COPY_DATA_REPORT_COUNT,
+ 
++   /** Number of consecutive result entries summed into the first report (multiview occlusion). */
++   PVR_QUERY_COPY_DATA_VIEW_COUNT,
++
+    _PVR_QUERY_COPY_DATA_COUNT,
+ };
+ 
+diff --git a/src/imagination/pco/usclib/common.cl b/src/imagination/pco/usclib/common.cl
+index 264738323a1..7bec10b2968 100644
+--- a/src/imagination/pco/usclib/common.cl
++++ b/src/imagination/pco/usclib/common.cl
+@@ -96,6 +96,7 @@ cs_query_copy_common(void)
+    uint dest_stride = nir_load_preamble(1, PVR_QUERY_COPY_DATA_DEST_STRIDE, 0);
+ 
+    uint report_count = nir_load_preamble(1, PVR_QUERY_COPY_DATA_REPORT_COUNT, 0);
++   uint view_count = nir_load_preamble(1, PVR_QUERY_COPY_DATA_VIEW_COUNT, 0);
+ 
+    uint flags = nir_load_preamble(1, PVR_QUERY_COPY_DATA_FLAGS, 0);
+    bool is_64bit = flags & VK_QUERY_RESULT_64_BIT;
+@@ -119,6 +120,14 @@ cs_query_copy_common(void)
+             uint2 result_addr = nir_umad64_32(r, report_stride, result_base_addr.x, result_base_addr.y);
+             uint result = nir_dma_ld_pco(1, result_addr);
+ 
++            /* Multiview occlusion: the views wrote consecutive queries and
++             * the result is their sum.
++             */
++            for (unsigned v = 1; v < view_count; ++v) {
++               uint2 view_addr = nir_umad64_32(result_stride, v, result_addr.x, result_addr.y);
++               result += nir_dma_ld_pco(1, view_addr);
++            }
++
+             /* TODO: for 64/32-bit writes, just prep the 64-bit one and set the burst-length variably. */
+             if (is_64bit)
+                nir_dma_st_pco(false, dest_addr, result, 0);
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_query.c b/src/imagination/vulkan/pvr_arch_cmd_query.c
+index 1c63b6af674..b8eac7ab9ea 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_query.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_query.c
+@@ -209,8 +209,11 @@ static void pvr_occlusion_query_begin(struct pvr_cmd_buffer *cmd_buffer,
+ 
+    /* Add the index to the list for this render. */
+    for (uint32_t i = 0; i < view_count; i++) {
+-      util_dynarray_append(&state->query_indices, query);
++      util_dynarray_append(&state->query_indices, query + i);
+    }
++
++   /* The result of the first query is the sum over the views. */
++   pool->occlusion_view_count[query] = view_count;
+ }
+ 
+ static void pvr_occlusion_query_end(struct pvr_cmd_buffer *cmd_buffer)
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index 95f3d2bfef7..19ff8cded7c 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -959,9 +959,17 @@ static void pvr_frag_state_stream_init(struct pvr_render_ctx *ctx,
+       const struct pvr_sub_cmd_gfx *sub_cmd =
+          container_of(job, const struct pvr_sub_cmd_gfx, job);
+ 
+-      if (sub_cmd->query_pool)
+-         value.addr = sub_cmd->query_pool->result_buffer->dev_addr;
+-      else
++      if (sub_cmd->query_pool) {
++         /* With multiview each view is its own job and writes the visibility
++          * result of a consecutive query: query + ordinal of the view.
++          */
++         const uint32_t view_ordinal = util_bitcount(
++            sub_cmd->view_mask & (BITFIELD_BIT(job->view_state.view_index) - 1));
++
++         value.addr = PVR_DEV_ADDR_OFFSET(
++            sub_cmd->query_pool->result_buffer->dev_addr,
++            (uint64_t)view_ordinal * sub_cmd->query_pool->result_elem_stride);
++      } else
+          value.addr = PVR_DEV_ADDR_INVALID;
+    }
+    stream_ptr += pvr_cmd_length(CR_ISP_OCLQRY_BASE);
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 6f0fd13de3a..64a50a0691e 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -573,6 +573,23 @@ VkResult pvr_arch_add_query_program(struct pvr_cmd_buffer *cmd_buffer,
+       const_buffer[PVR_QUERY_COPY_DATA_RESULT_STRIDE] = result_stride;
+       const_buffer[PVR_QUERY_COPY_DATA_REPORT_COUNT] = report_count;
+ 
++      /* Multiview occlusion results are the sum over the views. The kernel
++       * uses one view count for the whole range: the smallest one, which is
++       * exact when every query of the range was begun in the same kind of
++       * render pass (the usual case).
++       */
++      uint32_t view_count = 1;
++      if (pool->query_type == VK_QUERY_TYPE_OCCLUSION && num_query_indices) {
++         view_count = UINT32_MAX;
++         for (uint32_t q = 0; q < num_query_indices; q++) {
++            view_count =
++               MIN2(view_count,
++                    pool->occlusion_view_count
++                       [query_info->copy_query_results.first_query + q]);
++         }
++      }
++      const_buffer[PVR_QUERY_COPY_DATA_VIEW_COUNT] = view_count;
++
+       break;
+    }
+ 
+diff --git a/src/imagination/vulkan/pvr_query.c b/src/imagination/vulkan/pvr_query.c
+index d322eeb7e2a..9b2ee48d0d8 100644
+--- a/src/imagination/vulkan/pvr_query.c
++++ b/src/imagination/vulkan/pvr_query.c
+@@ -120,6 +120,15 @@ static VkResult pvr_occlusion_query_pool_setup(struct pvr_device *device,
+    /* Occlusion queries return 1 result per query. */
+    pool->result_elem_stride = sizeof(uint32_t);
+ 
++   pool->occlusion_view_count =
++      vk_alloc(&device->vk.alloc,
++               pool->query_count,
++               1,
++               VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
++   if (!pool->occlusion_view_count)
++      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++   memset(pool->occlusion_view_count, 1, pool->query_count);
++
+    result_size = pool->query_count * pool->result_elem_stride;
+    pool->result_stride = ALIGN_POT(result_size, ROGUE_OQUERY_ALIGN);
+ 
+@@ -128,11 +137,15 @@ static VkResult pvr_occlusion_query_pool_setup(struct pvr_device *device,
+     */
+    alloc_size = (uint64_t)pool->result_stride * core_count;
+ 
+-   return pvr_bo_suballoc(&device->suballoc_vis_test,
+-                          alloc_size,
+-                          ROGUE_OQUERY_ALIGN,
+-                          false,
+-                          &pool->result_buffer);
++   VkResult result = pvr_bo_suballoc(&device->suballoc_vis_test,
++                                     alloc_size,
++                                     ROGUE_OQUERY_ALIGN,
++                                     false,
++                                     &pool->result_buffer);
++   if (result != VK_SUCCESS)
++      vk_free(&device->vk.alloc, pool->occlusion_view_count);
++
++   return result;
+ }
+ 
+ static VkResult pvr_xfb_query_pool_setup(struct pvr_device *device,
+@@ -190,9 +203,11 @@ static VkResult pvr_query_pool_setup(struct pvr_device *device,
+ }
+ 
+ static inline void
+-pvr_occlusion_query_pool_cleanup(const struct pvr_query_pool *pool)
++pvr_occlusion_query_pool_cleanup(struct pvr_device *device,
++                                 const struct pvr_query_pool *pool)
+ {
+    pvr_bo_suballoc_free(pool->result_buffer);
++   vk_free(&device->vk.alloc, pool->occlusion_view_count);
+ }
+ 
+ static inline void
+@@ -209,7 +224,7 @@ static inline void pvr_query_pool_cleanup(struct pvr_device *device,
+ 
+    switch (pool->query_type) {
+    case VK_QUERY_TYPE_OCCLUSION:
+-      pvr_occlusion_query_pool_cleanup(pool);
++      pvr_occlusion_query_pool_cleanup(device, pool);
+       break;
+ 
+    case VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT:
+@@ -367,8 +382,11 @@ pvr_occlusion_query_pool_get_result(struct pvr_device *device,
+    const uint32_t core_count = device->pdevice->dev_runtime_info.core_count;
+    uint64_t count = 0;
+ 
+-   for (uint32_t i = 0; i < core_count; i++)
+-      count += query_results[pool->result_stride * i + query_idx];
++   /* With multiview the views wrote consecutive queries: sum them. */
++   for (uint32_t i = 0; i < core_count; i++) {
++      for (uint32_t v = 0; v < pool->occlusion_view_count[query_idx]; v++)
++         count += query_results[pool->result_stride * i + query_idx + v];
++   }
+ 
+    *count_out = count;
+ }
+diff --git a/src/imagination/vulkan/pvr_query.h b/src/imagination/vulkan/pvr_query.h
+index 4f98b5f29ed..a6df175b497 100644
+--- a/src/imagination/vulkan/pvr_query.h
++++ b/src/imagination/vulkan/pvr_query.h
+@@ -38,6 +38,11 @@ struct pvr_query_pool {
+    /* VK_QUERY_TYPE_TIMESTAMP: first slot of this pool in the device timestamp buffer. */
+    uint32_t ts_slot_base;
+ 
++   /* VK_QUERY_TYPE_OCCLUSION: number of views (consecutive queries) summed into
++    * the result of each query, set when the query is begun.
++    */
++   uint8_t *occlusion_view_count;
++
+    struct pvr_suballoc_bo *result_buffer;
+    struct pvr_suballoc_bo *availability_buffer;
+ };
+-- 
+2.55.0
+

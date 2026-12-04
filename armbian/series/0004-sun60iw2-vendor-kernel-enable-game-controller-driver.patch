@@ -1,0 +1,56 @@
+From 29a5932ed55c4aa1734460a66c0be82241be53a1 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 4 Dec 2026 17:55:05 -0300
+Subject: [PATCH 4/5] sun60iw2: vendor kernel: enable game controller drivers
+
+Game controllers do not work on the Orange Pi 4 Pro because the kernel
+has no hidraw, uhid or gamepad HID drivers. Enable them.
+
+Tested on: Orange Pi 4 Pro with a generic PS4 pad over Bluetooth and
+SC Controller. Other pad drivers are built but not tested.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ config/kernel/linux-sun60iw2-vendor.config | 29 ++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/config/kernel/linux-sun60iw2-vendor.config b/config/kernel/linux-sun60iw2-vendor.config
+index 69eb20e..5a0ff97 100644
+--- a/config/kernel/linux-sun60iw2-vendor.config
++++ b/config/kernel/linux-sun60iw2-vendor.config
+@@ -670,3 +670,32 @@ CONFIG_CPU_HOTPLUG_STATE_CONTROL=y
+ CONFIG_FUNCTION_TRACER=y
+ CONFIG_FTRACE_SYSCALLS=y
+ # CONFIG_STRICT_DEVMEM is not set
++
++# Game controllers (PS4/PS5, Switch, Steam, Xbox, Logitech); hidraw and uhid for userspace drivers
++CONFIG_HIDRAW=y
++CONFIG_UHID=m
++CONFIG_USB_HIDDEV=y
++CONFIG_HID_BATTERY_STRENGTH=y
++CONFIG_HID_PID=y
++CONFIG_LEDS_CLASS_MULTICOLOR=y
++CONFIG_HID_SONY=m
++CONFIG_SONY_FF=y
++CONFIG_HID_PLAYSTATION=m
++CONFIG_PLAYSTATION_FF=y
++CONFIG_HID_NINTENDO=m
++CONFIG_NINTENDO_FF=y
++CONFIG_HID_STEAM=m
++CONFIG_STEAM_FF=y
++CONFIG_HID_MICROSOFT=m
++CONFIG_HID_LOGITECH=m
++CONFIG_HID_LOGITECH_DJ=m
++CONFIG_HID_LOGITECH_HIDPP=m
++CONFIG_LOGIRUMBLEPAD2_FF=y
++CONFIG_HID_WIIMOTE=m
++CONFIG_HID_GREENASIA=m
++CONFIG_HID_THRUSTMASTER=m
++CONFIG_HID_ZEROPLUS=m
++CONFIG_HID_PANTHERLORD=m
++CONFIG_HID_HOLTEK=m
++CONFIG_HID_SMARTJOYPLUS=m
++CONFIG_HID_GOOGLE_STADIA_FF=m
+-- 
+2.55.0
+

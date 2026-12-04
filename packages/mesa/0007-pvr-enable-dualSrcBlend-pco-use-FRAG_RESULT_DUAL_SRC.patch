@@ -1,0 +1,67 @@
+From 66e17a5294376ce8fe146082ea679a645d732943 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 2 Dec 2026 09:58:51 -0300
+Subject: [PATCH 7/8] pvr: enable dualSrcBlend; pco: use
+ FRAG_RESULT_DUAL_SRC_BLEND for dual-source outputs
+
+PCO runs nir_opt_vectorize_io on fragment outputs, which groups stores by
+(location, component). A Vulkan dual-source output (Location N, Index 1) is
+lowered by nir_lower_io to the same location as the primary output with
+dual_source_blend_index = 1, so the vectorizer treated both as the same
+output and the later store replaced the earlier one: the colour output was
+lost and only the src1 store (consumed by nir_lower_blend) remained.
+
+The NIR contract for drivers that vectorize fragment outputs is the
+nir_io_use_frag_result_dual_src_blend io option, which gives the dual-source
+output its own location (FRAG_RESULT_DUAL_SRC_BLEND). PCO did not set it.
+Set it in the PCO compiler options and advertise dualSrcBlend with
+maxFragmentDualSrcAttachments = 1.
+
+CTS: 444 of 700 sampled pipeline.monolithic.blend.dual_source tests pass, 0 fail;
+the other 256 are NotSupported (A2R10G10B10 has no blend format feature).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir.c                | 3 ++-
+ src/imagination/vulkan/pvr_physical_device.c | 4 ++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 6a88c971309..eaeb7448445 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -80,7 +80,8 @@ static const nir_shader_compiler_options nir_options = {
+    .max_unroll_iterations = 16,
+    .max_samples = 4,
+ 
+-   .io_options = nir_io_vectorizer_ignores_types,
++   .io_options = nir_io_vectorizer_ignores_types |
++                 nir_io_use_frag_result_dual_src_blend,
+ };
+ 
+ /**
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 25e8426a3a9..7add670b02b 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -257,7 +257,7 @@ static void pvr_physical_device_get_supported_features(
+       .geometryShader = false,
+       .tessellationShader = false,
+       .sampleRateShading = true,
+-      .dualSrcBlend = false,
++      .dualSrcBlend = true,
+       .logicOp = true,
+       .multiDrawIndirect = true,
+       .drawIndirectFirstInstance = true,
+@@ -732,7 +732,7 @@ static bool pvr_physical_device_get_properties(
+       /* Fragment Shader Limits */
+       .maxFragmentInputComponents = 64U,
+       .maxFragmentOutputAttachments = 4U,
+-      .maxFragmentDualSrcAttachments = 0U, /* Requires dualSrcBlend */
++      .maxFragmentDualSrcAttachments = 1U,
+       .maxFragmentCombinedOutputResources = 4U,
+ 
+       /* Compute Shader Limits */
+-- 
+2.55.0
+
