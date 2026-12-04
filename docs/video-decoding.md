@@ -44,13 +44,16 @@ The picture was confirmed by eye on the TV.
 ## Stremio
 
 The Stremio shell embeds libmpv in a GTK OpenGL area, which needs an OpenGL 3.x context. On the first open stack
-(Mesa 26.0.x) Zink offered only GL 2.1 and the video did nothing. With Mesa 26.3.1 (which adds transform feedback
-to the `powervr` driver) that is solved: the native shell package `stremio 1.3.0-a733trixie.6` plays the streams
-chosen in the Stremio interface (measured on the maintainer's board, 1080p H.264 at 24 fps).
+(Mesa 26.0.x) Zink offered only GL 2.1 and the video did nothing. Mesa 26.3.1 (which adds transform feedback to the
+`powervr` driver) solved that: the native shell package `stremio 1.3.0-a733trixie.6` plays the streams chosen in the
+Stremio interface, in the Stremio window, with the web interface on top. The shell's patch makes `hwdec=drm_prime`
+the default and runs the GL renderer (`GSK_RENDERER=ngl`).
 
-What is still wrong is smoothness, not playback: the GL rendering path drops about 36% to 45% of the frames. The same
-floor appears in standalone mpv with `vo=gpu` through Zink (32% to 35%), so it comes from the GL pass on the PowerVR/Zink
-stack and not from the Stremio shell. mpv's `dmabuf-wayland` output, which does not use the GPU, drops none.
-The shell's patch makes `hwdec=drm_prime` the default; a confirmation on a real stream that Stremio reports that
-decoder is still open. Open work: a GPU-free path inside the Stremio window, or a cheaper GL pass. In tests, the GL rendering path dropped 37% to 44% of frames, while mpv's
-`dmabuf-wayland` output dropped none.
+Verified on the board on 2026-12-04 with the maintainer watching a stream play: the shell process has `/dev/cedar_dev`
+open, the Cedar `libvdecoder`, `libVE`, `libMemAdapter` and the Cedar `libavcodec` mapped, and dma-buf handles open;
+the whole system is about 92% idle (the `stremio` process uses about 31% of one core, WebKit about 18%).
+
+Frame drops: on 2026-11-27, with an earlier Mesa build, 1080p H.264 at 24 fps dropped about 36% of the frames through
+the GL path (standalone mpv with `vo=gpu` through Zink showed the same floor; mpv's `dmabuf-wayland` output dropped none).
+That figure has not been measured again with the current driver. To measure it, start the shell with
+`STREMIO_MPV_STATUS=1`; it prints the dropped-frame counter and the decoder in use on the terminal.`dmabuf-wayland` output dropped none.
