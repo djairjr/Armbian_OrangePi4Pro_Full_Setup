@@ -7,8 +7,8 @@ without a copy.
 ## Supported formats
 
 Hardware decoders (vendor documentation): MJPEG, MPEG-1/2/4, XVID, H.263, VP8, VP9, H.264 (8-bit), H.265
-(Main and Main10), AVS, AVS2. Not supported: AV1, WMV, DivX 3/4/5. Verified on this board: H.264 1080p. HEVC is
-supported by the decoder and was tested less.
+(Main and Main10), AVS, AVS2. Not supported: AV1, WMV, DivX 3/4/5. Verified on this board: H.264 1080p, and HEVC 1080p in 8 and 10 bit (the 10-bit
+output matched software decoding at 52 dB PSNR; mpv played 1080p HEVC with Cedar decoding).
 
 ## Packages (`packages/`)
 
@@ -41,6 +41,15 @@ The picture was confirmed by eye on the TV.
 - Mesa needed a fix to honor the plane offset of explicit-modifier imports; without it the chroma plane reads from
   the luma plane (green or magenta picture). Our Mesa patch set includes it.
 
+## Players on the board
+
+Reported by the maintainer while watching the TV (2026-12-02 and 2026-12-04):
+
+- mpv through `mpv-cedar --profile=a733-cedar`: local videos play with no dropped frames.
+- Showtime (the GNOME video player): local videos play with no dropped frames. Which decoder it uses was not checked.
+- Kodi works, and so does the Stremio add-on inside Kodi.
+- Stremio (the native shell) is the only player that still drops some frames, and it already shows the picture very well.
+
 ## Stremio
 
 The Stremio shell embeds libmpv in a GTK OpenGL area, which needs an OpenGL 3.x context. On the first open stack
@@ -53,7 +62,7 @@ Verified on the board on 2026-12-04 with the maintainer watching a stream play: 
 open, the Cedar `libvdecoder`, `libVE`, `libMemAdapter` and the Cedar `libavcodec` mapped, and dma-buf handles open;
 the whole system is about 92% idle (the `stremio` process uses about 31% of one core, WebKit about 18%).
 
-Frame drops: on 2026-11-27, with an earlier Mesa build, 1080p H.264 at 24 fps dropped about 36% of the frames through
-the GL path (standalone mpv with `vo=gpu` through Zink showed the same floor; mpv's `dmabuf-wayland` output dropped none).
-That figure has not been measured again with the current driver. To measure it, start the shell with
+Dropped frames in Stremio: the only figure measured is from 2026-11-27 with an earlier Mesa build (about 36% at 1080p
+H.264, 24 fps). The maintainer reports on 2026-12-02 that Stremio still drops some frames, and on 2026-12-04 that it
+is the only player that does. The current rate has not been measured. To measure it, start the shell with
 `STREMIO_MPV_STATUS=1`; it prints the dropped-frame counter and the decoder in use on the terminal.

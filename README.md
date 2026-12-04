@@ -18,7 +18,7 @@ This project adds fixes and features on top of it and proposes them to Armbian a
 | Ethernet | Works. |
 | Game controllers (PS4 over Bluetooth, others) | Works ([details](docs/game-controllers.md)). |
 | Open GPU driver (Vulkan, OpenGL through Zink) | Runs the GNOME desktop. Not Vulkan-conformant yet ([details](docs/gpu-open-driver.md)). |
-| Hardware video decoding (mpv) | Works; verified with H.264, HEVC is supported by the decoder and less tested ([details](docs/video-decoding.md)). |
+| Hardware video decoding (mpv) | Works, no dropped frames; verified with H.264 and HEVC (8 and 10 bit). Showtime and Kodi also play ([details](docs/video-decoding.md)). |
 | Stremio | Plays the streams chosen in its interface, with Cedar hardware decoding, inside its own window ([details](docs/video-decoding.md#stremio)). |
 | eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project. |
 

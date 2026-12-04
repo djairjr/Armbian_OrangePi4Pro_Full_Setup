@@ -53,8 +53,10 @@ The image was then compared with the board that runs the same configuration.
 | Test | Result |
 |---|---|
 | mpv, H.264 1920x816 24 fps, `vo=dmabuf-wayland`, `hwdec=drm_prime` | 24 fps, 0 dropped, 7% CPU without audio, 16% with audio; confirmed by eye. |
+| Showtime, local videos | No dropped frames (owner, 2026-12-04). Decoder not checked. |
+| Kodi, and the Stremio add-on inside Kodi | Work (owner, 2026-12-02). |
 | Chroma correctness of the dma-buf path | Fixed after a synthetic counter clip and a scanout read-back found wrong chroma and frame order. |
-| Stremio playback of a stream chosen in its interface | Plays with Cedar hardware decoding (package `1.3.0-a733trixie.6`). 2026-12-04: video playing, `/dev/cedar_dev` and Cedar libraries in use, system about 92% idle. Frame-drop rate not measured with the current driver (2026-11-27 with an earlier build: about 36%). |
+| Stremio playback of a stream chosen in its interface | Plays with Cedar hardware decoding (package `1.3.0-a733trixie.6`). 2026-12-04: video playing, `/dev/cedar_dev` and Cedar libraries in use, system about 92% idle. Drops some frames; it is the only player that does (owner, 2026-12-04). Rate not measured with the current driver (2026-11-27, earlier build: about 36%). |
 | HEVC, 10-bit | Not tested in this round. |
 
 ## 6. Open GPU driver (Vulkan)
