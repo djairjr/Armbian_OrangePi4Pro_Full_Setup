@@ -33,9 +33,9 @@ and are not in this repository.
   blacklist of the vendor driver). The package is tied to kernel 6.6.98-vendor-sun60iw2: a kernel update needs the
   modules rebuilt (`build-helpers.sh`, `build-powervr.sh`). There is no DKMS entry. The `.deb` has been built and
   inspected but not yet installed on a freshly flashed image.
-- The `powervr.ko` that runs on the development board was built from a working tree; the patch in
-  `powervr-kernel-module/` is documented as that tree's difference, but a rebuild from the patch alone has not been
-  compared byte for byte with the installed module.
+- The `powervr.ko` on the development board is traceable to this repository: Linux v6.18.64 `drm/imagination` plus
+  `0001-powervr-complete-orig-to-current.patch` (checked 2026-12-04; see `powervr-kernel-module/BASE.txt`). A
+  rebuild gives identical code; only debug information differs.
 - The BBR congestion control used on the board needs `CONFIG_TCP_CONG_ADVANCED=y` in the kernel; the clean image
   config does not enable it yet (it was dropped from the proposed config to keep it equal to the running kernel's).
 - `build-a733-media-config-deb.sh` copies two desktop launchers from a board over SSH (`BOARD=user@host`). Make

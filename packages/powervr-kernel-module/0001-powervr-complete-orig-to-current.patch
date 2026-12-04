@@ -1,4 +1,4 @@
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/drm_gpuvm.c powervr/drm_gpuvm.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/drm_gpuvm.c powervr/drm_gpuvm.c
 --- powervr.orig/drm_gpuvm.c	1969-12-31 21:00:00.000000000 -0300
 +++ powervr/drm_gpuvm.c	2026-11-19 19:01:56.965242917 -0300
 @@ -0,0 +1,2982 @@
@@ -2984,19 +2984,19 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
 +
 +MODULE_DESCRIPTION("DRM GPUVM");
 +MODULE_LICENSE("GPL");
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/Kbuild powervr/Kbuild
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/Kbuild powervr/Kbuild
 --- powervr.orig/Kbuild	2026-11-19 19:00:39.710121674 -0300
-+++ powervr/Kbuild	2026-11-19 19:57:21.762232568 -0300
++++ powervr/Kbuild	2026-12-02 14:52:08.192386435 -0300
 @@ -4,6 +4,6 @@
  	pvr_ccb.o pvr_cccb.o pvr_context.o pvr_device.o pvr_device_info.o pvr_drv.o pvr_free_list.o pvr_fw.o \
  	pvr_fw_meta.o pvr_fw_mips.o pvr_fw_riscv.o pvr_fw_startstop.o pvr_fw_trace.o pvr_fw_util.o pvr_gem.o \
  	pvr_hwrt.o pvr_job.o pvr_mmu.o pvr_params.o pvr_power.o pvr_queue.o pvr_stream.o pvr_stream_defs.o \
 -	pvr_sync.o pvr_vm.o pvr_vm_mips.o pvr_debugfs.o
-+	pvr_sync.o pvr_vm.o pvr_vm_mips.o pvr_debugfs.o pvr_sunxi.o drm_gpuvm.o
++	pvr_sync.o pvr_timestamp.o pvr_vm.o pvr_vm_mips.o pvr_debugfs.o pvr_sunxi.o drm_gpuvm.o
  obj-m += powervr.o
 -ccflags-y += -I$(src)/../include -I$(src)/../include/uapi -I$(srctree)/include/uapi/drm
 +ccflags-y += -include $(src)/../include/pvr_compat.h -I$(src)/../include -I$(src)/../include/uapi -I$(srctree)/include/uapi/drm
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_ccb.c powervr/pvr_ccb.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_ccb.c powervr/pvr_ccb.c
 --- powervr.orig/pvr_ccb.c	2026-11-19 19:00:39.710358238 -0300
 +++ powervr/pvr_ccb.c	2026-11-27 11:33:18.028680214 -0300
 @@ -2,6 +2,7 @@
@@ -3049,7 +3049,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	default:
  		drm_info(from_pvr_device(pvr_dev), "Received unknown FWCCB command %x\n",
  			 cmd->cmd_type);
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_context.c powervr/pvr_context.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_context.c powervr/pvr_context.c
 --- powervr.orig/pvr_context.c	2026-11-19 19:00:39.710660539 -0300
 +++ powervr/pvr_context.c	2026-11-27 11:33:12.756526639 -0300
 @@ -320,6 +320,11 @@
@@ -3064,7 +3064,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	err = xa_alloc(&pvr_dev->ctx_ids, &ctx->ctx_id, ctx, xa_limit_32b, GFP_KERNEL);
  	if (err)
  		goto err_free_ctx_data;
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_context.h powervr/pvr_context.h
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_context.h powervr/pvr_context.h
 --- powervr.orig/pvr_context.h	2026-11-19 19:00:39.710822337 -0300
 +++ powervr/pvr_context.h	2026-11-27 11:33:18.022876690 -0300
 @@ -9,6 +9,7 @@
@@ -3091,7 +3091,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	/**
  	 * @faulty: Set to 1 when the context queues had unfinished job when
  	 * a GPU reset happened.
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_device.c powervr/pvr_device.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_device.c powervr/pvr_device.c
 --- powervr.orig/pvr_device.c	2026-11-19 19:00:39.710681835 -0300
 +++ powervr/pvr_device.c	2026-11-19 19:57:21.761718818 -0300
 @@ -16,6 +16,8 @@
@@ -3178,9 +3178,9 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	err = pvr_dev->device_data->pwr_ops->init(pvr_dev);
  	if (err)
  		return err;
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_device.h powervr/pvr_device.h
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_device.h powervr/pvr_device.h
 --- powervr.orig/pvr_device.h	2026-11-19 19:00:39.710763404 -0300
-+++ powervr/pvr_device.h	2026-11-19 19:57:21.761435910 -0300
++++ powervr/pvr_device.h	2026-12-02 14:52:08.216307538 -0300
 @@ -39,6 +39,7 @@
  
  /* Forward declaration from <linux/pwrseq/consumer.h> */
@@ -3199,10 +3199,121 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	/** @irq: IRQ number. */
  	int irq;
  
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_drv.c powervr/pvr_drv.c
+@@ -343,6 +347,9 @@
+ 	 */
+ 	spinlock_t ctx_list_lock;
+ 
++	/** @ts_corr_last_ns: When the FW timer correlation was last refreshed (CLOCK_MONOTONIC ns). */
++	u64 ts_corr_last_ns;
++
+ 	/** @has_safety_events: Whether this device can raise safety events. */
+ 	bool has_safety_events;
+ };
+@@ -373,6 +380,9 @@
+ 	 */
+ 	struct xarray ctx_handles;
+ 
++	/** @ts_handles: Timestamp buffers of this file, keyed by GEM handle (struct pvr_ts_bo *). */
++	struct xarray ts_handles;
++
+ 	/**
+ 	 * @free_list_handles: Array of free lists belonging to this file. Array
+ 	 * members are of type "struct pvr_free_list *".
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_drv.c powervr/pvr_drv.c
 --- powervr.orig/pvr_drv.c	2026-11-19 19:00:39.710014859 -0300
-+++ powervr/pvr_drv.c	2026-11-19 19:11:31.125527991 -0300
-@@ -1387,6 +1387,7 @@
++++ powervr/pvr_drv.c	2026-12-02 14:52:35.288140080 -0300
+@@ -14,6 +14,7 @@
+ #include "pvr_rogue_defs.h"
+ #include "pvr_rogue_fwif_client.h"
+ #include "pvr_rogue_fwif_shared.h"
++#include "pvr_timestamp.h"
+ #include "pvr_vm.h"
+ 
+ #include <uapi/drm/pvr_drm.h>
+@@ -1160,6 +1161,57 @@
+ 	return err;
+ }
+ 
++/**
++ * pvr_ioctl_create_timestamp_bo() - IOCTL to create a GPU timestamp buffer
++ * @drm_dev: [IN] DRM device.
++ * @raw_args: [IN/OUT] Arguments passed to this IOCTL. This must be of type
++ *            &struct drm_pvr_ioctl_create_timestamp_bo_args.
++ * @file: [IN] DRM file private data.
++ *
++ * Return:
++ *  * 0 on success,
++ *  * -%EINVAL if the slot count is invalid, or
++ *  * Any error from the FW mapping or handle allocation.
++ */
++static int
++pvr_ioctl_create_timestamp_bo(struct drm_device *drm_dev, void *raw_args,
++			      struct drm_file *file)
++{
++	struct drm_pvr_ioctl_create_timestamp_bo_args *args = raw_args;
++	struct pvr_file *pvr_file = to_pvr_file(file);
++	int idx;
++	int err;
++
++	if (!drm_dev_enter(drm_dev, &idx))
++		return -EIO;
++
++	err = pvr_ts_bo_create(pvr_file, args->slot_count, &args->handle);
++
++	drm_dev_exit(idx);
++
++	return err;
++}
++
++/**
++ * pvr_ioctl_destroy_timestamp_bo() - IOCTL to destroy a GPU timestamp buffer
++ * @drm_dev: [IN] DRM device.
++ * @raw_args: [IN] Arguments passed to this IOCTL. This must be of type
++ *            &struct drm_pvr_ioctl_destroy_timestamp_bo_args.
++ * @file: [IN] DRM file private data.
++ */
++static int
++pvr_ioctl_destroy_timestamp_bo(struct drm_device *drm_dev, void *raw_args,
++			       struct drm_file *file)
++{
++	struct drm_pvr_ioctl_destroy_timestamp_bo_args *args = raw_args;
++	struct pvr_file *pvr_file = to_pvr_file(file);
++
++	if (args->_padding_4)
++		return -EINVAL;
++
++	return pvr_ts_bo_destroy(pvr_file, args->handle);
++}
++
+ int
+ pvr_get_uobj(u64 usr_ptr, u32 usr_stride, u32 min_stride, u32 obj_size, void *out)
+ {
+@@ -1285,6 +1337,8 @@
+ 	DRM_PVR_IOCTL(CREATE_HWRT_DATASET, create_hwrt_dataset, DRM_RENDER_ALLOW),
+ 	DRM_PVR_IOCTL(DESTROY_HWRT_DATASET, destroy_hwrt_dataset, DRM_RENDER_ALLOW),
+ 	DRM_PVR_IOCTL(SUBMIT_JOBS, submit_jobs, DRM_RENDER_ALLOW),
++	DRM_PVR_IOCTL(CREATE_TIMESTAMP_BO, create_timestamp_bo, DRM_RENDER_ALLOW),
++	DRM_PVR_IOCTL(DESTROY_TIMESTAMP_BO, destroy_timestamp_bo, DRM_RENDER_ALLOW),
+ };
+ 
+ /* clang-format on */
+@@ -1333,6 +1387,7 @@
+ 	xa_init_flags(&pvr_file->free_list_handles, XA_FLAGS_ALLOC1);
+ 	xa_init_flags(&pvr_file->hwrt_handles, XA_FLAGS_ALLOC1);
+ 	xa_init_flags(&pvr_file->vm_ctx_handles, XA_FLAGS_ALLOC1);
++	xa_init(&pvr_file->ts_handles);
+ 
+ 	/*
+ 	 * Store reference to powervr-specific file private data in DRM file
+@@ -1366,6 +1421,7 @@
+ 	pvr_destroy_free_lists_for_file(pvr_file);
+ 	pvr_destroy_hwrt_datasets_for_file(pvr_file);
+ 	pvr_destroy_vm_contexts_for_file(pvr_file);
++	pvr_ts_bo_fini_all(pvr_file);
+ 
+ 	kfree(pvr_file);
+ 	file->driver_priv = NULL;
+@@ -1387,6 +1443,7 @@
  
  	.name = PVR_DRIVER_NAME,
  	.desc = PVR_DRIVER_DESC,
@@ -3210,7 +3321,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	.major = PVR_DRIVER_MAJOR,
  	.minor = PVR_DRIVER_MINOR,
  	.patchlevel = PVR_DRIVER_PATCHLEVEL,
-@@ -1459,7 +1460,7 @@
+@@ -1459,7 +1516,7 @@
  	return err;
  }
  
@@ -3219,7 +3330,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  {
  	struct drm_device *drm_dev = platform_get_drvdata(plat_dev);
  	struct pvr_device *pvr_dev = to_pvr_device(drm_dev);
-@@ -1479,6 +1480,13 @@
+@@ -1479,6 +1536,13 @@
  	pvr_power_domains_fini(pvr_dev);
  }
  
@@ -3233,7 +3344,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  static const struct pvr_device_data pvr_device_data_manual = {
  	.pwr_ops = &pvr_power_sequence_ops_manual,
  };
-@@ -1497,6 +1505,12 @@
+@@ -1497,6 +1561,12 @@
  		.data = &pvr_device_data_manual,
  	},
  
@@ -3246,9 +3357,20 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	/*
  	 * This legacy compatible string was introduced early on before the more generic
  	 * "img,img-rogue" was added. Keep it around here for compatibility, but never use
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_fw.c powervr/pvr_fw.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_drv.h powervr/pvr_drv.h
+--- powervr.orig/pvr_drv.h	2026-11-19 19:00:39.710138423 -0300
++++ powervr/pvr_drv.h	2026-12-02 14:54:14.042030813 -0300
+@@ -59,6 +59,7 @@
+  */
+ #define PVR_UOBJ_MIN_SIZE(_obj_name) _Generic(_obj_name \
+ 	PVR_UOBJ_DECL(struct drm_pvr_job, hwrt) \
++	PVR_UOBJ_DECL(struct drm_pvr_ts_slot, slot) \
+ 	PVR_UOBJ_DECL(struct drm_pvr_sync_op, value) \
+ 	PVR_UOBJ_DECL(struct drm_pvr_dev_query_gpu_info, num_phantoms) \
+ 	PVR_UOBJ_DECL(struct drm_pvr_dev_query_runtime_info, cdm_max_local_mem_size_regs) \
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_fw.c powervr/pvr_fw.c
 --- powervr.orig/pvr_fw.c	2026-11-19 19:00:39.711033647 -0300
-+++ powervr/pvr_fw.c	2026-11-26 16:49:05.074014933 -0300
++++ powervr/pvr_fw.c	2026-12-02 16:52:34.770342761 -0300
 @@ -23,6 +23,28 @@
  #include <linux/minmax.h>
  #include <linux/sizes.h>
@@ -3326,7 +3448,91 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  }
  
  static void
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_gem.c powervr/pvr_gem.c
+@@ -450,6 +477,46 @@
+ 	gpu_util_fwcb->last_word = PVR_FWIF_GPU_UTIL_STATE_IDLE;
+ }
+ 
++/**
++ * pvr_fw_time_corr_update() - Refresh the FW timer correlation data.
++ * @pvr_dev: Target PowerVR device (must be powered).
++ *
++ * The FW converts ROGUE_CR_TIMER ticks (1 per 256 core clocks) to OS time with
++ * these entries; with all-zero entries every timestamp it writes (for example
++ * for the PRE/POST_TIMESTAMP CCB commands) is 0. The OS time domain used here
++ * is CLOCK_MONOTONIC in nanoseconds.
++ */
++void pvr_fw_time_corr_update(struct pvr_device *pvr_dev)
++{
++	struct pvr_fw_mem *fw_mem = &pvr_dev->fw_dev.mem;
++	struct rogue_fwif_gpu_util_fwcb *cb;
++	struct rogue_fwif_time_corr *entry;
++	u32 hz = clk_get_rate(pvr_dev->core_clk);
++	u32 seq;
++
++	if (!hz)
++		return;
++
++	cb = pvr_fw_object_vmap(fw_mem->gpu_util_fwcb_obj);
++	if (IS_ERR_OR_NULL(cb))
++		return;
++
++	seq = cb->time_corr_seq_count + 1;
++	entry = &cb->time_corr[ROGUE_FWIF_TIME_CORR_CURR_INDEX(seq)];
++	entry->cr_timestamp = pvr_cr_read64(pvr_dev, ROGUE_CR_TIMER) & 0x0000FFFFFFFFFFFFULL;
++	entry->os_timestamp = ktime_get_ns();
++	entry->os_mono_timestamp = entry->os_timestamp;
++	entry->cr_delta_to_os_delta_kns =
++		div_u64(256ULL * 1000000000ULL << ROGUE_FWIF_CRDELTA_TO_OSDELTA_ACCURACY_SHIFT, hz);
++	entry->core_clock_speed = hz;
++	/* Entry first, then the sequence count the FW polls. */
++	wmb();
++	cb->time_corr_seq_count = seq;
++	wmb();
++
++	pvr_fw_object_vunmap(fw_mem->gpu_util_fwcb_obj);
++}
++
+ static int
+ pvr_fw_create_structures(struct pvr_device *pvr_dev)
+ {
+@@ -1268,8 +1335,9 @@
+ 	void *cpu_ptr;
+ 	int err;
+ 
+-	/* %DRM_PVR_BO_PM_FW_PROTECT is implicit for FW objects. */
+-	flags |= DRM_PVR_BO_PM_FW_PROTECT;
++	/* %DRM_PVR_BO_PM_FW_PROTECT is implicit for FW objects, unless they are explicitly shared. */
++	if (!(flags & PVR_BO_FW_UNPROTECTED))
++		flags |= DRM_PVR_BO_PM_FW_PROTECT;
+ 
+ 	fw_obj = kzalloc(sizeof(*fw_obj), GFP_KERNEL);
+ 	if (!fw_obj)
+@@ -1308,7 +1376,11 @@
+ 	return cpu_ptr;
+ 
+ err_put_object:
+-	pvr_fw_object_destroy(fw_obj);
++	/* The GEM object is not created yet when its creation failed. */
++	if (fw_obj->gem)
++		pvr_fw_object_destroy(fw_obj);
++	else
++		kfree(fw_obj);
+ 
+ 	return ERR_PTR(err);
+ }
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_fw.h powervr/pvr_fw.h
+--- powervr.orig/pvr_fw.h	2026-11-19 19:00:39.709976946 -0300
++++ powervr/pvr_fw.h	2026-12-02 14:44:15.044739681 -0300
+@@ -471,6 +471,8 @@
+ 	return pvr_gem_get_dma_addr(fw_obj->gem, offset, dma_addr_out);
+ }
+ 
++void pvr_fw_time_corr_update(struct pvr_device *pvr_dev);
++
+ void pvr_fw_object_get_fw_addr_offset(struct pvr_fw_object *fw_obj, u32 offset, u32 *fw_addr_out);
+ 
+ static __always_inline void
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_gem.c powervr/pvr_gem.c
 --- powervr.orig/pvr_gem.c	2026-11-19 19:00:39.709749135 -0300
 +++ powervr/pvr_gem.c	2026-11-19 19:00:54.405983256 -0300
 @@ -213,7 +213,7 @@
@@ -3347,10 +3553,149 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  
  	dma_resv_unlock(obj->resv);
  }
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_job.c powervr/pvr_job.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_gem.h powervr/pvr_gem.h
+--- powervr.orig/pvr_gem.h	2026-11-19 19:00:39.709318596 -0300
++++ powervr/pvr_gem.h	2026-12-02 15:26:01.836133380 -0300
+@@ -57,7 +57,16 @@
+ 
+ #define PVR_BO_FW_NO_CLEAR_ON_RESET BIT_ULL(62)
+ 
+-#define PVR_BO_KERNEL_FLAGS_MASK (PVR_BO_CPU_CACHED | PVR_BO_FW_NO_CLEAR_ON_RESET)
++/*
++ * :PVR_BO_FW_UNPROTECTED: FW objects are PM/FW protected by default, which makes them inaccessible
++ *    to the CPU (userspace) and to client GPU contexts. Set this flag for a FW object that must
++ *    also be read by userspace and by the GPU (GPU timestamp buffers): it is not given
++ *    %DRM_PVR_BO_PM_FW_PROTECT.
++ */
++#define PVR_BO_FW_UNPROTECTED BIT_ULL(61)
++
++#define PVR_BO_KERNEL_FLAGS_MASK \
++	(PVR_BO_CPU_CACHED | PVR_BO_FW_NO_CLEAR_ON_RESET | PVR_BO_FW_UNPROTECTED)
+ 
+ /* Bits 61..3 are undefined. */
+ /* Bits 2..0 are defined in the UAPI. */
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_job.c powervr/pvr_job.c
 --- powervr.orig/pvr_job.c	2026-11-19 19:00:39.710256161 -0300
-+++ powervr/pvr_job.c	2026-11-19 19:00:54.406030096 -0300
-@@ -740,7 +740,7 @@
++++ powervr/pvr_job.c	2026-12-02 14:54:14.042525963 -0300
+@@ -14,6 +14,7 @@
+ #include "pvr_stream.h"
+ #include "pvr_stream_defs.h"
+ #include "pvr_sync.h"
++#include "pvr_timestamp.h"
+ 
+ #include <drm/drm_exec.h>
+ #include <drm/drm_gem.h>
+@@ -27,6 +28,9 @@
+ 	xa_erase(&job->pvr_dev->job_ids, job->id);
+ 
+ 	pvr_hwrt_data_put(job->hwrt);
++	pvr_ts_bo_put(job->ts_bo);
++	kfree(job->ts_pre_fw_addrs);
++	kfree(job->ts_post_fw_addrs);
+ 	pvr_context_put(job->ctx);
+ 
+ 	WARN_ON(job->paired_job);
+@@ -399,6 +403,51 @@
+ 	return 0;
+ }
+ 
++/**
++ * pvr_job_ts_slots_init() - Copy a slot array from userspace and resolve the FW addresses.
++ * @job: Job (its @ts_bo must be set).
++ * @array: Userspace array of &struct drm_pvr_ts_slot.
++ * @addrs_out: Where to store the allocated array of FW addresses.
++ * @count_out: Where to store the number of slots.
++ */
++static int
++pvr_job_ts_slots_init(struct pvr_job *job, const struct drm_pvr_obj_array *array,
++		      u32 **addrs_out, u32 *count_out)
++{
++	struct drm_pvr_ts_slot *slots = NULL;
++	u32 *addrs;
++	int err;
++
++	if (!array->count || array->count > DRM_PVR_MAX_TS_SLOTS_PER_JOB)
++		return -EINVAL;
++
++	err = PVR_UOBJ_GET_ARRAY(slots, array);
++	if (err < 0)
++		return err;
++
++	addrs = kcalloc(array->count, sizeof(*addrs), GFP_KERNEL);
++	if (!addrs) {
++		err = -ENOMEM;
++		goto out_free_slots;
++	}
++
++	for (u32 i = 0; i < array->count; i++) {
++		err = pvr_ts_bo_slot_fw_addr(job->ts_bo, slots[i].slot, &addrs[i]);
++		if (err) {
++			kfree(addrs);
++			goto out_free_slots;
++		}
++	}
++
++	*addrs_out = addrs;
++	*count_out = array->count;
++	err = 0;
++
++out_free_slots:
++	kvfree(slots);
++	return err;
++}
++
+ static struct pvr_job *
+ create_job(struct pvr_device *pvr_dev,
+ 	   struct pvr_file *pvr_file,
+@@ -407,9 +456,18 @@
+ 	struct pvr_job *job = NULL;
+ 	int err;
+ 
++	u32 ts_flags = args->flags & (DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE |
++				      DRM_PVR_SUBMIT_JOB_TIMESTAMP_POST);
++
+ 	if (!args->cmd_stream || !args->cmd_stream_len)
+ 		return ERR_PTR(-EINVAL);
+ 
++	/* The timestamp flags are common to all job types; the per-type checks only see their own. */
++	args->flags &= ~ts_flags;
++	if ((!ts_flags && (args->ts_handle || args->ts_pre_slots.count || args->ts_post_slots.count)) ||
++	    args->_padding_1c)
++		return ERR_PTR(-EINVAL);
++
+ 	if (args->type != DRM_PVR_JOB_TYPE_GEOMETRY &&
+ 	    args->type != DRM_PVR_JOB_TYPE_FRAGMENT &&
+ 	    (args->hwrt.set_handle || args->hwrt.data_index))
+@@ -442,6 +500,28 @@
+ 		}
+ 	}
+ 
++	if (ts_flags) {
++		job->ts_bo = pvr_ts_bo_lookup(pvr_file, args->ts_handle);
++		if (!job->ts_bo) {
++			err = -EINVAL;
++			goto err_put_job;
++		}
++
++		if (ts_flags & DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE) {
++			err = pvr_job_ts_slots_init(job, &args->ts_pre_slots, &job->ts_pre_fw_addrs,
++						    &job->ts_pre_count);
++			if (err)
++				goto err_put_job;
++		}
++
++		if (ts_flags & DRM_PVR_SUBMIT_JOB_TIMESTAMP_POST) {
++			err = pvr_job_ts_slots_init(job, &args->ts_post_slots, &job->ts_post_fw_addrs,
++						    &job->ts_post_count);
++			if (err)
++				goto err_put_job;
++		}
++	}
++
+ 	err = pvr_job_fw_cmd_init(job, args);
+ 	if (err)
+ 		goto err_put_job;
+@@ -740,7 +820,7 @@
  	if (err)
  		goto out_job_data_cleanup;
  
@@ -3359,7 +3704,37 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  
  	xa_init_flags(&signal_array, XA_FLAGS_ALLOC);
  
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_mmu.c powervr/pvr_mmu.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_job.h powervr/pvr_job.h
+--- powervr.orig/pvr_job.h	2026-11-19 19:00:39.711394993 -0300
++++ powervr/pvr_job.h	2026-12-02 14:54:14.042109253 -0300
+@@ -27,6 +27,8 @@
+ /* Forward declaration from "pvr_queue.h". */
+ struct pvr_queue;
+ 
++struct pvr_ts_bo;
++
+ struct pvr_job {
+ 	/** @base: drm_sched_job object. */
+ 	struct drm_sched_job base;
+@@ -88,6 +90,17 @@
+ 	 * the job is done.
+ 	 */
+ 	bool has_pm_ref;
++
++	/** @ts_bo: Timestamp buffer the FW writes PRE/POST timestamps to, or NULL. */
++	struct pvr_ts_bo *ts_bo;
++
++	/** @ts_pre_fw_addrs: FW addresses of the PRE timestamp slots (@ts_pre_count entries). */
++	u32 *ts_pre_fw_addrs;
++	u32 ts_pre_count;
++
++	/** @ts_post_fw_addrs: FW addresses of the POST timestamp slots (@ts_post_count entries). */
++	u32 *ts_post_fw_addrs;
++	u32 ts_post_count;
+ };
+ 
+ /**
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_mmu.c powervr/pvr_mmu.c
 --- powervr.orig/pvr_mmu.c	2026-11-19 19:00:39.709842649 -0300
 +++ powervr/pvr_mmu.c	2026-11-26 12:00:37.273588579 -0300
 @@ -1,6 +1,7 @@
@@ -3397,7 +3772,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  					      flags & DRM_PVR_BO_PM_FW_PROTECT);
  
  	/* Map scatter gather table */
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_power.c powervr/pvr_power.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_power.c powervr/pvr_power.c
 --- powervr.orig/pvr_power.c	2026-11-19 19:00:39.709358425 -0300
 +++ powervr/pvr_power.c	2026-11-19 19:57:21.762049589 -0300
 @@ -19,6 +19,7 @@
@@ -3428,10 +3803,63 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	err = reset_control_assert(pvr_dev->reset);
  
  	clk_disable_unprepare(pvr_dev->mem_clk);
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_queue.c powervr/pvr_queue.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_queue.c powervr/pvr_queue.c
 --- powervr.orig/pvr_queue.c	2026-11-19 19:00:39.709631348 -0300
-+++ powervr/pvr_queue.c	2026-11-19 19:00:54.406171537 -0300
-@@ -831,8 +831,13 @@
++++ powervr/pvr_queue.c	2026-12-02 16:52:45.902093556 -0300
+@@ -352,8 +352,14 @@
+ 	/* One UFO cmd for the fence signaling, one UFO cmd per native fence native,
+ 	 * and a command for the job itself.
+ 	 */
+-	return ufo_cmds_size(1) + ufo_cmds_size(ufo_wait_count) +
+-	       pvr_cccb_get_size_of_cmd_with_hdr(job->cmd_len);
++	u32 size = ufo_cmds_size(1) + ufo_cmds_size(ufo_wait_count) +
++		   pvr_cccb_get_size_of_cmd_with_hdr(job->cmd_len);
++
++	/* PRE/POST timestamp commands carry one FW address, padded to 8 bytes. */
++	size += (job->ts_pre_count + job->ts_post_count) *
++		pvr_cccb_get_size_of_cmd_with_hdr(sizeof(u64));
++
++	return size;
+ }
+ 
+ static bool
+@@ -690,10 +696,35 @@
+ 		cmd->partial_render_geom_frag_fence.value = job->done_fence->seqno - 1;
+ 	}
+ 
++	/* The FW converts its timer to OS time with the correlation data, keep it fresh. */
++	if (job->ts_pre_count || job->ts_post_count) {
++		u64 now = ktime_get_ns();
++
++		if (!queue->ctx->pvr_dev->ts_corr_last_ns ||
++		    now - queue->ctx->pvr_dev->ts_corr_last_ns > 100 * NSEC_PER_MSEC) {
++			pvr_fw_time_corr_update(queue->ctx->pvr_dev);
++			queue->ctx->pvr_dev->ts_corr_last_ns = now;
++		}
++	}
++
++	for (u32 i = 0; i < job->ts_pre_count; i++) {
++		u64 ts_cmd = job->ts_pre_fw_addrs[i];
++
++		pvr_cccb_write_command_with_header(cccb, ROGUE_FWIF_CCB_CMD_TYPE_PRE_TIMESTAMP,
++						   sizeof(ts_cmd), &ts_cmd, 0, 0);
++	}
++
+ 	/* Submit job to FW */
+ 	pvr_cccb_write_command_with_header(cccb, job->fw_ccb_cmd_type, job->cmd_len, job->cmd,
+ 					   job->id, job->id);
+ 
++	for (u32 i = 0; i < job->ts_post_count; i++) {
++		u64 ts_cmd = job->ts_post_fw_addrs[i];
++
++		pvr_cccb_write_command_with_header(cccb, ROGUE_FWIF_CCB_CMD_TYPE_POST_TIMESTAMP,
++						   sizeof(ts_cmd), &ts_cmd, 0, 0);
++	}
++
+ 	/* Signal the job fence. */
+ 	pvr_fw_object_get_fw_addr(queue->timeline_ufo.fw_obj, &ufos[0].addr);
+ 	ufos[0].value = job->done_fence->seqno;
+@@ -831,8 +862,13 @@
  	struct pvr_job *job;
  	u32 job_count = 0;
  
@@ -3447,7 +3875,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  
  	dev_err(sched->dev, "Job timeout\n");
  
-@@ -1120,7 +1125,7 @@
+@@ -1120,7 +1156,7 @@
  	if (!pvr_cccb_cmdseq_can_fit(&queue->cccb, job_cmds_size(job, min_native_dep_count)))
  		return -E2BIG;
  
@@ -3456,7 +3884,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	if (err)
  		return err;
  
-@@ -1245,17 +1250,6 @@
+@@ -1245,17 +1281,6 @@
  		},
  	};
  	struct pvr_device *pvr_dev = ctx->pvr_dev;
@@ -3474,7 +3902,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	struct drm_gpu_scheduler *sched;
  	struct pvr_queue *queue;
  	int ctx_state_size, err;
-@@ -1328,7 +1322,8 @@
+@@ -1328,7 +1353,8 @@
  
  	queue->timeline_ufo.value = cpu_map;
  
@@ -3484,7 +3912,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
  	if (err)
  		goto err_release_ufo;
  
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_sunxi.c powervr/pvr_sunxi.c
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_sunxi.c powervr/pvr_sunxi.c
 --- powervr.orig/pvr_sunxi.c	1969-12-31 21:00:00.000000000 -0300
 +++ powervr/pvr_sunxi.c	2026-11-19 19:57:09.121623606 -0300
 @@ -0,0 +1,181 @@
@@ -3669,7 +4097,7 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
 +	clk_disable_unprepare(pvr_dev->mem_clk);
 +	return reset_control_assert(pvr_dev->reset);
 +}
-diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.o.d' -x '*.o.d' -x '*.orig-before-*' -x modules.order -x Module.symvers -x '*.symvers' -x '.tmp_*' -x .cache.mk powervr.orig/pvr_sunxi.h powervr/pvr_sunxi.h
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_sunxi.h powervr/pvr_sunxi.h
 --- powervr.orig/pvr_sunxi.h	1969-12-31 21:00:00.000000000 -0300
 +++ powervr/pvr_sunxi.h	2026-11-19 19:57:09.117623702 -0300
 @@ -0,0 +1,13 @@
@@ -3686,3 +4114,193 @@ diff --color -ruN -x '*.ko' -x '*.o' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x '.*.
 +int pvr_sunxi_power_off(struct pvr_device *pvr_dev);
 +
 +#endif /* PVR_SUNXI_H */
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_timestamp.c powervr/pvr_timestamp.c
+--- powervr.orig/pvr_timestamp.c	1969-12-31 21:00:00.000000000 -0300
++++ powervr/pvr_timestamp.c	2026-12-02 15:26:01.836481404 -0300
+@@ -0,0 +1,155 @@
++// SPDX-License-Identifier: GPL-2.0-only OR MIT
++/* GPU timestamp buffers: FW-written PRE/POST timestamps around jobs. */
++
++#include "pvr_device.h"
++#include "pvr_fw.h"
++#include "pvr_gem.h"
++#include "pvr_timestamp.h"
++
++#include <drm/drm_gem.h>
++#include <linux/err.h>
++#include <linux/slab.h>
++#include <linux/xarray.h>
++
++#define PVR_TS_BO_MAX_SLOTS 65536U
++
++static void pvr_ts_bo_release(struct kref *kref)
++{
++	struct pvr_ts_bo *ts_bo = container_of(kref, struct pvr_ts_bo, ref);
++
++	pvr_fw_object_unmap_and_destroy(ts_bo->fw_obj);
++	kfree(ts_bo);
++}
++
++/**
++ * pvr_ts_bo_put() - Release a reference on a timestamp buffer.
++ * @ts_bo: Timestamp buffer, may be NULL.
++ *
++ * The FW mapping goes away with the last reference; jobs hold one while they
++ * are in flight, so destroying the buffer from userspace never leaves the FW
++ * writing to unmapped memory.
++ */
++void pvr_ts_bo_put(struct pvr_ts_bo *ts_bo)
++{
++	if (ts_bo)
++		kref_put(&ts_bo->ref, pvr_ts_bo_release);
++}
++
++/**
++ * pvr_ts_bo_create() - Create a timestamp buffer and a GEM handle for it.
++ * @pvr_file: Owning file.
++ * @slot_count: Number of u64 slots.
++ * @handle_out: Where to store the GEM handle.
++ */
++int pvr_ts_bo_create(struct pvr_file *pvr_file, u32 slot_count, u32 *handle_out)
++{
++	struct pvr_device *pvr_dev = pvr_file->pvr_dev;
++	struct pvr_ts_bo *ts_bo, *old;
++	void *cpu_map;
++	size_t size;
++	u32 handle;
++	int err;
++
++	if (!slot_count || slot_count > PVR_TS_BO_MAX_SLOTS)
++		return -EINVAL;
++
++	ts_bo = kzalloc(sizeof(*ts_bo), GFP_KERNEL);
++	if (!ts_bo)
++		return -ENOMEM;
++
++	kref_init(&ts_bo->ref);
++	ts_bo->slot_count = slot_count;
++	size = PAGE_ALIGN((size_t)slot_count * sizeof(u64));
++
++	/* Zeroed on creation (and after a FW hard reset): slots read 0 until written. */
++	cpu_map = pvr_fw_object_create_and_map(pvr_dev, size,
++					       PVR_BO_FW_FLAGS_DEVICE_UNCACHED |
++						       DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS |
++						       PVR_BO_FW_UNPROTECTED,
++					       NULL, NULL, &ts_bo->fw_obj);
++	if (IS_ERR(cpu_map)) {
++		err = PTR_ERR(cpu_map);
++		kfree(ts_bo);
++		return err;
++	}
++
++	err = drm_gem_handle_create(pvr_file->file, gem_from_pvr_gem(ts_bo->fw_obj->gem), &handle);
++	if (err) {
++		pvr_ts_bo_put(ts_bo);
++		return err;
++	}
++
++	old = xa_store(&pvr_file->ts_handles, handle, ts_bo, GFP_KERNEL);
++	if (xa_is_err(old)) {
++		err = xa_err(old);
++		drm_gem_handle_delete(pvr_file->file, handle);
++		pvr_ts_bo_put(ts_bo);
++		return err;
++	}
++	/* A handle number can be reused if userspace closed the GEM handle itself. */
++	pvr_ts_bo_put(old);
++
++	*handle_out = handle;
++	return 0;
++}
++
++/**
++ * pvr_ts_bo_destroy() - Drop the file's reference on a timestamp buffer.
++ * @pvr_file: Owning file.
++ * @handle: GEM handle returned by pvr_ts_bo_create().
++ */
++int pvr_ts_bo_destroy(struct pvr_file *pvr_file, u32 handle)
++{
++	struct pvr_ts_bo *ts_bo = xa_erase(&pvr_file->ts_handles, handle);
++
++	if (!ts_bo)
++		return -EINVAL;
++
++	/* Userspace may already have closed the GEM handle. */
++	drm_gem_handle_delete(pvr_file->file, handle);
++	pvr_ts_bo_put(ts_bo);
++	return 0;
++}
++
++/**
++ * pvr_ts_bo_lookup() - Look a timestamp buffer up by handle, taking a reference.
++ * @pvr_file: Owning file.
++ * @handle: GEM handle.
++ *
++ * Return: the buffer (release with pvr_ts_bo_put()) or NULL.
++ */
++struct pvr_ts_bo *pvr_ts_bo_lookup(struct pvr_file *pvr_file, u32 handle)
++{
++	struct pvr_ts_bo *ts_bo;
++
++	xa_lock(&pvr_file->ts_handles);
++	ts_bo = xa_load(&pvr_file->ts_handles, handle);
++	if (ts_bo)
++		kref_get(&ts_bo->ref);
++	xa_unlock(&pvr_file->ts_handles);
++
++	return ts_bo;
++}
++
++/** pvr_ts_bo_fini_all() - Drop every timestamp buffer of a closing file. */
++void pvr_ts_bo_fini_all(struct pvr_file *pvr_file)
++{
++	struct pvr_ts_bo *ts_bo;
++	unsigned long handle;
++
++	xa_for_each(&pvr_file->ts_handles, handle, ts_bo) {
++		xa_erase(&pvr_file->ts_handles, handle);
++		pvr_ts_bo_put(ts_bo);
++	}
++	xa_destroy(&pvr_file->ts_handles);
++}
++
++/** pvr_ts_bo_slot_fw_addr() - FW virtual address of a u64 slot. */
++int pvr_ts_bo_slot_fw_addr(struct pvr_ts_bo *ts_bo, u32 slot, u32 *fw_addr_out)
++{
++	if (slot >= ts_bo->slot_count)
++		return -EINVAL;
++
++	pvr_fw_object_get_fw_addr_offset(ts_bo->fw_obj, slot * sizeof(u64), fw_addr_out);
++	return 0;
++}
+diff -ruN -x '*.o' -x '*.ko' -x '*.cmd' -x '.*' -x modules.order -x Module.symvers -x '*.mod' -x '*.mod.c' -x '*.orig-before-*' powervr.orig/pvr_timestamp.h powervr/pvr_timestamp.h
+--- powervr.orig/pvr_timestamp.h	1969-12-31 21:00:00.000000000 -0300
++++ powervr/pvr_timestamp.h	2026-12-02 14:52:08.174761248 -0300
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: GPL-2.0-only OR MIT */
++/* GPU timestamp buffers: FW-written PRE/POST timestamps around jobs. */
++
++#ifndef PVR_TIMESTAMP_H
++#define PVR_TIMESTAMP_H
++
++#include <linux/kref.h>
++#include <linux/types.h>
++
++struct pvr_file;
++struct pvr_fw_object;
++
++/** struct pvr_ts_bo - Timestamp buffer: FW-mapped memory exported as a GEM handle. */
++struct pvr_ts_bo {
++	struct kref ref;
++	struct pvr_fw_object *fw_obj;
++	u32 slot_count;
++};
++
++int pvr_ts_bo_create(struct pvr_file *pvr_file, u32 slot_count, u32 *handle_out);
++int pvr_ts_bo_destroy(struct pvr_file *pvr_file, u32 handle);
++struct pvr_ts_bo *pvr_ts_bo_lookup(struct pvr_file *pvr_file, u32 handle);
++void pvr_ts_bo_put(struct pvr_ts_bo *ts_bo);
++void pvr_ts_bo_fini_all(struct pvr_file *pvr_file);
++int pvr_ts_bo_slot_fw_addr(struct pvr_ts_bo *ts_bo, u32 slot, u32 *fw_addr_out);
++
++#endif /* PVR_TIMESTAMP_H */

@@ -48,3 +48,11 @@ A bad build can break the desktop (builds a733.13 and a733.14 did). Install in t
 
 If login fails, boot to a console, remove `a733-open-gpu.conf` from `/etc/modprobe.d` and `/etc/modules-load.d`, and
 reboot: the closed driver loads again.
+
+## Where the kernel module comes from
+
+One source, no copies to choose from: `packages/powervr-kernel-module/`.
+`BASE.txt` there states the base (Linux v6.18.64 `drivers/gpu/drm/imagination`), the single patch on top of it,
+the helper modules, and how it was checked against the module that runs on the board.
+To rebuild: `build-helpers.sh`, `build-powervr.sh` (Docker, against the built vendor 6.6.98 tree), then
+`build-a733-powervr-modules-deb.sh` to make the `.deb`.

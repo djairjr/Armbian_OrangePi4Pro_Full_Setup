@@ -1,6 +1,21 @@
-Base: upstream drm/imagination (Linux 6.18 tree, files in powervr-port/powervr.orig, copied 2026-11-19).
-0001-powervr-complete-orig-to-current.patch = EVERYTHING done to the module: `diff -ruN powervr.orig powervr` of the working tree that built the installed
-/lib/modules/6.6.98-vendor-sun60iw2/extra/powervr.ko (port to vendor 6.6.98 + A733 glue pvr_sunxi.c + module parameters + diagnostics).
-The older 0001-drm-imagination-6.18-to-vendor-6.6.98.patch and 0002-... are kept for history; the complete patch supersedes them.
-helpers/ and include/: the helper modules (drm_exec, drm_shmem_helper, gpu-sched, drm_gpuvm) and headers needed to build against the vendor 6.6.98 kernel.
-Build: see build-powervr.sh / build-helpers.sh (kernel headers: linux-headers-vendor-sun60iw2 26.11.0-trunk.146+a733.1).
+Where the powervr.ko that runs on the board comes from
+======================================================
+
+Verified 2026-12-04 (the module installed on the board: sha256 c46d0e965f66...,
+/lib/modules/6.6.98-vendor-sun60iw2/extra/powervr.ko, built 2026-12-02 16:52).
+
+Base:       the drm/imagination files of Linux v6.18.64 (drivers/gpu/drm/imagination), unmodified.
+Change:     0001-powervr-complete-orig-to-current.patch = diff -ruN <base> <working tree>, 22 files:
+            the port to the vendor 6.6.98 kernel, the A733 platform glue (pvr_sunxi.c), module parameters,
+            diagnostics and the GPU timestamp support (pvr_timestamp.c and the UAPI additions in
+            include/uapi/drm/pvr_drm.h). Applying it to the base reproduces the working tree exactly (checked).
+Helpers:    helpers/ (drm_exec, drm_shmem_helper, gpu-sched, drm_gpuvm) and include/ (headers) that the vendor
+            kernel was built without.
+Proof:      the working tree, built in Docker with build-helpers.sh and build-powervr.sh against the built
+            vendor 6.6.98 tree, gives code (.text) and read-only data (.rodata) identical to the installed module.
+            The files differ only in debug information (build paths).
+Kernel:     vendor 6.6.98 sun60iw2, needs the built tree (Module.symvers) or linux-headers-vendor-sun60iw2.
+
+History:    earlier versions of this patch (0001 + 0002 of 2026-11-19..11-27) did not contain the timestamp work;
+            the published copy was regenerated on 2026-12-04.
+Build:      build-helpers.sh, build-powervr.sh, then build-a733-powervr-modules-deb.sh.

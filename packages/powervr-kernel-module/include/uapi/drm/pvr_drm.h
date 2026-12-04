@@ -108,6 +108,8 @@ struct drm_pvr_obj_array {
 #define DRM_IOCTL_PVR_CREATE_HWRT_DATASET PVR_IOCTL(0x0b, DRM_IOWR, create_hwrt_dataset)
 #define DRM_IOCTL_PVR_DESTROY_HWRT_DATASET PVR_IOCTL(0x0c, DRM_IOW, destroy_hwrt_dataset)
 #define DRM_IOCTL_PVR_SUBMIT_JOBS PVR_IOCTL(0x0d, DRM_IOW, submit_jobs)
+#define DRM_IOCTL_PVR_CREATE_TIMESTAMP_BO PVR_IOCTL(0x0e, DRM_IOWR, create_timestamp_bo)
+#define DRM_IOCTL_PVR_DESTROY_TIMESTAMP_BO PVR_IOCTL(0x0f, DRM_IOW, destroy_timestamp_bo)
 
 /**
  * DOC: PowerVR IOCTL DEV_QUERY interface
@@ -1095,6 +1097,13 @@ struct drm_pvr_sync_op {
  *
  *    Logical OR of all the geometry cmd flags.
  */
+/*
+ * Job flags valid for every job type (bits 16 and up are not used by the
+ * per-type flags below).
+ */
+#define DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE _BITULL(16)
+#define DRM_PVR_SUBMIT_JOB_TIMESTAMP_POST _BITULL(17)
+
 #define DRM_PVR_SUBMIT_JOB_GEOM_CMD_FIRST _BITULL(0)
 #define DRM_PVR_SUBMIT_JOB_GEOM_CMD_LAST _BITULL(1)
 #define DRM_PVR_SUBMIT_JOB_GEOM_CMD_SINGLE_CORE _BITULL(2)
@@ -1274,6 +1283,77 @@ struct drm_pvr_job {
 	 * Must be zero for non-render jobs.
 	 */
 	struct drm_pvr_hwrt_data_ref hwrt;
+
+	/**
+	 * @ts_handle: [IN] Timestamp buffer handle, when %DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE
+	 * or %DRM_PVR_SUBMIT_JOB_TIMESTAMP_POST is set in @flags.
+	 */
+	__u32 ts_handle;
+
+	/** @_padding_1c: Reserved. This field must be zeroed. */
+	__u32 _padding_1c;
+
+	/**
+	 * @ts_pre_slots: [IN] Array of &struct drm_pvr_ts_slot, each receiving the PRE
+	 * timestamp. Used when %DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE is set; at most
+	 * %DRM_PVR_MAX_TS_SLOTS_PER_JOB entries.
+	 */
+	struct drm_pvr_obj_array ts_pre_slots;
+
+	/** @ts_post_slots: [IN] Same as @ts_pre_slots, for the POST timestamp. */
+	struct drm_pvr_obj_array ts_post_slots;
+};
+
+/**
+ * DOC: GPU timestamps
+ *
+ * The firmware can write a GPU timestamp before (PRE) and after (POST) a job.
+ * Userspace creates a timestamp buffer with %DRM_IOCTL_PVR_CREATE_TIMESTAMP_BO
+ * (a GEM handle backed by memory the firmware writes to; it can be mapped by
+ * the CPU and into a VM context like any other buffer) and tells each job where
+ * to store its timestamps with &drm_pvr_job.ts_handle, &drm_pvr_job.ts_pre_slots,
+ * &drm_pvr_job.ts_post_slots and the %DRM_PVR_SUBMIT_JOB_TIMESTAMP_PRE and
+ * %DRM_PVR_SUBMIT_JOB_TIMESTAMP_POST job flags. A slot is a __u64 holding
+ * CLOCK_MONOTONIC nanoseconds; it is written by the firmware when the job
+ * starts (PRE) or finishes (POST). Slots are 0 until written.
+ */
+
+/** DRM_PVR_MAX_TS_SLOTS_PER_JOB - Maximum number of PRE (and of POST) slots of one job. */
+#define DRM_PVR_MAX_TS_SLOTS_PER_JOB 32
+
+/**
+ * struct drm_pvr_ts_slot - A slot of a timestamp buffer
+ */
+struct drm_pvr_ts_slot {
+	/** @slot: [IN] Index of the __u64 slot in the timestamp buffer. */
+	__u32 slot;
+
+	/** @_padding_4: Reserved. This field must be zeroed. */
+	__u32 _padding_4;
+};
+
+/**
+ * struct drm_pvr_ioctl_create_timestamp_bo_args - Arguments for
+ * %DRM_IOCTL_PVR_CREATE_TIMESTAMP_BO
+ */
+struct drm_pvr_ioctl_create_timestamp_bo_args {
+	/** @slot_count: [IN] Number of __u64 slots wanted (1..65536). */
+	__u32 slot_count;
+
+	/** @handle: [OUT] GEM handle of the timestamp buffer. */
+	__u32 handle;
+};
+
+/**
+ * struct drm_pvr_ioctl_destroy_timestamp_bo_args - Arguments for
+ * %DRM_IOCTL_PVR_DESTROY_TIMESTAMP_BO
+ */
+struct drm_pvr_ioctl_destroy_timestamp_bo_args {
+	/** @handle: [IN] Handle returned by %DRM_IOCTL_PVR_CREATE_TIMESTAMP_BO. */
+	__u32 handle;
+
+	/** @_padding_4: Reserved. This field must be zeroed. */
+	__u32 _padding_4;
 };
 
 /**
