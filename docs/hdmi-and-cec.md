@@ -26,8 +26,10 @@ The overlay (`sun60i-a733-hdmi-1080p`) sets `force-output = <1>` and the CEA 108
 `148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off. HDCP off is a leftover of earlier experiments; whether it is needed was not tested.
 
 The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
-no CEA mode ("vic 0"). Series patch `0002` sets positive sync for modes of 720 lines and up and 16:9 when the size
-matches.
+no CEA mode ("vic 0"). Series patches `0002` and `0010` try positive then negative sync, with 16:9 when the size
+matches, and keep the combination only if `drm_match_cea_mode()` finds a VIC; any other timing (for example
+1024x768) keeps flags 0 and no aspect ratio, as before. Checked on the board with the forced 1920x1080: the log shows
+`select vic 16` and the picture is there from power-on to the desktop. The non-CEA case was not run on hardware.
 
 ## Picture lost after the TV drops the link
 
