@@ -14,7 +14,7 @@ The image was then compared with the board that runs the same configuration.
 | Image build | Pass, both runs (about ten minutes with cached sources). |
 | Kernel config | Pass: 6433 options, 0 differences from the board's `/boot/config-6.6.98-vendor-sun60iw2`. |
 | Kernel patches | Pass: the build log shows the overlay source file added by the series. |
-| `armbianEnv.txt` | Same values. Intended differences: root UUID of each system, `cfg80211.ieee80211_regdom=BR` (country setting, not proposed), `user_overlays=hdmi-1080p` (the board uses it; the image makes it opt-in with `overlays=`). |
+| `armbianEnv.txt` | Same values. Intended differences: root UUID of each system, `cfg80211.ieee80211_regdom=BR` (country setting, not proposed), `user_overlays=hdmi-1080p` on the board versus `overlays=hdmi-1080p` in the image (the same overlay; the image loads the kernel-provided one). The first version of the image left it out and the first boot on a 1366x768 TV showed a corrupted console; it is now on by default. |
 | `initramfs.conf`, console font, console log level, HDMI udev rule, `boot.cmd`, `armbian-ramlog` | Identical to the board. |
 | `a733-hdmi-reenable` script | Identical. |
 | `a733-hdmi-reenable.service`, NVMe initramfs script | Same except one comment line each. |

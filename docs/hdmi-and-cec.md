@@ -14,7 +14,7 @@ There are two places where the mode is chosen:
 
 ## Forcing 1080p in Linux
 
-Add the overlay in `/boot/armbianEnv.txt`:
+The image enables the overlay by default with this line in `/boot/armbianEnv.txt` (remove it to use the display's own mode):
 
 ```
 overlays=hdmi-1080p

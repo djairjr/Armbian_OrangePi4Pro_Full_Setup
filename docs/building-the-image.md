@@ -47,7 +47,8 @@ Replace `/dev/sdX` with the card. Check the name with `lsblk` first: `dd` overwr
 
 1. Connect HDMI, Ethernet and the serial adapter. Power the board with a 5 V / 3 A USB-C supply.
 2. The kernel console shows on the TV and on the serial line from power-on.
-3. If your TV rejects its preferred mode and shows nothing, add `overlays=hdmi-1080p` to `/boot/armbianEnv.txt`
+3. The image forces 1920x1080@60 on HDMI (`overlays=hdmi-1080p` in `/boot/armbianEnv.txt`), so the first-boot screen
+   is readable on TVs that reject their preferred mode. To use the display's own mode, remove that line
    (see [hdmi-and-cec.md](hdmi-and-cec.md)).
 4. To run the root file system from NVMe, copy the system to the SSD and point `rootdev=UUID=...` in
    `/boot/armbianEnv.txt` to it. The bootloader stays on the SD card or in the SPI flash
