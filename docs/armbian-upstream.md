@@ -4,7 +4,7 @@ Base: `armbian/build` at commit `31f19c4d` (`armbian/BASE-COMMIT.txt`). The seri
 each pull request has its text in `armbian/pull-requests/`.
 
 Five pull requests were opened on 2026-12-04. Their state on that day: open, no human review yet. The CodeRabbit bot
-commented on all five and made two findings, both still to be answered:
+commented on all five and made two findings; one is fixed (#11691), the other (#11688) is still open:
 
 | Pull request | Change | Series | State |
 |---|---|---|---|
@@ -12,7 +12,7 @@ commented on all five and made two findings, both still to be answered:
 | [armbian/build#11688](https://github.com/armbian/build/pull/11688) | HDMI: sync and aspect on the forced timing | 0002 | Open. Bot finding: deriving the sync polarity from the vertical size alone would give positive polarity to a standard 1024x768@60 timing, which needs negative. Not fixed yet. |
 | [armbian/build#11689](https://github.com/armbian/build/pull/11689) | U-Boot: prefer 1080p60 on HDMI | 0003 | Open. |
 | [armbian/build#11690](https://github.com/armbian/build/pull/11690) | Kernel config: game controllers, and the config of the working board | 0004, 0005 | Open. The options were not tested one by one. |
-| [armbian/build#11691](https://github.com/armbian/build/pull/11691) | Board defaults: boot environment, initramfs and HDMI scripts, overlay | 0006 to 0008 | Open. Bot finding: `a733-hdmi-reenable` can report success when the DPMS write was rejected. Not fixed yet. It depends on #11688. |
+| [armbian/build#11691](https://github.com/armbian/build/pull/11691) | Board defaults: boot environment, initramfs and HDMI scripts, overlay | 0006 to 0009 | Open. Bot finding: `a733-hdmi-reenable` could report success when the DPMS write was rejected. Fixed in series 0009 (pushed to the PR branch): the script reads the DPMS property back after each write. Tested on the board: a rejected write now fails with the modetest message. It depends on #11688. |
 
 Pull requests 1 to 3 are independent. The overlay of pull request 5 uses the forced timing of pull request 2.
 

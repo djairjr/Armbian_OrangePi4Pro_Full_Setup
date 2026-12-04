@@ -1,0 +1,36 @@
+From 2314405988557ae5ca487483d5bf2302202d8764 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 4 Dec 2026 19:14:12 -0300
+Subject: [PATCH] orangepi4pro: a733-hdmi-reenable verifies DPMS state instead
+ of trusting modetest exit status
+
+modetest exits 0 and only prints to stderr when a property write is rejected,
+so the script reported success while nothing changed. Read the DPMS property
+back after each write and fail with the modetest message otherwise.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ packages/bsp/orangepi4pro/a733-hdmi-reenable | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/packages/bsp/orangepi4pro/a733-hdmi-reenable b/packages/bsp/orangepi4pro/a733-hdmi-reenable
+index 4b87ca855..f4c7a83a4 100755
+--- a/packages/bsp/orangepi4pro/a733-hdmi-reenable
++++ b/packages/bsp/orangepi4pro/a733-hdmi-reenable
+@@ -27,7 +27,11 @@ fi
+ command -v modetest >/dev/null || { log "FAILED: modetest not installed (package libdrm-tests) and no Wayland session"; exit 1; }
+ C=$(modetest -M sunxi-drm -c 2>/dev/null | awk '/HDMI-A-1/ {print $1; exit}')
+ [ -n "$C" ] || { log "FAILED: HDMI-A-1 connector not found by modetest"; exit 1; }
+-modetest -M sunxi-drm -w "$C:DPMS:3" >/dev/null 2>&1 || { log "FAILED: DPMS off (connector $C): $(modetest -M sunxi-drm -w "$C:DPMS:3" 2>&1 | head -1)"; exit 1; }
++# modetest exits 0 and only prints to stderr when a property write is rejected, so its exit status says nothing:
++# write, then read the DPMS property back and compare.
++dpms_state() { modetest -M sunxi-drm -c 2>/dev/null | awk -v c="$C" '$1==c && NF>=4 {f=1; next} f && /^[0-9]+\t[0-9]+\t/ {exit} f && /DPMS:/ {p=1} p && /value:/ {print $2; exit}'; }
++set_dpms() { err=$(modetest -M sunxi-drm -w "$C:DPMS:$1" 2>&1 >/dev/null); [ "$(dpms_state)" = "$1" ] || { log "FAILED: DPMS=$1 on connector $C, state reads '$(dpms_state)' ${err:+($err)}"; return 1; }; }
++set_dpms 3 || exit 1
+ sleep 8
+-modetest -M sunxi-drm -w "$C:DPMS:0" >/dev/null 2>&1 || { log "FAILED: DPMS on (connector $C)"; exit 1; }
++set_dpms 0 || exit 1
+ log "re-enabled HDMI output via modetest DPMS (connector $C)"
+-- 
+2.55.0
+
