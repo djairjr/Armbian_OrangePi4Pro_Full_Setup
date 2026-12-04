@@ -26,7 +26,7 @@ without an SD card.
 | `panic=5` | | Reboot five seconds after a kernel crash. |
 | `earlycon=uart8250,mmio32,0x02500000` | | Early console on the debug UART. |
 | `coherent_pool=2M` | | Armbian default for this family. |
-| `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Armbian defaults for this family. |
+| `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Already part of Armbian's default command line (`MAIN_CMDLINE` in `config/sources/common.conf`); repeating them in `extraargs` is redundant and harmless. |
 | `usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u` | | Disable UAS for two USB bridges. The reason was not recorded. |
 
 `overlays=hdmi-1080p` is not set by default. See [hdmi-and-cec.md](hdmi-and-cec.md).

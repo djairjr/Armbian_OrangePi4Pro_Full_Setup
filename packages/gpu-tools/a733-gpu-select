@@ -1,0 +1,27 @@
+#!/bin/bash
+# a733-gpu-select open|vendor|status : choose which kernel GPU driver owns the PowerVR at boot. Takes effect after a reboot.
+#   open   = drm/imagination (powervr.ko) + Mesa under /opt/a733-mesa; vendor pvrsrvkm is blacklisted
+#   vendor = factory pvrsrvkm + /usr/local/lib stack (previous behaviour)
+set -e
+K=$(uname -r); X=/lib/modules/$K/extra; S=/opt/a733/powervr-port/stage; B=/etc/a733/gpu-backup
+case "${1:-status}" in
+open)
+  mkdir -p $B /lib/firmware/powervr
+  [ -f $B/modules ] || cp /etc/modules $B/modules
+  for m in drm_exec drm_shmem_helper gpu-sched powervr; do install -m644 $S/$m.ko $X/$m.ko; done
+  cp $S/rogue_36.56.104.183_v1.fw /lib/firmware/powervr/
+  sed -i 's/^pvrsrvkm$/#pvrsrvkm (a733-gpu-select open)/' /etc/modules
+  printf 'blacklist pvrsrvkm\ninstall pvrsrvkm /bin/false\n' > /etc/modprobe.d/a733-open-gpu.conf
+  echo powervr > /etc/modules-load.d/a733-open-gpu.conf
+  touch /etc/a733/xorg-pvr.disabled
+  for u in /home/*/.config/environment.d/10-a733-gl.conf; do [ -f "$u" ] && mv "$u" "$u.vendor"; done
+  for u in /home/*/.config/environment.d/10-a733-open-gpu.conf.open; do [ -f "$u" ] && mv "$u" "${u%.open}"; done
+  depmod -a $K; echo "open selected; reboot to apply";;
+vendor)
+  [ -f $B/modules ] && cp $B/modules /etc/modules
+  rm -f /etc/modprobe.d/a733-open-gpu.conf /etc/modules-load.d/a733-open-gpu.conf /etc/a733/xorg-pvr.disabled
+  for u in /home/*/.config/environment.d/10-a733-gl.conf.vendor; do [ -f "$u" ] && mv "$u" "${u%.vendor}"; done
+  for u in /home/*/.config/environment.d/10-a733-open-gpu.conf; do [ -f "$u" ] && mv "$u" "$u.open"; done
+  depmod -a $K; echo "vendor selected; reboot to apply";;
+status) lsmod | grep -E '^(powervr|pvrsrvkm) ' ; ls /etc/modprobe.d/a733-open-gpu.conf 2>&1 | tail -1;;
+esac

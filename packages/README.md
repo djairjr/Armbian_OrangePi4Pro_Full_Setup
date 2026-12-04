@@ -7,6 +7,7 @@ build the `.deb` files. Debian trixie arm64 is the target; builds run in Docker 
 |---|---|---|
 | `mesa/` | 18 patches on Mesa 26.3.1 for the `powervr` Vulkan driver | Not sent. Base: Mesa 26.3.1 (the patches are in order). |
 | `powervr-kernel-module/` | The `drm/imagination` driver ported to the 6.6.98 vendor kernel: complete patch against the 6.18 files, helper modules, build scripts | Not sent. |
+| `gpu-tools/` | `a733-gpu-select` (switch between the open and the vendor GPU driver, needs a reboot) and the Vulkan CTS runner scripts (`cts/`, set `CTS_USER` to the desktop user) | Not sent. |
 | `ffmpeg-cedar/` | Cedar decoders for ffmpeg | Not sent. |
 | `sc-controller/` | Two fixes for the Debian `sc-controller` package, Dockerfile and build script | Not sent. |
 | `stremio/` | Patch for the Stremio shell (GL render and hwdec options) | Not sent. |
@@ -28,9 +29,14 @@ and are not in this repository.
 
 - The scripts were written for one development machine and still assume a directory layout under `WORK_DIR`;
   they need a clean-room check on another machine.
-- The kernel module is installed by copying `powervr.ko` into `/lib/modules/<version>/extra/` and running
-  `depmod`. There is no package or DKMS entry for it yet, so a kernel update needs a rebuild of the module.
-- The `a733-gpu-select` helper and the CTS runner scripts exist only on the development board; their sources are not
-  in this repository yet.
+- The kernel modules are packaged by `powervr-kernel-module/build-a733-powervr-modules-deb.sh` (modules, firmware,
+  blacklist of the vendor driver). The package is tied to kernel 6.6.98-vendor-sun60iw2: a kernel update needs the
+  modules rebuilt (`build-helpers.sh`, `build-powervr.sh`). There is no DKMS entry. The `.deb` has been built and
+  inspected but not yet installed on a freshly flashed image.
+- The `powervr.ko` that runs on the development board was built from a working tree; the patch in
+  `powervr-kernel-module/` is documented as that tree's difference, but a rebuild from the patch alone has not been
+  compared byte for byte with the installed module.
+- The BBR congestion control used on the board needs `CONFIG_TCP_CONG_ADVANCED=y` in the kernel; the clean image
+  config does not enable it yet (it was dropped from the proposed config to keep it equal to the running kernel's).
 - `build-a733-media-config-deb.sh` copies two desktop launchers from a board over SSH (`BOARD=user@host`). Make
   them part of the package sources.
