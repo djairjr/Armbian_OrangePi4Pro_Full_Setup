@@ -20,7 +20,7 @@ The image was then compared with the board that runs the same configuration.
 | `a733-hdmi-reenable.service`, NVMe initramfs script | Same except one comment line each. |
 | U-Boot `boot0` | Identical (SHA-256 `7f0babc2...`). |
 | U-Boot `boot_package` | All bytes identical to the validated package except 139: 128 random bytes that the vendor U-Boot generates at every build, 8 checksum bytes that cover them, and a 3-byte patch-set tag ([details](boot-and-storage.md#flashing-u-boot-to-spi)). Not flashed. |
-| Boot of the new image on hardware | **Not done.** Needs a microSD card so the NVMe system is untouched. |
+| Boot of the new image on hardware (microSD, SPI U-Boot not changed) | First build: booted and reached the Armbian first-boot screen, but the console was unreadable (corrupted picture) on the maintainer's TV, because the 1080p overlay was off. The overlay is now on by default (series 0007). Second build: written to the card; result not recorded yet. The rebuilt U-Boot was not flashed. |
 
 ## 2. Boot and storage (on the board)
 
@@ -57,11 +57,11 @@ The image was then compared with the board that runs the same configuration.
 | Kodi, and the Stremio add-on inside Kodi | Work (owner, 2026-12-02). |
 | Chroma correctness of the dma-buf path | Fixed after a synthetic counter clip and a scanout read-back found wrong chroma and frame order. |
 | Stremio playback of a stream chosen in its interface | Plays with Cedar hardware decoding (package `1.3.0-a733trixie.6`). 2026-12-04: video playing, `/dev/cedar_dev` and Cedar libraries in use, system about 92% idle. Drops some frames; it is the only player that does (owner, 2026-12-04). Rate not measured with the current driver (2026-11-27, earlier build: about 36%). |
-| HEVC, 10-bit | Not tested in this round. |
+| HEVC 8 and 10 bit through Cedar | Decoded with Cedar; the 10-bit output (high 8 bits) matched software decoding at 52 dB PSNR over 120 frames of 1080p (2026-11-20). mpv played 1080p HEVC with Cedar, 150 frames at 30 fps, 0 dropped through the Vulkan output (2026-12-02). Not repeated with the current packages. |
 
 ## 6. Open GPU driver (Vulkan)
 
-Vulkan CTS groups run on the board. The suite was run in samples, never in full.
+Vulkan CTS groups run on the board (counts from the driver inventory of 2026-12-02 and 2026-12-03; some are from earlier runs that used a runner that did not count every status). The suite was run in samples, never in full.
 
 | Group | Result |
 |---|---|
@@ -73,7 +73,8 @@ Vulkan CTS groups run on the board. The suite was run in samples, never in full.
 | Pipeline cache | 1350 sampled: 521 pass, 828 not supported, 0 fail. |
 | Vertex input dynamic state | 476 cases: 130 pass, 346 not supported, 0 fail. |
 | Per-draw CPU cost | 20 000 draws: 1621 ms before, 46 ms after (synthetic). |
-| Desktop on the open stack | GNOME Wayland session works after build a733.15. Builds a733.13 and a733.14 broke the graphical login; the fix is in a733.15. |
+| Desktop on the open stack | GNOME Wayland session works after build a733.15. Builds a733.13 and a733.14 broke the graphical login; the fix is in a733.15. On 2026-12-04 the board was running a733.15 with the desktop and Stremio while the maintainer watched. |
+| Known failures (2026-12-03) | Three tests crash only inside long runs and pass alone; `rasterization.depth_bias`, several `multiview.*`, `renderpasses.*remaining_array_layers`, `memory.binding.regular`, three `graphicsfuzz` cases and 64-bit `subgroups.arithmetic` crash or hang; `api.fragment_shader_output.attachment_no_location` gives wrong results; BC1 to BC7 texture compression gives black output (cause unknown, so `textureCompressionBC` stays off). |
 
 Not run: the complete CTS. The driver is not conformant.
 

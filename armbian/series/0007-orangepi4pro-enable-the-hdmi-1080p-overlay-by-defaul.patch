@@ -1,0 +1,33 @@
+From 31074721604e14f66a0cd9877cf3e694af16a344 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 4 Dec 2026 18:53:41 -0300
+Subject: [PATCH 7/8] orangepi4pro: enable the hdmi-1080p overlay by default
+
+The board that this image reproduces runs with the 1080p forced-timing overlay.
+Without it a TV that rejects its preferred EDID mode shows a corrupted console,
+including the first-boot screen.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ config/bootenv/orangepi4pro.txt | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/config/bootenv/orangepi4pro.txt b/config/bootenv/orangepi4pro.txt
+index b6d05f0f1..752fa42ee 100644
+--- a/config/bootenv/orangepi4pro.txt
++++ b/config/bootenv/orangepi4pro.txt
+@@ -3,7 +3,10 @@
+ # earlycon=off turns off the obsolete earlyprintk of the boot script. The 8250 earlycon in extraargs replaces it.
+ # rootdelay=1: the NVMe appears late. cma=512M: contiguous memory for display and codecs. panic=5: reboot after a crash.
+ # usbstoragequirks: disable UAS for the 2537:1066 and 2537:1068 USB bridges (reason not recorded; taken from the working board).
+-# For a TV that rejects its preferred EDID mode, add:  overlays=hdmi-1080p
++# overlays=hdmi-1080p: force 1920x1080@60 on HDMI (CEC on, HDCP off). Without it a TV whose preferred EDID mode the
++# display engine rejects shows a corrupted console. Remove the line for a display that works at its own mode.
++# The overlay comes with the kernel patch "overlay: add sun60i-a733-hdmi-1080p" (pull request 'hdmi forced timing').
++overlays=hdmi-1080p
+ verbosity=7
+ console=both
+ bootlogo=true
+-- 
+2.55.0
+

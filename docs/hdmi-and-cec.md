@@ -2,8 +2,8 @@
 
 ## No picture on some TVs
 
-Some TVs list 1366x768 as their preferred mode in the EDID and then reject the signal the board sends for that mode.
-The screen stays black.
+On the maintainer's TV (a 2017 Samsung) the EDID preferred mode is 1366x768, and the TV rejects the signal the board
+sends for that mode: the screen stays black. Whether other TVs behave like this is not known.
 
 There are two places where the mode is chosen:
 
@@ -23,7 +23,7 @@ overlays=hdmi-1080p
 This is enabled by default because the maintainer's TV is an old 1366x768 model with HDMI compatibility problems: without the overlay it showed a corrupted console, including the first-boot screen. It has been tested on that one TV only. It can be disabled by removing the line, and whether other TVs need it is still to be tested.
 
 The overlay (`sun60i-a733-hdmi-1080p`) sets `force-output = <1>` and the CEA 1080p60 timing
-`148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off.
+`148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off. HDCP off is a leftover of earlier experiments; whether it is needed was not tested.
 
 The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
 no CEA mode ("vic 0"). Series patch `0002` sets positive sync for modes of 720 lines and up and 16:9 when the size
@@ -51,7 +51,7 @@ cec-ctl --playback            # claim a logical address
 cec-ctl --show-topology       # list the devices on the bus
 ```
 
-Tested with a Samsung TV: the TV answers.
+Tested with the Samsung TV: it answers with its power status and vendor id.
 
 ## Open questions
 

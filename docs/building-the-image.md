@@ -9,7 +9,7 @@ The image is built with the Armbian build framework inside Docker. Nothing is in
 
 ## 1. Get the framework with the Orange Pi 4 Pro changes
 
-The changes are six small commits on top of `armbian/build` (see [armbian-upstream.md](armbian-upstream.md)).
+The changes are eight small commits on top of `armbian/build` (see [armbian-upstream.md](armbian-upstream.md)).
 Until they are merged, use the branch `orangepi4pro` of the fork:
 
 ```bash
@@ -31,8 +31,8 @@ git am path/to/armbian/series/*.patch
 ```
 
 The image appears in `output/images/`. A minimal Debian trixie image with the 6.6.98 vendor kernel builds in about
-ten minutes on a fast machine once the sources are cached. For a desktop, install GNOME on the board afterwards
-with `armbian-config`.
+ten minutes on a fast machine once the sources are cached. The image has no desktop. The maintainer's board runs GNOME on Debian trixie, installed on top of the
+minimal image; the exact desktop package set is not recorded in this repository.
 
 ## 3. Flash
 

@@ -3,18 +3,23 @@
 Base: `armbian/build` at commit `31f19c4d` (`armbian/BASE-COMMIT.txt`). The series is in `armbian/series/`;
 each pull request has its text in `armbian/pull-requests/`.
 
-| # | Change | Patches | State |
+Five pull requests were opened on 2026-12-04. Their state on that day: open, no human review yet. The CodeRabbit bot
+commented on all five and made two findings, both still to be answered:
+
+| Pull request | Change | Series | State |
 |---|---|---|---|
-| 1 | PCIe: reset the NVMe endpoint on every boot | series 0001 | Ready; tested without upstream patch 0013 (MSI-X). |
-| 2 | HDMI: sync and aspect on the forced timing | series 0002 | Ready. |
-| 3 | U-Boot: prefer 1080p60 on HDMI | series 0003 | Ready. |
-| 4 | Kernel config: game controllers, and the config of the working board | series 0004, 0005 | Ready; options not tested one by one. |
-| 5 | Board defaults: boot environment, initramfs and HDMI scripts, overlay | series 0006 | Ready. |
+| [armbian/build#11687](https://github.com/armbian/build/pull/11687) | PCIe: reset the NVMe endpoint on every boot | 0001 | Open. Tested without upstream patch 0013 (MSI-X). |
+| [armbian/build#11688](https://github.com/armbian/build/pull/11688) | HDMI: sync and aspect on the forced timing | 0002 | Open. Bot finding: deriving the sync polarity from the vertical size alone would give positive polarity to a standard 1024x768@60 timing, which needs negative. Not fixed yet. |
+| [armbian/build#11689](https://github.com/armbian/build/pull/11689) | U-Boot: prefer 1080p60 on HDMI | 0003 | Open. |
+| [armbian/build#11690](https://github.com/armbian/build/pull/11690) | Kernel config: game controllers, and the config of the working board | 0004, 0005 | Open. The options were not tested one by one. |
+| [armbian/build#11691](https://github.com/armbian/build/pull/11691) | Board defaults: boot environment, initramfs and HDMI scripts, overlay | 0006 to 0008 | Open. Bot finding: `a733-hdmi-reenable` can report success when the DPMS write was rejected. Not fixed yet. It depends on #11688. |
 
-Pull requests 1 to 3 are independent. Pull request 5 depends on 2 (the overlay uses the forced timing).
+Pull requests 1 to 3 are independent. The overlay of pull request 5 uses the forced timing of pull request 2.
 
-The branch `orangepi4pro` of https://github.com/djairjr/armbian holds the six commits on top of the base commit.
-No pull request has been opened. Verification is in [testing.md](testing.md).
+The fork https://github.com/djairjr/armbian has these branches: `main` (untouched copy of Armbian), `hagreen`
+(the maintainer's earlier branch), `pr/*` (one per pull request) and `orangepi4pro`, which holds the series on top
+of the base commit plus this documentation under `documentation/orangepi4pro/`.
+Verification is in [testing.md](testing.md).
 
 ## Not proposed to Armbian
 

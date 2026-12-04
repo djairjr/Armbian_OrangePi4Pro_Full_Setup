@@ -1,8 +1,8 @@
 # Orange Pi 4 Pro (Allwinner A733) on Armbian
 
 Support for the Orange Pi 4 Pro on the Armbian build framework, plus an open-source GPU stack (PowerVR BXM-4-64)
-and hardware video decoding. The goal is a board that boots from NVMe, shows a picture on any TV, plays video with
-hardware decoding, and can be rebuilt from source by anyone.
+and hardware video decoding. The goal is a board that boots from NVMe, shows a picture on the maintainer's old TV (other TVs are untested),
+plays video with hardware decoding, and can be rebuilt from source by anyone.
 
 The base is the official Armbian image for this board (Orange Pi vendor kernel 6.6.98, U-Boot 2018.07).
 This project adds fixes and features on top of it and proposes them to Armbian as small pull requests.
@@ -11,18 +11,22 @@ This project adds fixes and features on top of it and proposes them to Armbian a
 
 | Area | State |
 |---|---|
-| Boot from NVMe (M.2) | Works. Needs the PCIe reset patch ([details](docs/boot-and-storage.md)). |
-| HDMI picture from power-on | Works, including TVs that reject their preferred mode ([details](docs/hdmi-and-cec.md)). |
+| Boot from NVMe (M.2) | Works on the running board: six warm reboots found the SSD; cold starts were not counted. Needs the PCIe reset patch ([details](docs/boot-and-storage.md)). |
+| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, which rejects its preferred 1366x768 mode. Other TVs are untested ([details](docs/hdmi-and-cec.md)). |
 | HDMI CEC | Works (`/dev/cec0`). |
 | Wi-Fi and Bluetooth (AIC8800) | Works. |
 | Ethernet | Works. |
 | Game controllers (PS4 over Bluetooth, others) | Works ([details](docs/game-controllers.md)). |
-| Open GPU driver (Vulkan, OpenGL through Zink) | Runs the GNOME desktop. Not Vulkan-conformant yet ([details](docs/gpu-open-driver.md)). |
+| Open GPU driver (Vulkan 1.2, OpenGL 3.3 through Zink) | Runs the GNOME desktop on Wayland. Not Vulkan-conformant: the full CTS was never run ([details](docs/gpu-open-driver.md)). |
 | Hardware video decoding (mpv) | Works, no dropped frames; verified with H.264 and HEVC (8 and 10 bit). Showtime and Kodi also play ([details](docs/video-decoding.md)). |
 | Stremio | Plays the streams chosen in its interface, with Cedar hardware decoding, inside its own window ([details](docs/video-decoding.md#stremio)). |
-| eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project. |
+| eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project (the NPU module loads; the board has no eMMC fitted). |
 
 This unit has no eMMC, no RTC battery and no IR receiver.
+
+**Status of the image built only from the pull request branches:** it booted from a microSD card as far as the Armbian
+first-boot screen. The first build left the 1080p HDMI overlay off, and the console was unreadable on the maintainer's
+TV; the overlay is now on by default and a second image is being tested ([details](docs/testing.md)).
 
 ## Quick start
 
@@ -49,10 +53,7 @@ Read in this order:
 |---|---|
 | `docs/` | Documentation for users and contributors. |
 | `armbian/` | The changes proposed to Armbian, as patches and files, with the text of each pull request. |
-| `packages/` | Sources and build scripts for what Armbian does not carry: Mesa driver patches, GPU kernel module port, Cedar ffmpeg, mpv, media configuration, SC Controller. |
-| `recovery/` | Scripts and files to verify a board and restore it. |
-| `notes/` | Working notes and measurements from development. Not needed to use the project. |
-| `vendor-docs/` | Manufacturer datasheets and manuals (not redistributed). |
+| `packages/` | Sources and build scripts for what Armbian does not carry: Mesa driver patches, GPU kernel module port and its `.deb` script, GPU tools (driver switch, health check, Vulkan CTS runner), Cedar ffmpeg, mpv, media configuration, SC Controller, Stremio. |
 
 ## Licenses
 
