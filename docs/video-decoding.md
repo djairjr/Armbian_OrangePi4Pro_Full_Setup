@@ -43,8 +43,14 @@ The picture was confirmed by eye on the TV.
 
 ## Stremio
 
-The Stremio shell embeds libmpv in a GTK OpenGL area. That area needs an OpenGL 3.x context. When this was observed, Zink offered only GL 2.1
-there and torrent playback did nothing. Zink reaches OpenGL 3.3 since the GPU timestamp work; Stremio was not
-tested again after that. A GPU-free path inside the Stremio window and a
-cheaper GL pass are open work. In tests, the GL rendering path dropped 37% to 44% of frames, while mpv's
+The Stremio shell embeds libmpv in a GTK OpenGL area, which needs an OpenGL 3.x context. On the first open stack
+(Mesa 26.0.x) Zink offered only GL 2.1 and the video did nothing. With Mesa 26.3.1 (which adds transform feedback
+to the `powervr` driver) that is solved: the native shell package `stremio 1.3.0-a733trixie.6` plays the streams
+chosen in the Stremio interface (measured on the maintainer's board, 1080p H.264 at 24 fps).
+
+What is still wrong is smoothness, not playback: the GL rendering path drops about 36% to 45% of the frames. The same
+floor appears in standalone mpv with `vo=gpu` through Zink (32% to 35%), so it comes from the GL pass on the PowerVR/Zink
+stack and not from the Stremio shell. mpv's `dmabuf-wayland` output, which does not use the GPU, drops none.
+The shell's patch makes `hwdec=drm_prime` the default; a confirmation on a real stream that Stremio reports that
+decoder is still open. Open work: a GPU-free path inside the Stremio window, or a cheaper GL pass. In tests, the GL rendering path dropped 37% to 44% of frames, while mpv's
 `dmabuf-wayland` output dropped none.
