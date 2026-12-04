@@ -14,11 +14,13 @@ There are two places where the mode is chosen:
 
 ## Forcing 1080p in Linux
 
-The image enables the overlay by default with this line in `/boot/armbianEnv.txt` (remove it to use the display's own mode):
+The image enables the overlay by default with this line in `/boot/armbianEnv.txt`:
 
 ```
 overlays=hdmi-1080p
 ```
+
+This is enabled by default because the maintainer's TV is an old 1366x768 model with HDMI compatibility problems: without the overlay it showed a corrupted console, including the first-boot screen. It has been tested on that one TV only. It can be disabled by removing the line, and whether other TVs need it is still to be tested.
 
 The overlay (`sun60i-a733-hdmi-1080p`) sets `force-output = <1>` and the CEA 1080p60 timing
 `148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off.
