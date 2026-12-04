@@ -19,7 +19,7 @@ The image was then compared with the board that runs the same configuration.
 | `a733-hdmi-reenable` script | Identical. |
 | `a733-hdmi-reenable.service`, NVMe initramfs script | Same except one comment line each. |
 | U-Boot `boot0` | Identical (SHA-256 `7f0babc2...`). |
-| U-Boot `boot_package` | Differs from the validated file in 139 bytes (header checksums, build tag, one 128-byte region). Not flashed. |
+| U-Boot `boot_package` | Differs from the validated file in 139 bytes: a 3-byte build tag, 8 header checksum bytes and a 128-byte block that follow from it ([details](boot-and-storage.md#flashing-u-boot-to-spi)). Not flashed. |
 | Boot of the new image on hardware | **Not done.** Needs a microSD card so the NVMe system is untouched. |
 
 ## 2. Boot and storage (on the board)

@@ -74,5 +74,14 @@ variable `FORCE_UBOOT_UPDATE=yes` is set.
 
 Known references: `boot0` is 237568 bytes, SHA-256 `7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07`.
 A `boot_package` with the 1080p patch was validated on hardware (1392640 bytes, SHA-256
-`b926eb7098429512038fd315b286eca3115f7d1cf4cdee92ad031060e3b37723`). The package from a clean rebuild differs from it in
-139 bytes (header checksums, the build tag and one 128-byte region) and has not been flashed yet.
+`b926eb7098429512038fd315b286eca3115f7d1cf4cdee92ad031060e3b37723`). The package from a clean rebuild
+(SHA-256 `68d9a231e1f83a67527a013d542b391af14ac5389377a68bbdfd986ddcbb35ee`) has the same size and differs in 139 bytes:
+
+| Bytes | Where | Cause |
+|---|---|---|
+| 3 | The U-Boot version string: `...-Sb791-P2154-...` became `...-Sb791-P1756-...` | Armbian's `P` tag identifies the patch set. The patch content is identical; only its file name differs. |
+| 8 | Two 4-byte checksum fields in the package header (offsets 0x14 and 0x80c) | Follow from the changed string. |
+| 128 | A 128-byte block after the `vbmeta_vendor` item name (offset 0xb7580) | Probably the digest or signature of the U-Boot item; not verified. |
+
+So the executable content is the same; only the tag and the fields computed from it change. This rebuilt package has
+not been flashed on hardware.
