@@ -48,30 +48,31 @@ U-Boot with series `0012` and without the 1080p preference (`0003`) starts the p
 | `hdmi-prefer-1080p` | 1366x768 | switches to 1920x1080 about 30 s after the console (`select vic 16`) |
 | none | 1366x768 | stays at 1366x768 (`mode set: 1366*768`, `fb0` 1366x1536); maintainer: "sem o overlay, o X fica em 1366x768" |
 
-So, with the calculated PLL, the overlay is no longer needed for a readable console (that corruption came from U-Boot drawing at 1080p while the kernel switched to 1366x768). The overlay only decides whether the desktop is 1920x1080 or 1366x768. Whether the image keeps it by default is the maintainer's decision. Why the overlay takes effect only at the second mode set was not investigated.
+So, with the calculated PLL, the overlay is no longer needed for a readable console (that corruption came from U-Boot drawing at 1080p while the kernel switched to 1366x768). The overlay only decided whether the desktop was 1920x1080 or 1366x768, and that is a GNOME setting (next section), so the image no longer enables the overlay. Why the overlay took effect only at the second mode set was not investigated.
 
-## Choosing 1080p in Linux
+## Desktop resolution (GNOME)
 
-The image enables an overlay by default with this line in `/boot/armbianEnv.txt`:
+No boot overlay is needed. With the PHY PLL calculated in U-Boot (series `0012`), the picture works from the logo to the desktop login at the TV's preferred 1366x768 (see the test above). The desktop mode is a GNOME monitor setting: Mutter lists `1920x1080@60.000` among the modes of the TV, and the kernel accepts it (`select vic 16`, `mode set: 1920*1080` in the log).
 
+To keep 1920x1080, set it in GNOME (Settings, Displays) or write `~/.config/monitors.xml`:
+
+```xml
+<monitors version="2">
+  <configuration>
+    <logicalmonitor>
+      <x>0</x><y>0</y><scale>1</scale><primary>yes</primary>
+      <monitor>
+        <monitorspec><connector>HDMI-1</connector><vendor>SAM</vendor><product>SAMSUNG</product><serial>0x00000000</serial></monitorspec>
+        <mode><width>1920</width><height>1080</height><rate>60.000</rate></mode>
+      </monitor>
+    </logicalmonitor>
+  </configuration>
+</monitors>
 ```
-overlays=hdmi-prefer-1080p
-```
 
-It makes the EDID's 1920x1080@60 mode the preferred one, so U-Boot, the console and the desktop agree on 1080p. It is on by
-default because the maintainer's TV is an old model whose EDID prefers 1366x768 (see above). It has been tested on that one TV
-only. It can be disabled by removing the line (the display's own preferred mode is then used); whether other TVs need it is still
-to be tested. The overlay forces no timing and leaves HDCP and CEC as they are.
+The connector, vendor and product are those of the maintainer's TV (`gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState` shows yours). The login screen (GDM) reads its own copy, `/var/lib/gdm3/.config/monitors.xml`, owned by `Debian-gdm`; copy the file there as root to make the login screen use the same mode.
 
-The older overlay `hdmi-1080p` is still available (`overlays=hdmi-1080p`): it forces the CEA 1080p60 timing
-`148500-1920-2008-2052-2200-1080-1084-1089-1125` through `force-output-timing`, keeps CEC on and turns HDCP off (a leftover of
-earlier experiments; whether HDCP off is needed was not tested). It is no longer the default.
-
-The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
-no CEA mode ("vic 0"). Series patches `0002` and `0010` try positive then negative sync, with 16:9 when the size
-matches, and keep the combination only if `drm_match_cea_mode()` finds a VIC; any other timing (for example
-1024x768) keeps flags 0 and no aspect ratio, as before. Checked on the board with the forced 1920x1080: the log shows
-`select vic 16` and the picture is there from power-on to the desktop. The non-CEA case was not run on hardware.
+The device tree property `hdmi-prefer-1080p` (series `0011`, overlay `sun60i-a733-hdmi-prefer-1080p`) and the older forced-timing overlay `hdmi-1080p` are still in the kernel patches but are no longer used by default: they were workarounds for the wrong PLL at 85.5 MHz. The 1080p preference in U-Boot (series `0003`) is not needed either for a readable console.
 
 ## Picture lost after the TV drops the link
 

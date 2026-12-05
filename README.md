@@ -12,7 +12,7 @@ This project adds fixes and features on top of it and proposes them to Armbian a
 | Area | State |
 |---|---|
 | Boot from NVMe (M.2) | Works on the running board: six warm reboots found the SSD; cold starts were not counted. Needs the PCIe reset patch ([details](docs/boot-and-storage.md)). |
-| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, whose EDID prefers 1366x768: with the 1080p preference the console and the desktop run at 1920x1080. Other TVs are untested ([details](docs/hdmi-and-cec.md)). |
+| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, whose EDID prefers 1366x768: logo, console and desktop login show a picture, with no boot overlay, because U-Boot calculates the HDMI PHY PLL. The desktop runs at 1920x1080 through a GNOME monitor setting. Other TVs are untested ([details](docs/hdmi-and-cec.md)). |
 | HDMI CEC | Works (`/dev/cec0`). |
 | Wi-Fi and Bluetooth (AIC8800) | Works. |
 | Ethernet | Works. |
@@ -26,8 +26,7 @@ This unit has no eMMC, no RTC battery and no IR receiver.
 
 **Status of the image built only from the pull request branches:** it boots from a microSD card with a picture at every
 stage on the maintainer's TV (fourth build, confirmed by the maintainer on 2026-12-05; the Armbian first boot was completed
-on the second build on 2026-12-04). The first build left the 1080p HDMI overlay off and its console was unreadable; the
-`hdmi-prefer-1080p` overlay is now on by default ([details](docs/testing.md)). Not yet covered by that test: NVMe install from that image, GPU and video stack.
+on the second build on 2026-12-04). The first build had an unreadable console on that TV (U-Boot and kernel used different modes); the calculated PLL in U-Boot removes the need for an overlay ([details](docs/testing.md)). Not yet covered by that test: NVMe install from that image, GPU and video stack.
 
 ## Quick start
 

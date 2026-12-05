@@ -1,0 +1,37 @@
+From eee32fc0351c511768ac77ffaf6456801f3c2a6d Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 5 Dec 2026 16:03:47 -0300
+Subject: [PATCH] orangepi4pro: no HDMI overlay in the default boot environment
+
+With the HDMI PHY PLL calculated in U-Boot, a TV whose EDID prefers 1366x768
+shows the picture from the logo to the desktop without hdmi-prefer-1080p
+(Orange Pi 4 Pro, 2017 Samsung TV, serial log and the maintainer's report).
+The desktop resolution is a GNOME monitor setting.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ config/bootenv/orangepi4pro.txt | 8 ++------
+ 1 file changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/config/bootenv/orangepi4pro.txt b/config/bootenv/orangepi4pro.txt
+index 106270026..d27e727da 100644
+--- a/config/bootenv/orangepi4pro.txt
++++ b/config/bootenv/orangepi4pro.txt
+@@ -3,12 +3,8 @@
+ # earlycon=off turns off the obsolete earlyprintk of the boot script. The 8250 earlycon in extraargs replaces it.
+ # rootdelay=1: the NVMe appears late. cma=512M: contiguous memory for display and codecs. panic=5: reboot after a crash.
+ # usbstoragequirks: disable UAS for the 2537:1066 and 2537:1068 USB bridges (reason not recorded; taken from the working board).
+-# overlays=hdmi-prefer-1080p: make the 1920x1080@60 mode of the display's EDID the preferred one, so U-Boot, the console and the
+-# desktop all run at 1080p. On by default because on the author's 2017 TV the EDID prefers 1366x768: the kernel switched from the
+-# 1080p U-Boot mode to 1366x768 while the console framebuffer stayed 1920x1080 (corrupted console), and the desktop started at 1366x768.
+-# Untested on other TVs: remove the line to use the display's own preferred mode. HDCP and CEC are left as they are.
+-# (The older overlay hdmi-1080p forces the timing and turns HDCP off; it is no longer the default.)
+-overlays=hdmi-prefer-1080p
++# No HDMI overlay: with the HDMI PHY PLL calculated in U-Boot (patch 0003 of u-boot-sun60iw2) the picture works from the logo to the
++# desktop on a TV whose EDID prefers 1366x768. The desktop resolution is a GNOME setting (monitors.xml), not a boot option.
+ verbosity=7
+ console=both
+ bootlogo=true
+-- 
+2.55.0
+
