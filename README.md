@@ -25,9 +25,9 @@ This project adds fixes and features on top of it and proposes them to Armbian a
 This unit has no eMMC, no RTC battery and no IR receiver.
 
 **Status of the image built only from the pull request branches:** it boots from a microSD card with a picture at every
-stage on the maintainer's TV, and the Armbian first boot can be completed (second build, confirmed by the maintainer on
-2026-12-04). The first build left the 1080p HDMI overlay off and its console was unreadable; the overlay is now on by
-default ([details](docs/testing.md)). Not yet covered by that test: NVMe install from that image, GPU and video stack.
+stage on the maintainer's TV (fourth build, confirmed by the maintainer on 2026-12-05; the Armbian first boot was completed
+on the second build on 2026-12-04). The first build left the 1080p HDMI overlay off and its console was unreadable; the
+`hdmi-prefer-1080p` overlay is now on by default ([details](docs/testing.md)). Not yet covered by that test: NVMe install from that image, GPU and video stack.
 
 ## Quick start
 
