@@ -1,0 +1,139 @@
+From 24582104277c294782c3f9acf07c84338fae17d9 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 5 Dec 2026 09:23:17 -0300
+Subject: [PATCH] sun60iw2: hdmi: opt-in hdmi-prefer-1080p to make 1920x1080@60
+ the preferred mode
+
+Some TVs list a non-CEA native mode first (a 2017 Samsung: 1366x768). U-Boot
+can already run at 1080p; the kernel then switches to the EDID preferred mode
+while the console framebuffer keeps the boot size, which corrupts the console,
+and the desktop starts at the lower resolution.
+
+With the new DT property hdmi-prefer-1080p the driver makes the EDID's
+1920x1080 progressive 60 Hz mode the preferred one. Without the property
+nothing changes. The overlay sun60i-a733-hdmi-prefer-1080p sets it; unlike
+sun60i-a733-hdmi-1080p it forces no timing and leaves HDCP and CEC alone.
+
+Tested on an Orange Pi 4 Pro with that TV: console and desktop at 1920x1080,
+select vic 16, HDCP and CEC unchanged.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ ...-opt-in-prefer-1080p60-from-the-EDID.patch | 105 ++++++++++++++++++
+ 1 file changed, 105 insertions(+)
+ create mode 100644 patch/kernel/archive/sun60iw2-opi-vendor/0017-drm-sunxi-hdmi-opt-in-prefer-1080p60-from-the-EDID.patch
+
+diff --git a/patch/kernel/archive/sun60iw2-opi-vendor/0017-drm-sunxi-hdmi-opt-in-prefer-1080p60-from-the-EDID.patch b/patch/kernel/archive/sun60iw2-opi-vendor/0017-drm-sunxi-hdmi-opt-in-prefer-1080p60-from-the-EDID.patch
+new file mode 100644
+index 000000000..c9f1a9868
+--- /dev/null
++++ b/patch/kernel/archive/sun60iw2-opi-vendor/0017-drm-sunxi-hdmi-opt-in-prefer-1080p60-from-the-EDID.patch
+@@ -0,0 +1,105 @@
++From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
++Subject: [PATCH] drm: sunxi-hdmi: opt-in "hdmi-prefer-1080p" makes 1920x1080@60 from the EDID the preferred mode
++
++Some TVs list a non-CEA native mode first (for example 1366x768). The vendor pipeline is given that mode with a pixel clock that is not
++set (U-Boot log: "tcon hdmi set rate: 85500000Hz and get diff: -85500000Hz"). With the DT property "hdmi-prefer-1080p" the driver makes the
++EDID's 1920x1080 progressive 60 Hz mode the preferred one, so the console, the compositor and U-Boot agree on 1080p. Without the property
++nothing changes. The new overlay sun60i-a733-hdmi-prefer-1080p sets the property; unlike sun60i-a733-hdmi-1080p it forces no timing and
++leaves HDCP and CEC alone.
++
++---
++diff -ruN a/arch/arm64/boot/dts/allwinner/overlay/Makefile b/arch/arm64/boot/dts/allwinner/overlay/Makefile
++--- a/arch/arm64/boot/dts/allwinner/overlay/Makefile	2026-12-05 09:22:20.775683012 -0300
+++++ b/arch/arm64/boot/dts/allwinner/overlay/Makefile	2026-12-05 09:22:20.805275689 -0300
++@@ -54,6 +54,7 @@
++ 	sun60i-a733-uart6.dtbo \
++ 	sun60i-a733-uart7.dtbo \
++ 	sun60i-a733-uart8.dtbo \
+++	sun60i-a733-hdmi-prefer-1080p.dtbo \
++ 
++ #scr-$(CONFIG_ARCH_SUNXI) += \
++ #	sun55i-t527-fixup.scr
++diff -ruN a/arch/arm64/boot/dts/allwinner/overlay/sun60i-a733-hdmi-prefer-1080p.dts b/arch/arm64/boot/dts/allwinner/overlay/sun60i-a733-hdmi-prefer-1080p.dts
++--- a/arch/arm64/boot/dts/allwinner/overlay/sun60i-a733-hdmi-prefer-1080p.dts	1969-12-31 21:00:00.000000000 -0300
+++++ b/arch/arm64/boot/dts/allwinner/overlay/sun60i-a733-hdmi-prefer-1080p.dts	2026-12-05 09:22:20.782682858 -0300
++@@ -0,0 +1,18 @@
+++/*
+++ * Prefer 1920x1080@60 on the HDMI output when the display's EDID offers it.
+++ *
+++ * Unlike sun60i-a733-hdmi-1080p, this does not force a timing and leaves HDCP and CEC as they are: the
+++ * mode still comes from the EDID, only the choice of the preferred mode changes. For TVs whose
+++ * first EDID mode is a non-CEA native mode.
+++ */
+++/dts-v1/;
+++/plugin/;
+++
+++/ {
+++	fragment@0 {
+++		target-path = "/soc@3000000/hdmi0@5520000";
+++		__overlay__ {
+++			hdmi-prefer-1080p;
+++		};
+++	};
+++};
++diff -ruN a/bsp/drivers/drm/sunxi_drm_hdmi.c b/bsp/drivers/drm/sunxi_drm_hdmi.c
++--- a/bsp/drivers/drm/sunxi_drm_hdmi.c	2026-12-05 09:22:20.771683100 -0300
+++++ b/bsp/drivers/drm/sunxi_drm_hdmi.c	2026-12-05 09:22:20.805221059 -0300
++@@ -157,6 +157,7 @@
++ 	unsigned int drv_dts_ddc_index;
++ 	unsigned int drv_dts_res_src;
++ 	unsigned int drv_dts_force_mode;
+++	bool drv_dts_prefer_1080p;
++ 	struct drm_display_mode   *drv_dts_mode;
++ 
++ 	/* hdcp control state */
++@@ -2697,6 +2698,31 @@
++ 			adjust_mode->hdisplay, adjust_mode->vdisplay);
++ }
++ 
+++/*
+++ * Opt-in (DT property "hdmi-prefer-1080p"): when the sink's EDID offers 1920x1080 progressive at 60 Hz,
+++ * make that mode the preferred one instead of the EDID's own preferred mode. Some TVs list a
+++ * non-CEA native mode first (for example 1366x768) that the pipeline drives with a clock that does not
+++ * lock; the same TVs take 1080p60 without trouble. Without the property, nothing changes.
+++ */
+++static void _sunxi_hdmi_prefer_1080p60(struct drm_connector *connector)
+++{
+++	struct drm_display_mode *m, *pick = NULL;
+++
+++	list_for_each_entry(m, &connector->probed_modes, head) {
+++		if (m->hdisplay != 1920 || m->vdisplay != 1080 || (m->flags & DRM_MODE_FLAG_INTERLACE) ||
+++		    drm_mode_vrefresh(m) != 60)
+++			continue;
+++		if (!pick || m->clock == 148500)
+++			pick = m;
+++	}
+++	if (!pick)
+++		return;
+++
+++	list_for_each_entry(m, &connector->probed_modes, head)
+++		m->type &= ~DRM_MODE_TYPE_PREFERRED;
+++	pick->type |= DRM_MODE_TYPE_PREFERRED;
+++}
+++
++ /*******************************************************************************
++  * drm sunxi hdmi connect helper functions
++  ******************************************************************************/
++@@ -2758,6 +2784,9 @@
++ 	ret = drm_edid_connector_add_modes(connector);
++ #endif
++ 
+++	if (hdmi->hdmi_ctrl.drv_dts_prefer_1080p)
+++		_sunxi_hdmi_prefer_1080p60(connector);
+++
++ 	hdmi_inf("drm get edid support modes: %d\n", ret);
++ 	return ret;
++ 
++@@ -3112,6 +3141,8 @@
++ 	ret = of_property_read_u32(node, "hdmi_ddc_index", &value);
++ 	hdmi->hdmi_ctrl.drv_dts_ddc_index = (ret != 0x0) ? 0x1F : value;
++ 
+++	hdmi->hdmi_ctrl.drv_dts_prefer_1080p = of_property_read_bool(node, "hdmi-prefer-1080p");
+++
++ 	ret = of_property_read_u32(node, "force-output", &value);
++ 	if (ret == 0) {
++ 		ret = of_property_read_string(node, "force-output-timing", &dts_timming);
+-- 
+2.55.0
+

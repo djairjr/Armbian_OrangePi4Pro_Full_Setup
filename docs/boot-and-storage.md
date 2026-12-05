@@ -29,7 +29,7 @@ without an SD card.
 | `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Already part of Armbian's default command line (`MAIN_CMDLINE` in `config/sources/common.conf`); repeating them in `extraargs` is redundant and harmless. |
 | `usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u` | | Disable UAS for two USB bridges. The reason was not recorded. |
 
-`overlays=hdmi-1080p` is set by default because the maintainer's old TV needs it (corrupted console without it, seen on the first test of the clean image). It is untested on other TVs and can be disabled by removing the line. See [hdmi-and-cec.md](hdmi-and-cec.md).
+`overlays=hdmi-prefer-1080p` is set by default because the maintainer's old TV prefers 1366x768 (corrupted console and a 1366x768 desktop without it). It is untested on other TVs and can be disabled by removing the line. See [hdmi-and-cec.md](hdmi-and-cec.md).
 
 ## NVMe
 

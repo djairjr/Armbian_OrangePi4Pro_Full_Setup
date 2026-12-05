@@ -10,30 +10,47 @@ What the logs do show on those boots (serial captures, 2026-11-18 to 11-29, U-Bo
 selects `1366x768@60Hz` and prints `tcon hdmi set rate: 85500000Hz and get diff: -85500000Hz`, i.e. the difference
 equals the requested pixel clock. This is a clock message; the cause of the TV's rejection is not established.
 
-Update 2026-12-05: with the current kernel and the 1080p U-Boot in SPI, a boot **without** the overlay gave a picture on
-this TV at 1366x768 (confirmed by the maintainer): the logo is right, the early console text is visible but at the wrong
-resolution (the console framebuffer is 1920x1080, 240x67 characters, while the mode is 1366x768), and the desktop starts at
-1366x768 (larger icons). Repeated boots are being recorded in `docs/testing.md`.
+## What was found on 2026-12-05 (the console and the desktop resolution)
+
+With the 1080p U-Boot in SPI and no Linux overlay, the maintainer's TV shows a picture, but in this order (every boot, five
+recorded): the logo is right (U-Boot at 1920x1080); the console text is visible but wrong; the desktop starts at 1366x768
+(larger icons) instead of 1920x1080, the mode the desktop used before. The kernel log explains the order:
+
+1. `Console: switching to colour frame buffer device 240x67` at 4.85 s: the console framebuffer is 1920x1080
+   (`/sys/class/graphics/fb0/virtual_size` = `1920,2160`), the size inherited from U-Boot.
+2. `drm hdmi check mode: change`, `select vic 0`, `mode set: 1366*768` at 4.86 to 4.87 s: the driver switches the signal to the
+   preferred mode of the EDID, 1366x768, while the console is still drawn at 1080p.
+3. The desktop then starts in the preferred mode, 1366x768.
+
+So the resolution is changed in the kernel, by the choice of the preferred mode. Turning off the `a733-hdmi-reenable` service
+did not change the console (it only runs after the console stage). Setting the new device tree property `hdmi-prefer-1080p`
+(series `0011`, overlay `sun60i-a733-hdmi-prefer-1080p`) makes the 1920x1080@60 mode of the EDID the preferred one. Result,
+confirmed by the maintainer: console and desktop at 1920x1080; the log shows `select vic 16`, `mode set: 1920*1080`; HDCP and CEC
+are unchanged (`hdmi_hdcp1x_enable=1`, `hdmi_cec_enable=1`, `/dev/cec0`).
 
 There are two places where the mode is chosen:
 
 - **U-Boot** picks the first EDID mode. Series patch `0003` makes it prefer 1920x1080@60 when the TV offers it, so the
   console and the logo show from power-on.
-- **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It reads the mode only from the
-  device tree property `force-output-timing`.
+- **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It uses the preferred mode of the EDID,
+  or the device tree property `force-output-timing` when `force-output` is set, or the 1080p preference described below.
 
-## Forcing 1080p in Linux
+## Choosing 1080p in Linux
 
-The image enables the overlay by default with this line in `/boot/armbianEnv.txt`:
+The image enables an overlay by default with this line in `/boot/armbianEnv.txt`:
 
 ```
-overlays=hdmi-1080p
+overlays=hdmi-prefer-1080p
 ```
 
-This is enabled by default because the maintainer's TV is an old 1366x768 model with HDMI compatibility problems: without the overlay it showed a corrupted console, including the first-boot screen. It has been tested on that one TV only. It can be disabled by removing the line, and whether other TVs need it is still to be tested.
+It makes the EDID's 1920x1080@60 mode the preferred one, so U-Boot, the console and the desktop agree on 1080p. It is on by
+default because the maintainer's TV is an old model whose EDID prefers 1366x768 (see above). It has been tested on that one TV
+only. It can be disabled by removing the line (the display's own preferred mode is then used); whether other TVs need it is still
+to be tested. The overlay forces no timing and leaves HDCP and CEC as they are.
 
-The overlay (`sun60i-a733-hdmi-1080p`) sets `force-output = <1>` and the CEA 1080p60 timing
-`148500-1920-2008-2052-2200-1080-1084-1089-1125`, keeps CEC on and HDCP off. HDCP off is a leftover of earlier experiments; whether it is needed was not tested.
+The older overlay `hdmi-1080p` is still available (`overlays=hdmi-1080p`): it forces the CEA 1080p60 timing
+`148500-1920-2008-2052-2200-1080-1084-1089-1125` through `force-output-timing`, keeps CEC on and turns HDCP off (a leftover of
+earlier experiments; whether HDCP off is needed was not tested). It is no longer the default.
 
 The forced timing carries no sync polarity or aspect ratio in the device tree string. Without them the driver finds
 no CEA mode ("vic 0"). Series patches `0002` and `0010` try positive then negative sync, with 16:9 when the size
@@ -67,5 +84,8 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 
 ## Open questions
 
-- With the corrected U-Boot, are the forced timing and the HDCP-off settings still needed? Not tested yet.
+- With the 1080p preference, is `a733-hdmi-reenable` still needed? Without it (and without the overlay) the desktop appeared on
+  every one of five recorded boots, but this was not re-run with `hdmi-prefer-1080p`.
+- The unpatched U-Boot clock message (`get diff: -85500000Hz`) points to the pixel clock for 1366x768; the cause was not
+  investigated in the U-Boot code.
 - The first enable of the boot is rejected by one tested TV; the cause is not known.

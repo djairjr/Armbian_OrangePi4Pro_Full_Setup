@@ -12,7 +12,7 @@ This project adds fixes and features on top of it and proposes them to Armbian a
 | Area | State |
 |---|---|
 | Boot from NVMe (M.2) | Works on the running board: six warm reboots found the SSD; cold starts were not counted. Needs the PCIe reset patch ([details](docs/boot-and-storage.md)). |
-| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, which rejects its preferred 1366x768 mode. Other TVs are untested ([details](docs/hdmi-and-cec.md)). |
+| HDMI picture from power-on | Works on the maintainer's 2017 Samsung TV, whose EDID prefers 1366x768: with the 1080p preference the console and the desktop run at 1920x1080. Other TVs are untested ([details](docs/hdmi-and-cec.md)). |
 | HDMI CEC | Works (`/dev/cec0`). |
 | Wi-Fi and Bluetooth (AIC8800) | Works. |
 | Ethernet | Works. |
