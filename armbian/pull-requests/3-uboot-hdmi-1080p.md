@@ -29,5 +29,6 @@ Two patches:
 ## Tested
 - Orange Pi 4 Pro: the Linux BSP driver with the same PLL value for 85.5 MHz (above): the TV shows 1366x768 and the PLL locks.
 - The U-Boot with these patches compiles (Armbian `compile.sh uboot`, gcc 14.2) and the package contains the new code.
-- Not tested: this U-Boot running (it needs to be flashed to SPI NOR), the 24 MHz and 19.2 MHz references, other TVs, other
+- Orange Pi 4 Pro, this U-Boot running from SPI NOR (patch 0003 only, without the 1080p preference): serial log `drm hdmi get mode: 1366x768@60Hz`, `detailed mode clock 85500 kHz`, `tcon hdmi set rate: 85500000Hz`; the TV (2017 Samsung, EDID prefers 1366x768) showed the picture from the logo to the desktop. Before this change the same TV rejected the 74.25 MHz entry the table used for this clock. The calculated register value is not printed by U-Boot, so it was not read there.
+- Not tested: the 24 MHz and 19.2 MHz references, other TVs, other
   sun60iw2 boards.

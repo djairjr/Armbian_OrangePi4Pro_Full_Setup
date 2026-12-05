@@ -35,7 +35,7 @@ There are two places where the mode is chosen:
 
 - **U-Boot** picks the first EDID mode. Series patch `0003` makes it prefer 1920x1080@60 when the TV offers it, so the
   console and the logo show from power-on. Series patch `0012` makes U-Boot calculate the HDMI PHY PLL for clocks that are not in
-  its table (the cause below); it was compiled but not run on the board.
+  its table (the cause below); it was run on the board without the 1080p preference and the TV showed the picture at 1366x768 (see Open questions).
 - **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It uses the preferred mode of the EDID,
   or the device tree property `force-output-timing` when `force-output` is set, or the 1080p preference described below.
 
@@ -99,6 +99,6 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
   and, for a clock that is not in it, uses the nearest entry (74.25 MHz for 85.5 MHz); the Linux BSP driver calculates N, M1 and
   P0 for the exact clock. Measured on the board (Linux, no overlay, 1366x768 on the TV): `hdmi_source` shows
   `pixel clk 85500`, `[top phy] ref clk 26M, lock, cal clock 85500 KHz, pll 0xE819AA02`, i.e. N=171, M1=2, P0=26: 26 MHz x 171 / 2 / 26
-  = 85.5 MHz. That the U-Boot table entry is what makes the TV show "invalid resolution" was not tested (it needs U-Boot in SPI).
+  = 85.5 MHz. Tested on 2026-12-05: a U-Boot with the calculated PLL (series `0012`) and without the 1080p preference showed the picture on the maintainer's TV from the logo to the desktop at 1366x768 (85.5 MHz), so the table entry was the cause of the rejection on that TV; the U-Boot does not print the PLL value, so the calculated register value was not read there.
   The `tcon hdmi set rate ... get diff` line is not related: it prints `clk_round_rate() - rate`, and the log shows it for 1080p too.
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
