@@ -3,8 +3,8 @@
 ## The board does not boot after a change
 
 1. **Boot from a microSD card.** The A733 User Manual (section 3.1.3.1, table 3-2) lists the SD card (SMHC0) first in the GPADC boot order, then SPI NOR. Whether this board always boots the SD card before a valid SPI U-Boot was not tested. If SPI holds a bad U-Boot, boot the SD card and restore the SPI from it (`nand-sata-install`, option "Boot from SPI", as in the Orange Pi manual section 3.36, or the commands below), or use FEL mode. The boot ROM checks the validity of `boot0` only (manual, figure 3-2): a bad `boot_package` with a valid `boot0` does not send the board to FEL by itself.
-2. **Wrong `armbianEnv.txt` or overlay.** Mount the root file system on another computer and fix `/boot/armbianEnv.txt`.
-   Remove `overlays=` and `user_overlays=` first.
+2. **Wrong `armbianEnv.txt`.** Mount the root file system on another computer and fix `/boot/armbianEnv.txt`.
+   Remove `extraargs` changes first.
 3. **Bad kernel or module.** Choose the previous kernel from the serial console, or reinstall the kernel `.deb` files.
    Run `depmod -a <version>` after copying any module to `/lib/modules/<version>/extra/`.
 4. **Black screen after installing the open GPU driver.** Remove `a733-open-gpu.conf` from `/etc/modprobe.d` and

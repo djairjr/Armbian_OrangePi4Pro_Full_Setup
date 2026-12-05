@@ -5,7 +5,7 @@
 1. The SoC boot ROM loads `boot0` from the boot medium chosen by the GPADC pin. The A733 User Manual (table 3-2) lists the microSD card (8 KiB offset) first and SPI NOR next. Which one wins on this board when both are valid was not tested.
 2. `boot0` initializes DRAM and loads `boot_package` (U-Boot 2018.07 plus firmware, device tree and the board
    configuration). In SPI NOR it sits at offset 0x40000; on the SD card at sector 16400.
-3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, applies device tree overlays, loads the kernel and the initramfs.
+3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, loads the kernel and the initramfs.
 4. The kernel mounts the root file system (SD card or NVMe).
 
 The board has a 16 MiB SPI NOR flash (`/dev/mtd0`). Putting the bootloader in SPI lets the board boot from NVMe
@@ -29,7 +29,7 @@ without an SD card.
 | `no_console_suspend`, `fsck.fix=yes fsck.repair=yes` | | Already part of Armbian's default command line (`MAIN_CMDLINE` in `config/sources/common.conf`); repeating them in `extraargs` is redundant and harmless. |
 | `usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u` | | Disable UAS for two USB bridges. The reason was not recorded. |
 
-The image sets no HDMI overlay. The HDMI PHY PLL is calculated in U-Boot (series `0012`), so the maintainer's TV, whose EDID prefers 1366x768, shows the picture from the logo to the desktop without one. The desktop resolution is a GNOME setting, see [hdmi-and-cec.md](hdmi-and-cec.md).
+The HDMI PHY PLL is calculated in U-Boot (series `0012`), so the picture works from the logo on TVs whose EDID prefers 1366x768. See [hdmi-and-cec.md](hdmi-and-cec.md).
 
 ## NVMe
 
