@@ -89,6 +89,12 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 
 - With the 1080p preference, is `a733-hdmi-reenable` still needed? Without it (and without the overlay) the desktop appeared on
   every one of five recorded boots, but this was not re-run with `hdmi-prefer-1080p`.
-- Why the TV rejects the U-Boot signal for 1366x768 while the Linux driver's 1366x768 gives a picture (desktop at 1366x768 was
-  seen): not investigated. The `get diff` line is not a discriminator (it also prints for 1080p).
+- Why the TV rejects 1366x768 from U-Boot but accepts it from Linux. Found in the code (`phy_top.c`, `top_phy_config()`, source of
+  the U-Boot 2018.07 tree for sun60iw2 and of the vendor 6.6 BSP): U-Boot only has a fixed table of PLL settings for the HDMI PHY
+  (13.5, 27, 54, 74.25, 148.5, 185.625, 297, 371.25, 594 MHz) and, for a pixel clock between two entries, uses the nearer one. For
+  85.5 MHz (1366x768) the nearer entry is 74.25 MHz, so the PHY PLL is set for 74.25 MHz while the pixel clock is 85.5 MHz. The BSP
+  kernel driver instead accepts a table entry within 0.1 %, and otherwise calculates the PLL (N, M, P) for the exact clock. This
+  difference is a fact of the code; that it is what makes the TV show "invalid resolution" was **not** tested on hardware (that would
+  need a U-Boot with an 85.5 MHz entry or the calculation, flashed to SPI). The `tcon hdmi set rate ... get diff` line is not
+  related: it prints `clk_round_rate() - rate`, and the log shows it for 1080p too.
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
