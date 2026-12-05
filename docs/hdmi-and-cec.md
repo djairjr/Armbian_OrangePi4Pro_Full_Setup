@@ -34,7 +34,8 @@ are unchanged (`hdmi_hdcp1x_enable=1`, `hdmi_cec_enable=1`, `/dev/cec0`).
 There are two places where the mode is chosen:
 
 - **U-Boot** picks the first EDID mode. Series patch `0003` makes it prefer 1920x1080@60 when the TV offers it, so the
-  console and the logo show from power-on.
+  console and the logo show from power-on. Series patch `0012` makes U-Boot calculate the HDMI PHY PLL for clocks that are not in
+  its table (the cause below); it was compiled but not run on the board.
 - **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It uses the preferred mode of the EDID,
   or the device tree property `force-output-timing` when `force-output` is set, or the 1080p preference described below.
 
