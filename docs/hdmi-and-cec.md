@@ -89,12 +89,15 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 
 - With the 1080p preference, is `a733-hdmi-reenable` still needed? Without it (and without the overlay) the desktop appeared on
   every one of five recorded boots, but this was not re-run with `hdmi-prefer-1080p`.
-- Why the TV rejects 1366x768 from U-Boot but accepts it from Linux. Found in the code (`phy_top.c`, `top_phy_config()`, source of
-  the U-Boot 2018.07 tree for sun60iw2 and of the vendor 6.6 BSP): U-Boot only has a fixed table of PLL settings for the HDMI PHY
-  (13.5, 27, 54, 74.25, 148.5, 185.625, 297, 371.25, 594 MHz) and, for a pixel clock between two entries, uses the nearer one. For
-  85.5 MHz (1366x768) the nearer entry is 74.25 MHz, so the PHY PLL is set for 74.25 MHz while the pixel clock is 85.5 MHz. The BSP
-  kernel driver instead accepts a table entry within 0.1 %, and otherwise calculates the PLL (N, M, P) for the exact clock. This
-  difference is a fact of the code; that it is what makes the TV show "invalid resolution" was **not** tested on hardware (that would
-  need a U-Boot with an 85.5 MHz entry or the calculation, flashed to SPI). The `tcon hdmi set rate ... get diff` line is not
-  related: it prints `clk_round_rate() - rate`, and the log shows it for 1080p too.
+- Why the TV rejects 1366x768 from U-Boot but accepts it from Linux. The HDMI PHY PLL (`PLL_HDMI`) is documented in the A733
+  User Manual V1.00 (table 4-2: VCO 1.26 to 2.52 GHz, pre-divider 1/2, post-divider P0 1 to 128, reference 26 MHz) and the PLL
+  control register layout is the one documented for the other PLLs of the chip (`PLL_AUDIO0_CTRL_REG`: M1 bit 1, N bits 15:8,
+  P0 bits 22:16); the Allwinner HDMI2.0 DRM developer guide (section 6.5.2) uses the same fields for the PHY PLL at `0x05600020`.
+  The reference clock (24, 19.2 or 26 MHz) is set by two pins of the board and read from `XO_CTRL0_REG` bits 15:14 (manual
+  9.1.4 and 9.1.7.16); on this board `hdmi_source` shows `ref clk 26M`. The U-Boot source only has a fixed table of PLL settings
+  and, for a clock that is not in it, uses the nearest entry (74.25 MHz for 85.5 MHz); the Linux BSP driver calculates N, M1 and
+  P0 for the exact clock. Measured on the board (Linux, no overlay, 1366x768 on the TV): `hdmi_source` shows
+  `pixel clk 85500`, `[top phy] ref clk 26M, lock, cal clock 85500 KHz, pll 0xE819AA02`, i.e. N=171, M1=2, P0=26: 26 MHz x 171 / 2 / 26
+  = 85.5 MHz. That the U-Boot table entry is what makes the TV show "invalid resolution" was not tested (it needs U-Boot in SPI).
+  The `tcon hdmi set rate ... get diff` line is not related: it prints `clk_round_rate() - rate`, and the log shows it for 1080p too.
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
