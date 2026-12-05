@@ -39,6 +39,17 @@ There are two places where the mode is chosen:
 - **Linux** (vendor `sunxi-drm` driver) ignores `video=` on the kernel command line. It uses the preferred mode of the EDID,
   or the device tree property `force-output-timing` when `force-output` is set, or the 1080p preference described below.
 
+## Test with the calculated PLL (2026-12-05)
+
+U-Boot with series `0012` and without the 1080p preference (`0003`) starts the picture at 1366x768 on the maintainer's TV. Two boots, both with a picture from the logo to the desktop login and a readable console (`fbcon` 170x48 = 1366x768; serial log of the Radxa capture):
+
+| Linux overlay | Console | Desktop (X) |
+|---|---|---|
+| `hdmi-prefer-1080p` | 1366x768 | switches to 1920x1080 about 30 s after the console (`select vic 16`) |
+| none | 1366x768 | stays at 1366x768 (`mode set: 1366*768`, `fb0` 1366x1536); maintainer: "sem o overlay, o X fica em 1366x768" |
+
+So, with the calculated PLL, the overlay is no longer needed for a readable console (that corruption came from U-Boot drawing at 1080p while the kernel switched to 1366x768). The overlay only decides whether the desktop is 1920x1080 or 1366x768. Whether the image keeps it by default is the maintainer's decision. Why the overlay takes effect only at the second mode set was not investigated.
+
 ## Choosing 1080p in Linux
 
 The image enables an overlay by default with this line in `/boot/armbianEnv.txt`:
