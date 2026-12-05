@@ -3,7 +3,17 @@
 ## No picture on some TVs
 
 On the maintainer's TV (a 2017 Samsung) the EDID preferred mode is 1366x768, and the TV rejects the signal the board
-sends for that mode: the screen stays black. Whether other TVs behave like this is not known.
+sends for that mode: the TV shows the message "invalid resolution" on its own screen (observed by the maintainer; it
+is a message of the TV, so it is not in any serial or kernel log). Whether other TVs behave like this is not known.
+
+What the logs do show on those boots (serial captures, 2026-11-18 to 11-29, U-Boot without the 1080p patch): U-Boot
+selects `1366x768@60Hz` and prints `tcon hdmi set rate: 85500000Hz and get diff: -85500000Hz`, i.e. the difference
+equals the requested pixel clock. This is a clock message; the cause of the TV's rejection is not established.
+
+Update 2026-12-05: with the current kernel and the 1080p U-Boot in SPI, a boot **without** the overlay gave a picture on
+this TV at 1366x768 (confirmed by the maintainer): the logo is right, the early console text is visible but at the wrong
+resolution (the console framebuffer is 1920x1080, 240x67 characters, while the mode is 1366x768), and the desktop starts at
+1366x768 (larger icons). Repeated boots are being recorded in `docs/testing.md`.
 
 There are two places where the mode is chosen:
 
