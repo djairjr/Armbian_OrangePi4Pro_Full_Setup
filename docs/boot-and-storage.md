@@ -2,7 +2,7 @@
 
 ## Boot chain
 
-1. The SoC boot ROM loads `boot0` from SPI NOR flash, or from the microSD card (8 KiB offset) if the SPI is empty.
+1. The SoC boot ROM loads `boot0` from the boot medium chosen by the GPADC pin. The A733 User Manual (table 3-2) lists the microSD card (8 KiB offset) first and SPI NOR next. Which one wins on this board when both are valid was not tested.
 2. `boot0` initializes DRAM and loads `boot_package` (U-Boot 2018.07 plus firmware, device tree and the board
    configuration). In SPI NOR it sits at offset 0x40000; on the SD card at sector 16400.
 3. U-Boot runs `boot.scr`, reads `/boot/armbianEnv.txt`, applies device tree overlays, loads the kernel and the initramfs.
@@ -86,4 +86,4 @@ the same bytes, because the vendor U-Boot embeds 128 random bytes at every build
 Measured: the clean rebuild (patch under `patch/u-boot/...`) differs from the validated file in 139 bytes = 3 + 8 + 128.
 A rebuild with the original patch path (tag `P2154`) differs in 135 bytes = 4 + 4 + 127, where one random byte happened
 to match. Two builds with identical sources and tag differ in 136 bytes. All other bytes of the package, 1392501 of them,
-are identical, and `boot0` is identical. A rebuilt package has not been flashed yet, so its boot is not proven on hardware.
+are identical, and `boot0` is identical. A package with the PHY PLL patch (series `0012`, SHA-256 `246df872636f535cbad5650548d1188d1b8ac0317293ab9d5df303b3d9e5f0e7`) differs from the validated one in 784188 bytes, because the new code shifts what follows. It was flashed on 2026-12-05 with the commands above (readback identical) and the board booted from NVMe with a picture on the TV.
