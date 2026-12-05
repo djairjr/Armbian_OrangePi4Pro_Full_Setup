@@ -6,9 +6,12 @@ On the maintainer's TV (a 2017 Samsung) the EDID preferred mode is 1366x768, and
 sends for that mode: the TV shows the message "invalid resolution" on its own screen (observed by the maintainer; it
 is a message of the TV, so it is not in any serial or kernel log). Whether other TVs behave like this is not known.
 
-What the logs do show on those boots (serial captures, 2026-11-18 to 11-29, U-Boot without the 1080p patch): U-Boot
-selects `1366x768@60Hz` and prints `tcon hdmi set rate: 85500000Hz and get diff: -85500000Hz`, i.e. the difference
-equals the requested pixel clock. This is a clock message; the cause of the TV's rejection is not established.
+What the logs do show (serial capture `opi4pro-uart.log`, 2026-11-18 to 11-29, 154 U-Boot starts, U-Boot without the 1080p patch
+for most of them): U-Boot printed `drm hdmi get mode: 1366x768@60Hz` on 109 boots and `1920x1080@60Hz` on 41. On 19 boots the
+EDID read failed (`EDID invalid.`) and U-Boot used `1920x1080@60Hz` (clock 148500 kHz) instead. The line
+`tcon hdmi set rate: <rate>Hz and get diff: <-rate>Hz` appears for **both** modes (`85500000` with 1366x768, `148500000` with
+1080p), so it does not tell the two apart; it is not shown to be the cause of the TV's rejection of 1366x768. Which of these
+boots showed a picture is not in the log (the TV's message is on the TV).
 
 ## What was found on 2026-12-05 (the console and the desktop resolution)
 
@@ -86,6 +89,6 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 
 - With the 1080p preference, is `a733-hdmi-reenable` still needed? Without it (and without the overlay) the desktop appeared on
   every one of five recorded boots, but this was not re-run with `hdmi-prefer-1080p`.
-- The unpatched U-Boot clock message (`get diff: -85500000Hz`) points to the pixel clock for 1366x768; the cause was not
-  investigated in the U-Boot code.
+- Why the TV rejects the U-Boot signal for 1366x768 while the Linux driver's 1366x768 gives a picture (desktop at 1366x768 was
+  seen): not investigated. The `get diff` line is not a discriminator (it also prints for 1080p).
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
