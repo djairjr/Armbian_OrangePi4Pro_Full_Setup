@@ -9,10 +9,10 @@ commented on all five and made two findings, both fixed and pushed:
 | Pull request | Change | Series | State |
 |---|---|---|---|
 | [armbian/build#11687](https://github.com/armbian/build/pull/11687) | PCIe: reset the NVMe endpoint on every boot | 0001 | Open. Tested without upstream patch 0013 (MSI-X). |
-| [armbian/build#11688](https://github.com/armbian/build/pull/11688) | HDMI: sync and aspect on the forced timing | 0002, 0010 | Open. Bot finding: the polarity came from the vertical size alone, which is wrong for non-CEA timings such as 1024x768. Fixed in series 0010 (pushed to the PR branch): the flags are kept only when `drm_match_cea_mode()` finds a VIC, otherwise flags 0 as before. Tested on the board with the forced 1920x1080: `select vic 16`, picture from power-on to the desktop (maintainer confirmed). The non-CEA case was not run on hardware. |
+| [armbian/build#11688](https://github.com/armbian/build/pull/11688) | HDMI: sync and aspect on the forced timing | | To be closed: the forced timing is no longer needed, the cause was the U-Boot PLL (#11689). |
 | [armbian/build#11689](https://github.com/armbian/build/pull/11689) | U-Boot: calculate the HDMI top PHY PLL for clocks that are not in the table | 0012 | Open on GitHub with the older title and the 1080p-preference patch (0003); the text in `armbian/pull-requests/3-uboot-hdmi-1080p.md` is the intended version, tested on the board. |
 | [armbian/build#11690](https://github.com/armbian/build/pull/11690) | Kernel config: game controllers, and the config of the working board | 0004, 0005 | Open. The options were not tested one by one. |
-| [armbian/build#11691](https://github.com/armbian/build/pull/11691) | Board defaults: boot environment, initramfs and HDMI scripts | 0006 to 0009 | Open. Bot finding: `a733-hdmi-reenable` could report success when the DPMS write was rejected. Fixed in series 0009 (pushed to the PR branch): the script reads the DPMS property back after each write. Tested on the board: a rejected write now fails with the modetest message. It depends on #11688. |
+| [armbian/build#11691](https://github.com/armbian/build/pull/11691) | Board defaults: boot environment, initramfs and HDMI scripts | 0006, 0009 | Open. Bot finding: `a733-hdmi-reenable` could report success when the DPMS write was rejected. Fixed in series 0009 (pushed to the PR branch): the script reads the DPMS property back after each write. Tested on the board: a rejected write now fails with the modetest message. It depends on #11688. |
 
 Pull requests 1 to 3 are independent.
 
