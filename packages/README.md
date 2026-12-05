@@ -11,6 +11,7 @@ build the `.deb` files. Debian trixie arm64 is the target; builds run in Docker 
 | `ffmpeg-cedar/` | Cedar decoders for ffmpeg | Not sent. |
 | `sc-controller/` | Two fixes for the Debian `sc-controller` package, Dockerfile and build script | Not sent. |
 | `stremio/` | Patch for the Stremio shell (GL render and hwdec options) | Not sent. |
+| `terraria-arm64/` | Runs the GOG Linux build of Terraria on the board: `libFNA3D` and `libFAudio` (SDL3) built for aarch64, the `terraria-arm64` launcher, and the Lutris 7-Zip fix. Dockerfile and `build-debs.sh` | Not sent. |
 | `build-scripts/` | `.deb` build scripts: Cedar ffmpeg, mpv, media config, Mesa, Stremio | |
 
 ## Using the build scripts

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Lutris ships an x86_64 7z in its runtime; on aarch64 the installers fail with "Exec format error".
+# Replace it with a link to the system 7-Zip (package 7zip or p7zip-full). Run as the user that runs Lutris.
+set -e
+RT="${XDG_DATA_HOME:-$HOME/.local/share}/lutris/runtime/p7zip"
+SYS=$(command -v 7z || true)
+[ -n "$SYS" ] || { echo "lutris-use-system-7z: 7z not found; install the package '7zip'" >&2; exit 1; }
+[ -d "$RT" ] || { echo "lutris-use-system-7z: $RT not found; start Lutris once first" >&2; exit 1; }
+for b in 7z 7za; do
+    if [ -e "$RT/$b" ] && [ ! -L "$RT/$b" ]; then mv "$RT/$b" "$RT/$b.x86_64.orig"; fi
+    ln -sf "$SYS" "$RT/$b"
+done
+echo "Lutris now uses $SYS (originals kept as *.x86_64.orig)."
