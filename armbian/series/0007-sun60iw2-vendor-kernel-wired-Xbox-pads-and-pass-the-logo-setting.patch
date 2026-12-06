@@ -1,0 +1,52 @@
+From e75077251e5595540fd6e81430f867e0e8482b88 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 6 Dec 2026 13:49:42 -0300
+Subject: [PATCH] sun60iw2: vendor kernel: wired Xbox pads, and pass the logo
+ setting to the kernel
+
+- CONFIG_INPUT_JOYSTICK and CONFIG_JOYSTICK_XPAD (with force feedback and LEDs): the config only
+  had CONFIG_HID_MICROSOFT, which covers Bluetooth Xbox pads, not wired Xbox 360 and Xbox One pads.
+  The working board's kernel has these four options. Placed by rewrite-kernel-config.
+- boot-sun60iw2.cmd turned logo=disabled into logo.nologo but never put it in bootargs, so with
+  CONFIG_LOGO=y the kernel logo was shown anyway.
+
+Tested on: Orange Pi 4 Pro, the four options are already set in the running kernel config.
+The boot script change was not booted yet.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ config/bootscripts/boot-sun60iw2.cmd       | 2 +-
+ config/kernel/linux-sun60iw2-vendor.config | 4 ++++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/config/bootscripts/boot-sun60iw2.cmd b/config/bootscripts/boot-sun60iw2.cmd
+index ec1915509..b2607f819 100644
+--- a/config/bootscripts/boot-sun60iw2.cmd
++++ b/config/bootscripts/boot-sun60iw2.cmd
+@@ -39,7 +39,7 @@ part uuid ${devtype} ${devnum}:1 partuuid
+ 
+ if test -z "${rootdev}"; then rootdev=PARTUUID="${partuuid}"; fi
+ 
+-setenv bootargs "root=${rootdev} rootwait rootfstype=${rootfstype} ${consoleargs} consoleblank=0 loglevel=${verbosity} clk_ignore_unused swiotlb=65536 usb-storage.quirks=${usbstoragequirks} ${extraargs} ${extraboardargs}"
++setenv bootargs "root=${rootdev} rootwait rootfstype=${rootfstype} ${consoleargs} consoleblank=0 loglevel=${verbosity} clk_ignore_unused swiotlb=65536 usb-storage.quirks=${usbstoragequirks} ${logo} ${extraargs} ${extraboardargs}"
+ 
+ if test "${docker_optimizations}" = "on"; then setenv bootargs "${bootargs} cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1"; fi
+ 
+diff --git a/config/kernel/linux-sun60iw2-vendor.config b/config/kernel/linux-sun60iw2-vendor.config
+index 62266acee..ab91aaef8 100644
+--- a/config/kernel/linux-sun60iw2-vendor.config
++++ b/config/kernel/linux-sun60iw2-vendor.config
+@@ -477,6 +477,10 @@ CONFIG_USB_USBNET=y
+ CONFIG_INPUT_JOYDEV=m
+ CONFIG_INPUT_EVDEV=y
+ # CONFIG_INPUT_MOUSE is not set
++CONFIG_INPUT_JOYSTICK=y
++CONFIG_JOYSTICK_XPAD=m
++CONFIG_JOYSTICK_XPAD_FF=y
++CONFIG_JOYSTICK_XPAD_LEDS=y
+ CONFIG_INPUT_TOUCHSCREEN=y
+ CONFIG_TOUCHSCREEN_GOODIX=m
+ # CONFIG_SERIO_SERPORT is not set
+-- 
+2.55.0
+
