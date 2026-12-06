@@ -13,7 +13,7 @@ The changes are eight small commits on top of `armbian/build` (see [armbian-upst
 Until they are merged, use the branch `orangepi4pro` of the fork:
 
 ```bash
-git clone --branch orangepi4pro https://github.com/djairjr/armbian.git armbian-build
+git clone --branch orangepi4pro https://github.com/nicolaudosbrinquedos/armbian-build.git armbian-build
 cd armbian-build
 ```
 
