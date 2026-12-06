@@ -81,13 +81,18 @@ back to wined3d over Zink.
 
 ## Not implemented
 
-By the number of CTS sample cases each one blocks: `VK_EXT_multi_draw` (22 893 case names contain
-`multi_draw`, most of them variants of the `draw.*` groups; the number is inflated by variants, but it is the largest
-among the small items), `VK_KHR_maintenance8` to `10`, ray tracing (acceleration
-structures), `VK_EXT_shader_object`, `VK_EXT_conditional_rendering`, DRM format modifiers for more formats,
+CTS cases skipped because of a missing feature, counted from the reason the CTS prints, in the samples run on package
+a733.17 (memory, indexed draw, buffers, vertex input, image robustness, culling, `api.info`, maintenance6; the sample
+shows what is missing in those areas, not in the whole CTS): `shaderFloat16` 4643, `VK_EXT_legacy_vertex_attributes`
+4080, `VK_KHR_ray_tracing_pipeline` 3240 (acceleration structures), `VK_KHR_extended_flags` 2295,
+`VK_EXT_shader_image_atomic_int64` 2160, sparse resources 2045, `VK_EXT_multisampled_render_to_single_sampled` 1840,
+`vertexPipelineStoresAndAtomics` 1622, an exclusive compute queue 1332, `shaderStorageImageMultisample` 864,
+unsupported formats about 1600, `VK_KHR_fragment_shading_rate` 370, `VK_EXT_memory_priority` 336,
+`VK_KHR_draw_indirect_count` 96, `VK_EXT_multi_draw` 96, `VK_KHR_maintenance8` to `10` 21. Also not implemented:
+`VK_EXT_shader_object`, `VK_EXT_conditional_rendering`, DRM format modifiers for more formats,
 `VK_EXT_shader_module_identifier`, `VK_EXT_graphics_pipeline_library`, 64-bit buffer atomics, geometry shaders,
-sparse resources, `depthBounds`, `shaderFloat16`, tessellation, mesh shaders. Descriptor indexing is turned off on
-purpose until it is complete. BC1 to BC7 texture compression gives black output and its cause is not known.
+`depthBounds`, tessellation, mesh shaders. Descriptor indexing is turned off on purpose until it is complete. BC1 to
+BC7 texture compression gives black output and its cause is not known.
 Known crashes and wrong results are listed in [testing.md](testing.md).
 
 `VK_EXT_multi_draw`: the driver reports only `multiDrawIndirect`. Zink calls `vkCmdDrawMultiEXT` and
