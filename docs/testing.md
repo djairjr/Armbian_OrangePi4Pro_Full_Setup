@@ -75,6 +75,7 @@ Vulkan CTS groups run on the board (counts from the driver inventory of 2026-12-
 | Multiview and occlusion | 1237 tests: 1057 pass, 0 fail, 175 not supported. |
 | Pipeline cache | 1350 sampled: 521 pass, 828 not supported, 0 fail. |
 | Vertex input dynamic state | 476 cases: 130 pass, 346 not supported, 0 fail. |
+| Workgroup memory zero-initialization (2026-12-06) | `compute.pipeline.zero_initialize_workgroup_memory`: 444 pass, 0 fail; `max_workgroups` not passing (kernel 500 ms job timeout); the 64-bit `types` cases failed before series patch 0020. `compute.pipeline.basic` 72 pass, 0 fail, 9 not supported; `builtin_var` 11 pass. Test build only; the installed package does not have the fix yet. |
 | Per-draw CPU cost | 20 000 draws: 1621 ms before, 46 ms after (synthetic). |
 | Desktop on the open stack | GNOME Wayland session works after build a733.15. Builds a733.13 and a733.14 broke the graphical login; the fix is in a733.15. On 2026-12-04 the board was running a733.15 with the desktop and Stremio while the maintainer watched. |
 | Known failures (2026-12-03) | Three tests crash only inside long runs and pass alone; `rasterization.depth_bias`, several `multiview.*`, `renderpasses.*remaining_array_layers`, `memory.binding.regular`, three `graphicsfuzz` cases and 64-bit `subgroups.arithmetic` crash or hang; `api.fragment_shader_output.attachment_no_location` gives wrong results; BC1 to BC7 texture compression gives black output (cause unknown, so `textureCompressionBC` stays off). |

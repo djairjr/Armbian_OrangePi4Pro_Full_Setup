@@ -1,21 +1,26 @@
-From be00c4762b92909f68370bbe7782d40a07947707 Mon Sep 17 00:00:00 2001
+From d5d665dff8a4050495a2ca76988079e26a87046c Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
-Date: Sat, 5 Dec 2026 15:29:34 -0300
-Subject: [PATCH] sun60iw2: u-boot: calculate the HDMI top PHY PLL for clocks
- that are not in the table
+Date: Sun, 6 Dec 2026 09:46:12 -0300
+Subject: [PATCH] u-boot-sun60iw2: calculate the HDMI PLL for clocks not in the
+ table
+
+Add a patch that selects the HDMI top PHY PLL like the Allwinner BSP: table
+entry within 0.1 %, otherwise calculate N, M1 and P0 (VCO 1.26 to 2.25 GHz as
+in the BSP), and add the 85.5 MHz entry for the 26 MHz reference. Tested from
+SPI NOR on an Orange Pi 4 Pro.
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ---
- ...-the-pll-for-clocks-not-in-the-table.patch | 264 ++++++++++++++++++
- 1 file changed, 264 insertions(+)
+ ...-the-pll-for-clocks-not-in-the-table.patch | 265 ++++++++++++++++++
+ 1 file changed, 265 insertions(+)
  create mode 100644 patch/u-boot/u-boot-sun60iw2/0003-video-sunxi-hdmi-top-phy-calculate-the-pll-for-clocks-not-in-the-table.patch
 
 diff --git a/patch/u-boot/u-boot-sun60iw2/0003-video-sunxi-hdmi-top-phy-calculate-the-pll-for-clocks-not-in-the-table.patch b/patch/u-boot/u-boot-sun60iw2/0003-video-sunxi-hdmi-top-phy-calculate-the-pll-for-clocks-not-in-the-table.patch
 new file mode 100644
-index 000000000..4917ff0bf
+index 000000000..f1adc2f4d
 --- /dev/null
 +++ b/patch/u-boot/u-boot-sun60iw2/0003-video-sunxi-hdmi-top-phy-calculate-the-pll-for-clocks-not-in-the-table.patch
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,265 @@
 +From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 +Subject: [PATCH] video: sunxi-hdmi: top phy: calculate the PLL for clocks that are not in the table
 +
@@ -25,14 +30,14 @@ index 000000000..4917ff0bf
 +
 +Select the PLL like the Allwinner vendor kernel (BSP aiot-linux-v1.4.8) does: use a table entry within 0.1 % of the clock; otherwise calculate
 +N, M1 and P0 for the exact clock; only if that fails, use the nearest entry as before. The limits are the ones of the A733 User Manual V1.00
-+(PLL_HDMI: VCO 1.26 to 2.52 GHz, M1 1 to 2, P0 1 to 128; PLL_N register field 0 to 254 and no less than 11, N = field + 1), with the register
-+fields of the Allwinner HDMI2.0 DRM developer guide, section 6.5.2 (N in bits 15:8, P0 in bits 22:16, M1 in bit 1).
++(PLL_HDMI: M1 1 to 2, P0 1 to 128, N = register field + 1), with the VCO range of the BSP (1.26 to 2.25 GHz; the manual allows up to 2.52 GHz)
++and the register fields of the Allwinner HDMI2.0 DRM developer guide, section 6.5.2 (N in bits 15:8, P0 in bits 22:16, M1 in bit 1).
 +
 +Add the 85.5 MHz entry for the 26 MHz reference. Verified on an Orange Pi 4 Pro with the Linux BSP driver: for 85.5 MHz it programs
 +0xE819AA02, 0x00035000, 0x00000000, 0x30000000 (N = 171, M1 = 2, P0 = 26) and the PLL locks at 85500 KHz (hdmi_source: "top phy ... cal clock
 +85500 KHz"). The reference clock (24, 19.2 or 26 MHz) is the one the table selection already used (get_hosc()), set by the board pins DCXO_ST0/1.
 +
-+Not tested: this patch running in the boot loader (that needs it flashed to SPI), and the 24 MHz and 19.2 MHz references.
++Tested with this patch running in U-Boot from SPI NOR (85.5 MHz, 26 MHz reference). Not tested: the 24 MHz and 19.2 MHz references.
 +
 +Signed-off-by: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 +---
@@ -54,7 +59,7 @@ index 000000000..4917ff0bf
 + 	char *rate_name;
 + 	u32  offset;
 + 	u32  pll_size;
-+@@ -164,11 +166,115 @@
++@@ -164,11 +166,116 @@
 + 	hdmi_trace("top phy pll output gate: %s\n", state ? "enable" : "disable");
 + }
 + 
@@ -69,13 +74,14 @@ index 000000000..4917ff0bf
 ++};
 ++
 ++/*
-++ * PLL_HDMI: VCO 1.26 GHz to 2.52 GHz, P0 1 to 128 (A733 User Manual V1.00,
-++ * "PLL" table); N = register field + 1 (Allwinner HDMI2.0 DRM developer guide,
-++ * section 6.5.2). The reference is top_phy.dcxo_khz.
+++ * PLL_HDMI: P0 1 to 128 (A733 User Manual V1.00, "PLL" table); N = register
+++ * field + 1 (Allwinner HDMI2.0 DRM developer guide, section 6.5.2). The VCO
+++ * range and the N range are the ones of the BSP (_top_phy_pll_auto_cal). The
+++ * reference is top_phy.dcxo_khz, in kHz.
 ++ */
 ++#define PLLVCO_MIN_KHZ  1260000
-++#define PLLVCO_MAX_KHZ  2520000
-++#define PLL_N_MIN       12	/* PLL_N field is 0 to 254 and no less than 11; N = field + 1 */
+++#define PLLVCO_MAX_KHZ  2250000
+++#define PLL_N_MIN       1	/* the VCO minimum already implies N >= 49 */
 ++#define PLL_N_MAX       255
 ++#define MAX_RESULT      5
 ++
@@ -171,7 +177,7 @@ index 000000000..4917ff0bf
 + 	volatile struct top_phy_regs *phy_reg = top_phy.phy_addr;
 + 	u32 clock = hdmi->pixel_repeat ? hdmi->pixel_clk : hdmi->tmds_clk;
 + 	u32 size = top_phy.pll_size;
-+@@ -181,55 +287,63 @@
++@@ -181,55 +288,63 @@
 + 		return 0;
 + 	}
 + 
@@ -263,7 +269,7 @@ index 000000000..4917ff0bf
 + 
 + 	/* check pll open */
 + 	if (!phy_reg->reg_0020.sun60i.pll_en)
-+@@ -246,7 +360,7 @@
++@@ -246,7 +361,7 @@
 + 	hdmi_inf("[top phy]\n");
 + 	hdmi_inf(" - %dKHz, %s clock\n", clock, hdmi->pixel_repeat ? "pixel" : "tmds");
 + 	hdmi_inf("   - pll: 0x%08X, 0x%08X, 0x%08X, 0x%08X\n",
@@ -272,7 +278,7 @@ index 000000000..4917ff0bf
 + 
 + 	/* wait top phy pll lock */
 + 	ret = dw_hdmi_wait_event_timeout(top_phy_pll_get_lock, 20);
-+@@ -307,6 +421,7 @@
++@@ -307,6 +422,7 @@
 + 		for (j = 0; j < ARRAY_SIZE(sunxi_plat[i]->mpll_table); j++) {
 + 			if (sunxi_plat[i]->mpll_table[j].rate != dcxo_rate)
 + 				continue;

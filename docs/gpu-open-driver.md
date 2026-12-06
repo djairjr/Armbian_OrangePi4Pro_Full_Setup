@@ -7,8 +7,8 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 ## State (measured on the board, 2026-12-02 to 2026-12-04)
 
 - The GNOME desktop on Wayland runs on the open stack, and so do Stremio and mpv.
-- Device `PowerVR B-Series BXM-4-64 MC1`. The driver reports Vulkan API 1.2.363; why it does not claim 1.3 was not
-  investigated. 114 device extensions are advertised.
+- Device `PowerVR B-Series BXM-4-64 MC1`. The driver reports Vulkan API 1.2.363. Vulkan 1.3 is withheld while 1.3 core features are not
+  correctly implemented (`robustImageAccess`; see "Pending implementation" below). 114 device extensions are advertised.
 - Zink gives OpenGL 3.3 since the GPU timestamp work (the driver inventory records this; before it Zink gave 3.2).
 - It is **not Vulkan-conformant**. The full Vulkan CTS has never been run; only samples (see [testing.md](testing.md)).
 
@@ -31,6 +31,34 @@ Compiler fixes (64-bit accesses, register allocation for asynchronous requests);
 `dualSrcBlend`; `depthClamp`; GPU timestamp queries and calibrated timestamps; multiview occlusion queries; compiled
 shader pipeline cache; `VK_EXT_vertex_input_dynamic_state`; lower CPU cost per draw (20 000 draws: 1621 ms to 46 ms in a
 synthetic test).
+
+## Pending implementation (Vulkan 1.3 core features)
+
+Measured on the board on 2026-12-06. A feature is advertised only after its CTS group passes. Both are
+implementation gaps of the driver.
+
+- `shaderZeroInitializeWorkgroupMemory`: implemented (series patches 0019 and 0020). The failures seen first were not
+  in the zeroing: a 64-bit load or store of shared memory was translated as a single 32-bit access, so `int64_t` and
+  `i64vec*` workgroup variables returned wrong data. Vulkan CTS `compute.pipeline.zero_initialize_workgroup_memory` on
+  the board: `composites` 6 pass, `shared_memory_blocks` 7, `max_workgroup_memory` 6, `specialize_workgroup` 392,
+  `types` 33 (the five 64-bit vector cases passed after the fix), 0 failures. Cases reported NotSupported need
+  features the driver does not report (`shaderFloat16`, `shaderFloat64`, `shaderInt8`, `shaderInt16`).
+  **Open:** `max_workgroups` (65535 workgroups doing global atomics) does not pass. Measured with a stand-alone
+  program: each workgroup of 128 invocations with one `atomicAdd` each costs about 10 microseconds (0.43 microseconds
+  with plain stores), so the dispatch needs about 650 ms and the kernel scheduler timeout is 500 ms
+  (`pvr_queue.c`, `timeout = msecs_to_jiffies(500)`). After `Job timeout` the fence of that job is never signaled
+  (a wait of 20 s returned `VK_TIMEOUT`); the kernel handler says "FIXME: We don't do anything here to unblock the
+  situation". The GPU recovers for the next submit.
+- `robustImageAccess` (`VK_EXT_image_robustness`): CTS `robustness.image_robustness`: 1200 pass and **1424 fail**
+  of the 2624 cases the driver supports. The failures are the array and cube image cases (the shader array layer is
+  clamped instead of returning zero for out-of-range access); plain 1D, 2D and 3D mostly pass.
+  Atomics on images compute the address by hand with no bounds check.
+
+Why it matters: DXVK 3.2 requires API 1.3 and also needs these features,
+which the driver does not advertise: `fillModeNonSolid`, `geometryShader`, `multiViewport`, `shaderInt16`,
+`shaderInt8`, `textureCompressionBC`, `storageBuffer16BitAccess`, `storageBuffer8BitAccess`, `descriptorIndexing`,
+`vulkanMemoryModel`, `robustBufferAccess2` and `VK_KHR_maintenance6`. Windows games under Proton therefore fall
+back to wined3d over Zink.
 
 ## Not implemented
 

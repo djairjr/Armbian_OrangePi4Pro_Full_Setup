@@ -5,13 +5,12 @@ build the `.deb` files. Debian trixie arm64 is the target; builds run in Docker 
 
 | Folder | Content | Upstream |
 |---|---|---|
-| `mesa/` | 18 patches for the `powervr` Vulkan driver, in order | Not sent. Base: commit `e737139f66e` of https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel), see `mesa/BASE-COMMIT.txt`. |
+| `mesa/` | 20 patches for the `powervr` Vulkan driver, in order | Not sent. Base: commit `e737139f66e` of https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel), see `mesa/BASE-COMMIT.txt`. |
 | `powervr-kernel-module/` | The `drm/imagination` driver ported to the 6.6.98 vendor kernel: complete patch against the 6.18 files, helper modules, build scripts | Not sent. |
 | `gpu-tools/` | `a733-gpu-select` (switch between the open and the vendor GPU driver, needs a reboot), the health check `verify-a733.sh`, `driver-inventory.sh`, the isolated Xorg and Zink test, and the Vulkan CTS runner scripts (`cts/`, set `CTS_USER` to the desktop user) | Not sent. |
 | `ffmpeg-cedar/` | Cedar decoders for ffmpeg | Not sent. |
 | `sc-controller/` | Two fixes for the Debian `sc-controller` package, Dockerfile and build script | Not sent. |
 | `stremio/` | Patch for the Stremio shell (GL render and hwdec options) | Not sent. |
-| `terraria-arm64/` | Runs the GOG Linux build of Terraria on the board: `libFNA3D` and `libFAudio` (SDL3) built for aarch64, the `terraria-arm64` launcher, and the Lutris 7-Zip fix. Dockerfile and `build-debs.sh` | Not sent. |
 | `build-scripts/` | `.deb` build scripts: Cedar ffmpeg, mpv, media config, Mesa, Stremio | |
 
 ## Using the build scripts

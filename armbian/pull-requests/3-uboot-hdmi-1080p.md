@@ -8,7 +8,7 @@ Show the U-Boot console and the boot logo on TVs whose EDID prefers a mode whose
 (13.5, 27, 54, 74.25, 148.5, 185.625, 297, 371.25, 594 MHz) and, for a pixel clock between two entries, used the nearest
 one: 74.25 MHz for the 85.5 MHz of 1366x768. The Linux BSP driver (aiot-linux-v1.4.8) takes an entry within 0.1 %, and
 otherwise calculates N, M1 and P0 for the exact clock. This patch does the same in U-Boot, with the limits of the A733 User
-Manual V1.00 (PLL_HDMI: VCO 1.26 to 2.52 GHz, M1 1 to 2, P0 1 to 128, PLL_N field 0 to 254 and not below 11; N = field + 1)
+Manual V1.00 (PLL_HDMI: M1 1 to 2, P0 1 to 128, N = field + 1), with the VCO range of the BSP (1.26 to 2.25 GHz; the manual allows up to 2.52 GHz)
 and the register fields of the Allwinner HDMI2.0 DRM developer guide, section 6.5.2, and adds an 85.5 MHz entry for the
 26 MHz reference.
 
@@ -28,4 +28,5 @@ and the register fields of the Allwinner HDMI2.0 DRM developer guide, section 6.
   with a readable console. Before this change the same TV rejected the 74.25 MHz entry the table used for this clock. U-Boot does not
   print the calculated register value, so it was not read there.
 - The U-Boot compiles (Armbian `compile.sh uboot`, gcc 14.2).
+- Tested with this patch running in U-Boot from SPI NOR (85.5 MHz, 26 MHz reference).
 - Not tested: the 24 MHz and 19.2 MHz references, other TVs, other sun60iw2 boards.
