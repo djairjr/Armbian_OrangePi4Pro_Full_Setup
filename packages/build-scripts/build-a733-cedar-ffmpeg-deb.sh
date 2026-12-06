@@ -14,7 +14,7 @@ B=$STAGE/usr/local/lib/a733-cedar
 install -Dm755 "$LIB" "$B/lib/libavcodec.so.61.19.101"; ln -s libavcodec.so.61.19.101 "$B/lib/libavcodec.so.61"
 # vendor/ (symlinks to Allwinner's libraries in the system image) and tools/ (ffmpeg/ffprobe built with the same decoders) as deployed
 ssh "$BOARD" 'cd /usr/local/lib/a733-cedar && tar -cf - vendor tools' | tar -xf - -C "$B"
-ssh "$BOARD" 'cat /usr/local/bin/mpv-cedar'        | install -Dm755 /dev/stdin "$STAGE/usr/local/bin/mpv-cedar"
+install -Dm755 "$(dirname "$(readlink -f "$0")")/../ffmpeg-cedar/mpv-cedar" "$STAGE/usr/local/bin/mpv-cedar"   # the launcher is in the repository
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<C
 Package: a733-cedar-ffmpeg

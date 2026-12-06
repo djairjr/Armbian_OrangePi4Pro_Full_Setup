@@ -14,10 +14,25 @@
 
 Back up before you write anything (see [boot-and-storage.md](boot-and-storage.md)). To restore a backup:
 
+Run this as root, in the directory that holds the backup. It checks the backup before it erases anything, and
+checks the restored contents before you reboot.
+
 ```bash
-sudo flash_erase /dev/mtd0 0 0
-sudo mtd_debug write /dev/mtd0 0 $(stat -c%s spi-backup.bin) spi-backup.bin
+set -euo pipefail
+BACKUP=spi-backup.bin
+SIZE=$(cat /sys/class/mtd/mtd0/size)
+[ -r "$BACKUP" ] || { echo "cannot read $BACKUP: stop"; exit 1; }
+[ "$(stat -c%s "$BACKUP")" -eq "$SIZE" ] || { echo "$BACKUP does not have the SPI size ($SIZE bytes): stop"; exit 1; }
+sha256sum -c spi-backup.sha256 || { echo "backup does not match the hash saved when it was taken: stop"; exit 1; }
+flash_erase /dev/mtd0 0 0
+mtd_debug write /dev/mtd0 0 "$SIZE" "$BACKUP"
+mtd_debug read  /dev/mtd0 0 "$SIZE" restored.bin
+cmp "$BACKUP" restored.bin && echo "OK: safe to reboot" || echo "MISMATCH: do not reboot, repeat the write"
 ```
+
+The hash file `spi-backup.sha256` is the one the update script in [boot-and-storage.md](boot-and-storage.md) saves
+next to the backup. If you took the backup another way, create it then with `sha256sum spi-backup.bin > spi-backup.sha256`
+before the first write.
 
 ## FEL mode (last resort)
 

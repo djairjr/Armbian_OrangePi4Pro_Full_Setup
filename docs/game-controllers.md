@@ -10,7 +10,9 @@ controller, Xbox, Logitech, Wii remote and several generic pad drivers, with for
 SC Controller (`scc-daemon`) maps pads to a virtual Xbox 360 pad. It ships only Xbox profiles; this is normal for
 this program. Tested with a generic PS4 pad (USB id 054c:09cc) over Bluetooth.
 
-Debian trixie's package needs two fixes, in `packages/sc-controller/`:
+Debian trixie's package needs two fixes. They are in `packages/sc-controller/` of the project repository
+(https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup/tree/main/packages/sc-controller),
+with the Dockerfile and `build-debs.sh` that build the two `.deb` files; they are not part of the Armbian pull requests:
 
 - `0005`: the daemon failed to start on the trixie `python3-evdev` (`InputDevice[str]` raised `TypeError`). The patch
   postpones annotation evaluation.

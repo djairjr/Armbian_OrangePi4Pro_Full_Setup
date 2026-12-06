@@ -1,0 +1,3 @@
+#!/bin/sh
+# mpv with the Allwinner Cedar video decoders, without touching the system FFmpeg.
+exec env LD_LIBRARY_PATH="${CEDAR_LIB:-/usr/local/lib/a733-cedar/lib}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" mpv "$@"

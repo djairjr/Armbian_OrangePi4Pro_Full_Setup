@@ -37,8 +37,9 @@ minimal image; the exact desktop package set is not recorded in this repository.
 ## 3. Flash
 
 ```bash
-sudo dd if=output/images/Armbian-unofficial_*_Orangepi4pro_trixie_vendor_6.6.98_minimal.img \
-  of=/dev/sdX bs=4M conv=fsync status=progress
+image=$(ls -t output/images/Armbian-unofficial_*_Orangepi4pro_trixie_vendor_6.6.98_minimal.img | head -n 1)
+echo "$image"        # check that this is the image you built
+sudo dd if="$image" of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 Replace `/dev/sdX` with the card. Check the name with `lsblk` first: `dd` overwrites the target without asking.

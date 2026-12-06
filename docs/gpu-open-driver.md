@@ -19,7 +19,7 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 | Kernel module | `drm/imagination` (`powervr.ko`) ported from Linux 6.18.64 to the 6.6.98 vendor kernel, with the A733 platform glue (power domain, clocks, resets) and GPU timestamp support, plus the helper modules `drm_exec`, `gpu-sched`, `drm_shmem_helper` | `packages/powervr-kernel-module/` |
 | Firmware | `rogue_36.56.104.183_v1.fw`, the file from the upstream `linux-firmware` repository, copied to `/lib/firmware/powervr/`. No Debian package owns it on the board. | `a733-powervr-modules` package |
 | Mesa | 23 patches on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
-| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.17`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` |
+| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.17`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` (project repository; the Mesa patches are in `packages/mesa/`, base commit in `packages/mesa/BASE-COMMIT.txt`) |
 | Tools | Driver switch, health check, inventory, isolated Xorg and Zink test, Vulkan CTS runner | `packages/gpu-tools/` |
 
 The switch from the closed to the open driver is done by `/etc/modprobe.d/a733-open-gpu.conf`
@@ -43,7 +43,8 @@ limits of the hardware.
   `i64vec*` workgroup variables returned wrong data. Vulkan CTS `compute.pipeline.zero_initialize_workgroup_memory` on
   the board: `composites` 6 pass, `shared_memory_blocks` 7, `max_workgroup_memory` 6, `specialize_workgroup` 392,
   `types` 33 (the five 64-bit vector cases passed after the fix), 0 failures. Cases reported NotSupported need
-  features the driver does not report (`shaderFloat16`, `shaderFloat64`, `shaderInt8`, `shaderInt16`).
+  features not implemented yet in the driver (`shaderFloat16`, `shaderFloat64`, `shaderInt8`, `shaderInt16`); they are
+  open work, not hardware limits.
   **Open:** `max_workgroups` (65535 workgroups doing global atomics) does not pass. Measured with a stand-alone
   program: each workgroup of 128 invocations with one `atomicAdd` each costs about 10 microseconds (0.43 microseconds
   with plain stores), so the dispatch needs about 650 ms and the kernel scheduler timeout is 500 ms
@@ -56,7 +57,7 @@ limits of the hardware.
 - `VK_KHR_maintenance6`: implemented (series patch 0023). Memory binds attempt every bind and report each result in
   `VkBindMemoryStatusKHR`; `vkCmdBindIndexBuffer2` accepts `VK_NULL_HANDLE` (the draw reads the device zero page, so
   every index is zero). CTS `memory.binding.maintenance6.*`, `api.maintenance6_check` and the `draw.*maintenance6*`
-  cases: 2645 cases, 1484 pass, 1161 not supported (features the driver does not report, such as `VK_EXT_multi_draw`),
+  cases: 2645 cases, 1484 pass, 1161 not supported (features not implemented yet in the driver, such as `VK_EXT_multi_draw`),
   0 failures. Without the null index buffer change 74 indexed draw cases crashed.
 - `fillModeNonSolid`: implemented (series patch 0022), **with one known defect**. The ISP draws a triangle as lines or
   points itself (object types `LINE_FILLED_TRIANGLE` and `POINT_FILLED_TRIANGLE`). Measured on the board with a small
@@ -67,14 +68,21 @@ limits of the hardware.
   keeps the state unchanged when culling keeps the clockwise face. CTS `rasterization.culling.*`,
   `line_continuity.*` and `polygon_as_*`: 55 cases, 40 pass, 11 not supported (polygon-as-large-points with mesh,
   geometry or tessellation shaders, and `culling.primitive_id`), 4 fail: `culling.{front,back}_triangle_{strip,fan}`
-  `[_reverse]_line`. **Open:** the PPP does not cull line or point objects, so when culling keeps the clockwise face
-  the culled counter clockwise triangles of a draw can leave a few stray pixels (12 and 31 in those cases). The
-  flag the ISP reports to the fragment shader for those pixels says "front", so a shader discard cannot remove
-  them. Edge flags (`TRI_LIST_EDGE`, `ix_edge_flag_*` in `ipf.xml`) are not documented and were not made to work.
+  `[_reverse]_line`. **Open, cause not found:** when culling keeps the clockwise face, a culled counter clockwise
+  triangle in line mode is drawn in part. Measured on the board with a stand-alone program (not the CTS; 64, 96 and 128
+  pixel images, `cull=back`, `frontFace=clockwise`, 20 triangles): some triangles are culled completely (0 pixels), others
+  leave 17 to 100 pixels. The leaked pixels are always on the true outline of the triangle, never outside it, and
+  always form the part of the outline inside an axis aligned rectangle; where the set is cut on the side of larger x,
+  the cut falls on a multiple of 16 pixels (the GPU has 16x16 tiles) and the pixels beyond it are not drawn. It is the same for triangle lists, strips
+  and fans, so the topology is not the cause. The flag the ISP reports to the fragment shader for those pixels says
+  "front", so a shader discard cannot remove them. What decides which tiles leak is unknown (no single property of
+  the vertices relative to the tile separates them), and the earlier statement that the PPP does not cull line
+  objects is not supported by these measurements. Edge flags (`TRI_LIST_EDGE`, `ix_edge_flag_*` in `ipf.xml`) are
+  not documented and were not made to work.
   Depth bias is not applied in line or point mode (the driver enables it only for solid triangles).
 
 Why it matters: DXVK 3.2 requires API 1.3 and also needs these features,
-which the driver does not advertise: `geometryShader`, `multiViewport`, `shaderInt16`,
+which are not implemented yet in the driver (open work, not hardware limits): `geometryShader`, `multiViewport`, `shaderInt16`,
 `shaderInt8`, `textureCompressionBC`, `storageBuffer16BitAccess`, `storageBuffer8BitAccess`, `descriptorIndexing`,
 `vulkanMemoryModel` and `robustBufferAccess2`. Windows games under Proton therefore fall
 back to wined3d over Zink.
@@ -113,15 +121,18 @@ A bad build can break the desktop (builds a733.13 and a733.14 did). A package is
 1. The packages and the module are installed.
 2. The board was rebooted.
 3. The graphical login came up on the TV (no `Session never registered` in `journalctl -u gdm`).
-4. The isolated Xorg plus Zink test passes (`packages/gpu-tools/xtest-xorg-zink.sh`).
-5. The health check passes (`packages/gpu-tools/verify-a733.sh`, with `A733_USER` set).
+4. The isolated Xorg plus Zink test passes (`xtest-xorg-zink.sh`).
+5. The health check passes (`verify-a733.sh`, with `A733_USER` set).
+
+Both scripts are in `packages/gpu-tools/` of the project repository (https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup/tree/main/packages/gpu-tools); they are not part of the Armbian pull requests.
 
 If login fails, boot to a console, remove `a733-open-gpu.conf` from `/etc/modprobe.d` and `/etc/modules-load.d`, and
 reboot: the closed driver loads again. `rmmod powervr` hangs, so changing the module needs a reboot.
 
 ## Where the kernel module comes from
 
-One source, no copies to choose from: `packages/powervr-kernel-module/`.
+One source, no copies to choose from: `packages/powervr-kernel-module/` in the project repository
+(https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup/tree/main/packages/powervr-kernel-module); it is not part of the Armbian pull requests.
 `BASE.txt` there states the base (Linux v6.18.64 `drivers/gpu/drm/imagination`), the single patch on top of it,
 the helper modules, and how it was checked against the module that runs on the board.
 To rebuild: `build-helpers.sh`, `build-powervr.sh` (Docker, against the built vendor 6.6.98 tree), then

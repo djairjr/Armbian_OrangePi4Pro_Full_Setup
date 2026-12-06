@@ -10,7 +10,16 @@ Hardware decoders (vendor documentation): MJPEG, MPEG-1/2/4, XVID, H.263, VP8, V
 (Main and Main10), AVS, AVS2. Not supported: AV1, WMV, DivX 3/4/5. Verified on this board: H.264 1080p, and HEVC 1080p in 8 and 10 bit (the 10-bit
 output matched software decoding at 52 dB PSNR; mpv played 1080p HEVC with Cedar decoding).
 
-## Packages (`packages/`)
+## Packages (`packages/` of the project repository)
+
+The packages are not part of the Armbian pull requests. Sources and build scripts are in the project repository
+(https://github.com/djairjr/Armbian_OrangePi4Pro_Full_Setup): `packages/ffmpeg-cedar/` (the Cedar decoder patch and the `mpv-cedar` launcher) and
+`packages/build-scripts/` (`build-a733-cedar-ffmpeg-deb.sh`, `build-a733-mpv-deb.sh`, `build-a733-media-config-deb.sh`).
+The Allwinner `libcedarc` binaries come from the Orange Pi packages and are not in any repository.
+
+**Fresh image: not reproducible yet.** The Cedar ffmpeg script still copies the `vendor/` links and the `tools/`
+(ffmpeg, ffprobe) from a board that already runs the decoder, over SSH, and nothing has been run end to end on a clean
+machine and a freshly flashed image. Until that is done, a fresh image cannot get `mpv-cedar` from this repository alone.
 
 | Package | Content |
 |---|---|

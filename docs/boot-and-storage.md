@@ -52,25 +52,44 @@ Our patch applies on top of it. It was tested without it.
 ## Flashing U-Boot to SPI
 
 Only do this if you want to boot from NVMe without an SD card. A wrong write can make the board unbootable;
-recovery needs the FEL USB mode.
+recovery needs the FEL USB mode. There are two different cases. Do not mix them.
+
+**Initial installation (blank SPI, or content you do not know).** The SPI boot chain is `boot0` first, then
+`boot_package`; without `boot0` the board does not boot from SPI, even if `boot_package` reads back correctly.
+Use the board installer (`nand-sata-install`, option "Boot from SPI"). It runs the board function
+`write_uboot_platform_mtd` (`config/boards/orangepi4pro.csc`), which erases the SPI and writes `boot0_spinor.fex`
+at offset 0 and `boot_package.fex` at offset 262144, both from `/usr/lib/linux-u-boot-vendor-orangepi4pro/`.
+
+**Package-only update (SPI already boots with a known `boot0`).** This writes only the `boot_package` region. Save
+the script below, read it, then run it as root. It stops before the first erase if anything is wrong.
 
 ```bash
-# 1. Back up the whole SPI and keep the file
-sudo cat /dev/mtd0 > spi-backup.bin
-sha256sum spi-backup.bin
+#!/bin/bash
+set -euo pipefail
+PKG=/usr/lib/linux-u-boot-vendor-orangepi4pro/boot_package.fex
+BOOT0_SHA=7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07   # the validated boot0 (237568 bytes)
 
-# 2. Write only the boot_package region (do not touch boot0)
-sudo flash_erase /dev/mtd0 262144 22
-sudo mtd_debug write /dev/mtd0 262144 $(stat -c%s boot_package.fex) boot_package.fex
+# 1. Check the target and the file. Nothing is written yet.
+cat /proc/mtd                                   # mtd0 must be the SPI NOR of this board
+SIZE=$(cat /sys/class/mtd/mtd0/size)
+[ -r "$PKG" ] || { echo "cannot read $PKG: stop"; exit 1; }
+PKGSIZE=$(stat -c%s "$PKG")
 
-# 3. Read back and compare before rebooting
-sudo mtd_debug read /dev/mtd0 262144 $(stat -c%s boot_package.fex) readback.fex
-cmp boot_package.fex readback.fex && echo OK
+# 2. Back up the whole SPI, check the backup, and check that boot0 is the known one.
+cat /dev/mtd0 > spi-backup.bin
+[ "$(stat -c%s spi-backup.bin)" -eq "$SIZE" ] || { echo "backup has the wrong size: stop"; exit 1; }
+sha256sum spi-backup.bin | tee spi-backup.sha256
+[ "$(head -c 237568 spi-backup.bin | sha256sum | cut -d' ' -f1)" = "$BOOT0_SHA" ] ||
+  { echo "SPI boot0 is not the known one: use the initial installation instead"; exit 1; }
+
+# 3. Write only the boot_package region (do not touch boot0), then read back with the same file.
+flash_erase /dev/mtd0 262144 22
+mtd_debug write /dev/mtd0 262144 "$PKGSIZE" "$PKG"
+mtd_debug read  /dev/mtd0 262144 "$PKGSIZE" readback.fex
+cmp "$PKG" readback.fex && echo "OK: safe to reboot" || { echo "MISMATCH: restore spi-backup.bin, do not reboot"; exit 1; }
 ```
 
-`boot_package.fex` comes from the build (`linux-u-boot-orangepi4pro-vendor` package, file
-`/usr/lib/linux-u-boot-vendor-orangepi4pro/boot_package.fex`). The package script flashes only when the environment
-variable `FORCE_UBOOT_UPDATE=yes` is set.
+The package script flashes only when the environment variable `FORCE_UBOOT_UPDATE=yes` is set.
 
 Known references: `boot0` is 237568 bytes, SHA-256 `7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07`.
 A `boot_package` with the 1080p patch was validated on hardware (1392640 bytes, SHA-256
