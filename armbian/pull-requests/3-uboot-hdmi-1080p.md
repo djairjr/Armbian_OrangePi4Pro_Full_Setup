@@ -28,5 +28,4 @@ and the register fields of the Allwinner HDMI2.0 DRM developer guide, section 6.
   with a readable console. Before this change the same TV rejected the 74.25 MHz entry the table used for this clock. U-Boot does not
   print the calculated register value, so it was not read there.
 - The U-Boot compiles (Armbian `compile.sh uboot`, gcc 14.2).
-- Tested with this patch running in U-Boot from SPI NOR (85.5 MHz, 26 MHz reference).
 - Not tested: the 24 MHz and 19.2 MHz references, other TVs, other sun60iw2 boards.
