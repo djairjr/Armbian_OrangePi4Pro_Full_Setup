@@ -1,0 +1,254 @@
+From 25b0804f01609538a73a6a44c41abaa85d11f366 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 6 Dec 2026 12:50:13 -0300
+Subject: [PATCH] pvr: implement polygon mode LINE and POINT and expose
+ fillModeNonSolid
+
+The ISP can draw a triangle as lines or points itself through the object types
+LINE_FILLED_TRIANGLE and POINT_FILLED_TRIANGLE in the TA ISPA state word. Select
+them for the triangle topologies when the polygon mode is LINE or POINT and
+make the ISP face state depend on the polygon mode, the cull mode and the front
+face (they were not part of the dirty state of the ISP faces).
+
+Measured on the BXM-4-64 with a small Vulkan program (triangle lists, strips
+and fans of both windings):
+
+- The ISP draws those objects as lines or points only for triangles that are
+  clockwise on screen when they are the object type of the front face word.
+  Counter clockwise triangles take the object type of the back face word, but
+  only when the front face word is TRIANGLE; then the PPP culls the solid
+  clockwise triangles with its CULL_CW mode.
+- Culling BACK or FRONT: when the kept face is counter clockwise, put the
+  kept face state in the back words, make the front word solid and enable the
+  two sided state with the B words. When it is clockwise the state is unchanged.
+- No culling: the draw is emitted twice with disjoint sets of triangles, the
+  clockwise ones as set up and then the counter clockwise ones through a
+  forced cull mode, so every draw type (indexed, indirect, strips, fans, restart)
+  works without touching the index data.
+
+Known limitation: the PPP does not cull LINE/POINT_FILLED objects, so when the
+kept face is clockwise the culled counter clockwise triangles of a draw can leave
+a few stray pixels. Vulkan CTS dEQP-VK.rasterization on the BXM-4-64: the four
+culling.{front,back}_triangle_{strip,fan}[_reverse]_line cases fail (12 and
+31 stray pixels); culling.*, line_continuity.* and polygon_as_* otherwise pass
+(40 of 55, 11 NotSupported).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 132 ++++++++++++++++--
+ src/imagination/vulkan/pvr_csb_enum_helpers.h |   7 +-
+ src/imagination/vulkan/pvr_physical_device.c  |   2 +-
+ 3 files changed, 127 insertions(+), 14 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index cf7f6de27d2..8aeb965956f 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -7147,7 +7147,8 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
+    }
+ 
+    const enum ROGUE_TA_OBJTYPE obj_type =
+-      pvr_ta_objtype(dynamic_state->ia.primitive_topology);
++      pvr_ta_objtype(dynamic_state->ia.primitive_topology,
++                     dynamic_state->rs.polygon_mode);
+ 
+    VkImageAspectFlags ds_aspects =
+       (!rasterizer_discard && attachment)
+@@ -7320,6 +7321,48 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
+    if (ds_state.stencil.test_enable && front_b != ispb_stencil_off)
+       header->pres_ispctl_fb = true;
+ 
++   /* The ISP draws LINE_FILLED_TRIANGLE and POINT_FILLED_TRIANGLE objects only
++    * for clockwise triangles when they are the object type of the front face
++    * word. A counter clockwise triangle takes the object type of the back face
++    * word, but only when the front face word is TRIANGLE (solid). So when the
++    * face that is kept by culling is counter clockwise, put the line or point
++    * object type in the back word and make the front word solid; the solid
++    * clockwise triangles are removed by the clockwise culling of the PPP.
++    *
++    * When the kept face is clockwise the front word keeps the line or point
++    * object type. The PPP does not cull those objects, so counter clockwise
++    * triangles that are culled can leave a few stray pixels (Vulkan CTS
++    * rasterization.culling.{front,back}_triangle_{strip,fan}[_reverse]_line).
++    */
++   if (!rasterizer_discard &&
++       (obj_type == ROGUE_TA_OBJTYPE_LINE_FILLED_TRIANGLE ||
++        obj_type == ROGUE_TA_OBJTYPE_POINT_FILLED_TRIANGLE) &&
++       (dynamic_state->rs.cull_mode == VK_CULL_MODE_BACK_BIT ||
++        dynamic_state->rs.cull_mode == VK_CULL_MODE_FRONT_BIT)) {
++      const bool kept_is_front =
++         dynamic_state->rs.cull_mode == VK_CULL_MODE_BACK_BIT;
++      const bool front_is_ccw =
++         dynamic_state->rs.front_face == VK_FRONT_FACE_COUNTER_CLOCKWISE;
++
++      if (kept_is_front == front_is_ccw) {
++         uint32_t objtype_bits;
++
++         /* front_a and front_b hold the state of the kept face here. */
++         pvr_csb_pack (&objtype_bits, TA_STATE_ISPA, ispa) {
++            ispa.objtype = obj_type;
++         }
++
++         back_a = front_a;
++         back_b = front_b;
++         front_a ^= objtype_bits;
++
++         is_two_sided = true;
++         header->pres_ispctl_ba = true;
++         header->pres_ispctl_fb = true;
++         header->pres_ispctl_bb = true;
++      }
++   }
++
+    pvr_csb_pack (&isp_control, TA_STATE_ISPCTL, ispctl) {
+       ispctl.upass = pass_info->isp_userpass;
+ 
+@@ -8520,6 +8563,10 @@ static inline bool pvr_ppp_dynamic_state_isp_faces_and_control_dirty(
+           BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_DS_STENCIL_OP) ||
+           BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE) ||
+           BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_RS_LINE_WIDTH) ||
++          BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_RS_POLYGON_MODE) ||
++          BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_RS_CULL_MODE) ||
++          BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE) ||
++          BITSET_TEST(dynamic_dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY) ||
+           BITSET_TEST(dynamic_dirty,
+                       MESA_VK_DYNAMIC_RS_RASTERIZER_DISCARD_ENABLE) ||
+           BITSET_TEST(dynamic_dirty,
+@@ -9321,17 +9368,17 @@ pvr_write_draw_indirect_vdm_stream(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #undef DUMMY_VDM_CONTROL_STREAM_BLOCK_SIZE
+ 
+-static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
+-                                    struct pvr_sub_cmd_gfx *const sub_cmd,
+-                                    VkPrimitiveTopology topology,
+-                                    uint32_t index_offset,
+-                                    uint32_t first_index,
+-                                    uint32_t index_count,
+-                                    uint32_t instance_count,
+-                                    struct pvr_buffer *buffer,
+-                                    VkDeviceSize offset,
+-                                    uint32_t count,
+-                                    uint32_t stride)
++static void pvr_emit_vdm_index_list_pass(struct pvr_cmd_buffer *cmd_buffer,
++                                         struct pvr_sub_cmd_gfx *const sub_cmd,
++                                         VkPrimitiveTopology topology,
++                                         uint32_t index_offset,
++                                         uint32_t first_index,
++                                         uint32_t index_count,
++                                         uint32_t instance_count,
++                                         struct pvr_buffer *buffer,
++                                         VkDeviceSize offset,
++                                         uint32_t count,
++                                         uint32_t stride)
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+ 
+@@ -9422,6 +9469,67 @@ static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
+    pvr_csb_clear_relocation_mark(csb);
+ }
+ 
++/* In polygon mode LINE or POINT the ISP draws the triangles of one winding
++ * with the state that is set up for the draw (see
++ * pvr_setup_isp_faces_and_control), and the triangles of the other winding
++ * only with a two sided state plus culling. With no culling requested both
++ * windings must be drawn, so the draw is emitted twice with disjoint sets of
++ * triangles: first as set up (clockwise triangles), then keeping the
++ * counter clockwise triangles.
++ */
++static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
++                                    struct pvr_sub_cmd_gfx *const sub_cmd,
++                                    VkPrimitiveTopology topology,
++                                    uint32_t index_offset,
++                                    uint32_t first_index,
++                                    uint32_t index_count,
++                                    uint32_t instance_count,
++                                    struct pvr_buffer *buffer,
++                                    VkDeviceSize offset,
++                                    uint32_t count,
++                                    uint32_t stride)
++{
++   struct vk_dynamic_graphics_state *const dynamic_state =
++      &cmd_buffer->vk.dynamic_graphics_state;
++
++   pvr_emit_vdm_index_list_pass(cmd_buffer, sub_cmd, topology, index_offset,
++                                first_index, index_count, instance_count,
++                                buffer, offset, count, stride);
++
++   if (dynamic_state->rs.polygon_mode == VK_POLYGON_MODE_FILL ||
++       dynamic_state->rs.cull_mode != VK_CULL_MODE_NONE ||
++       dynamic_state->rs.rasterizer_discard_enable)
++      return;
++
++   switch (topology) {
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
++      break;
++   default:
++      return;
++   }
++
++   /* Keep the face that is counter clockwise on screen. */
++   const bool front_is_ccw =
++      dynamic_state->rs.front_face == VK_FRONT_FACE_COUNTER_CLOCKWISE;
++
++   dynamic_state->rs.cull_mode =
++      front_is_ccw ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_FRONT_BIT;
++   BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_CULL_MODE);
++
++   if (pvr_validate_draw_state(cmd_buffer) == VK_SUCCESS) {
++      pvr_emit_vdm_index_list_pass(cmd_buffer,
++                                   &cmd_buffer->state.current_sub_cmd->gfx,
++                                   topology, index_offset, first_index,
++                                   index_count, instance_count, buffer, offset,
++                                   count, stride);
++   }
++
++   dynamic_state->rs.cull_mode = VK_CULL_MODE_NONE;
++   BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_CULL_MODE);
++}
++
+ void PVR_PER_ARCH(CmdDraw)(VkCommandBuffer commandBuffer,
+                            uint32_t vertexCount,
+                            uint32_t instanceCount,
+diff --git a/src/imagination/vulkan/pvr_csb_enum_helpers.h b/src/imagination/vulkan/pvr_csb_enum_helpers.h
+index a805773a14d..73a92458862 100644
+--- a/src/imagination/vulkan/pvr_csb_enum_helpers.h
++++ b/src/imagination/vulkan/pvr_csb_enum_helpers.h
+@@ -169,7 +169,7 @@ static inline enum ROGUE_TA_ISPB_STENCILOP pvr_ta_stencilop(VkStencilOp op)
+ 
+ /* clang-format off */
+ static inline enum ROGUE_TA_OBJTYPE
+-pvr_ta_objtype(VkPrimitiveTopology topology)
++pvr_ta_objtype(VkPrimitiveTopology topology, VkPolygonMode polygon_mode)
+ /* clang-format on */
+ {
+    switch (topology) {
+@@ -187,6 +187,11 @@ pvr_ta_objtype(VkPrimitiveTopology topology)
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY:
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY:
++      /* The ISP draws filled triangles as lines or points itself. */
++      if (polygon_mode == VK_POLYGON_MODE_LINE)
++         return ROGUE_TA_OBJTYPE_LINE_FILLED_TRIANGLE;
++      if (polygon_mode == VK_POLYGON_MODE_POINT)
++         return ROGUE_TA_OBJTYPE_POINT_FILLED_TRIANGLE;
+       return ROGUE_TA_OBJTYPE_TRIANGLE;
+ 
+    default:
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index f06579bb80c..edefaf8ec45 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -266,7 +266,7 @@ static void pvr_physical_device_get_supported_features(
+       .drawIndirectFirstInstance = true,
+       .depthClamp = true,
+       .depthBiasClamp = true,
+-      .fillModeNonSolid = false,
++      .fillModeNonSolid = true,
+       .depthBounds = false,
+       .wideLines = true,
+       .largePoints = true,
+-- 
+2.55.0
+

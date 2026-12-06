@@ -1,0 +1,234 @@
+From f79c9e7b19ec44de5dde16630c968294c2f17586 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 6 Dec 2026 12:50:05 -0300
+Subject: [PATCH] pco, pvr: return zero for out-of-range image accesses and
+ expose robustImageAccess
+
+With robustImageAccess an out-of-range access to an image must return zero
+(or the documented value) and must not touch memory outside the image.
+
+Two paths did not do that:
+
+- Fetches (txf, txf_ms) of an array image (1D/2D array, cube, cube array)
+  clamped the layer into range and returned the data of the last layer. The
+  layer check is now done against the array maximum from the texture state and
+  the result is replaced by zero when it is out of range. Filtered sampling
+  keeps clamping the layer, as the spec requires.
+- Image atomics compute the address by hand, so nothing bounded them. The
+  coordinates and the layer are now checked against the image size and the
+  atomic is skipped, returning zero, when any of them is outside.
+
+Report VK_EXT_image_robustness and robustImageAccess.
+
+Vulkan CTS dEQP-VK.robustness.image_robustness on the BXM-4-64: 2664 pass,
+0 fail (before: 1200 pass and 1424 fail of 2624).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir_tex.c            | 84 ++++++++++++++++++--
+ src/imagination/vulkan/pvr_physical_device.c |  4 +
+ 2 files changed, 83 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir_tex.c b/src/imagination/pco/pco_nir_tex.c
+index 2c2df912001..85b86f34973 100644
+--- a/src/imagination/pco/pco_nir_tex.c
++++ b/src/imagination/pco/pco_nir_tex.c
+@@ -653,6 +653,7 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
+       lod_set = true;
+    }
+ 
++   nir_def *fetch_layer_oob = NULL;
+    if (tex->is_array && tex->op != nir_texop_lod) {
+       if (hw_array_support) {
+          params.array_index = int_array_index;
+@@ -662,6 +663,14 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
+          assert(array_index);
+ 
+          nir_def *array_max = usclib_tex_state_array_max(b, tex_state);
++
++         /* Fetches with a layer outside the image return zero
++          * (robustImageAccess); filtered sampling clamps the layer instead.
++          * The access below stays in bounds with the clamped layer, the
++          * result is replaced afterwards. */
++         if (tex->op == nir_texop_txf || tex->op == nir_texop_txf_ms)
++            fetch_layer_oob = nir_ult(b, array_max, array_index);
++
+          array_index = nir_iclamp(b, array_index, nir_imm_int(b, 0), array_max);
+          if (is_cube_array)
+             array_index = nir_imul_imm(b, array_index, 6);
+@@ -777,6 +786,13 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
+ 
+       result = lower_tex_shadow(b, result, comparator, compare_op);
+    }
++   if (fetch_layer_oob) {
++      result = nir_bcsel(b,
++                         fetch_layer_oob,
++                         nir_imm_zero(b, result->num_components, result->bit_size),
++                         result);
++   }
++
+    nir_def_rewrite_uses(&tex->def, result);
+    return true;
+ }
+@@ -1309,9 +1325,35 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+ 
+       assert(twiddled_offset);
+ 
++      /* The address below is computed by hand, so nothing in the hardware
++       * bounds the access. Check the coordinates and the layer against the
++       * image and skip the atomic when any of them is outside
++       * (robustImageAccess): the result is then zero. */
++      unsigned bounded_comps = image_dim == GLSL_SAMPLER_DIM_1D   ? 1
++                               : image_dim == GLSL_SAMPLER_DIM_2D ? 2
++                                                                  : 3;
++      nir_def *size_all = usclib_tex_state_size(b,
++                                                tex_state,
++                                                nir_imm_int(b, bounded_comps),
++                                                nir_imm_int(b, image_dim),
++                                                nir_imm_bool(b, is_array),
++                                                nir_imm_bool(b, true),
++                                                lod);
++      data->common.uses.usclib = true;
++
++      nir_def *in_bounds = nir_imm_true(b);
++      for (unsigned c = 0; c < bounded_comps; ++c) {
++         in_bounds = nir_iand(b,
++                              in_bounds,
++                              nir_ult(b,
++                                      nir_channel(b, coords, c),
++                                      nir_channel(b, size_all, c)));
++      }
++
+       if (is_array) {
+          assert(array_index);
+          nir_def *array_max = usclib_tex_state_array_max(b, tex_state);
++         in_bounds = nir_iand(b, in_bounds, nir_uge(b, array_max, array_index));
+          array_index = nir_iclamp(b, array_index, nir_imm_int(b, 0), array_max);
+ 
+          nir_def *tex_meta = nir_load_tex_meta_pco(b,
+@@ -1327,6 +1369,10 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+          twiddled_offset = nir_iadd(b, twiddled_offset, array_offset);
+       }
+ 
++      nir_def *atomic_zero =
++         nir_imm_zero(b, intr->def.num_components, intr->def.bit_size);
++      nir_push_if(b, in_bounds);
++
+       /* Offset the address by the co-ordinates. */
+       nir_def *base_addr = usclib_tex_state_address(b, tex_state);
+       nir_def *base_addr_lo = nir_channel(b, base_addr, 0);
+@@ -1350,12 +1396,15 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+             addr_data,
+             .access = nir_intrinsic_access(intr),
+             .atomic_op = atomic_op);
+-         nir_def_rewrite_uses(&intr->def, atomic_swap);
+-         nir_instr_remove(&intr->instr);
+ 
+          if (image_desc_has_nonatomic_io(b->shader, desc_set, binding))
+             nir_dma_flush_pco(b, addr);
+ 
++         nir_pop_if(b, NULL);
++         nir_def_rewrite_uses(&intr->def,
++                              nir_if_phi(b, atomic_swap, atomic_zero));
++         nir_instr_remove(&intr->instr);
++
+          return true;
+       }
+ 
+@@ -1371,12 +1420,14 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+                                addr_data,
+                                .access = nir_intrinsic_access(intr),
+                                .atomic_op = atomic_op);
+-      nir_def_rewrite_uses(&intr->def, atomic);
+-      nir_instr_remove(&intr->instr);
+ 
+       if (image_desc_has_nonatomic_io(b->shader, desc_set, binding))
+          nir_dma_flush_pco(b, addr);
+ 
++      nir_pop_if(b, NULL);
++      nir_def_rewrite_uses(&intr->def, nir_if_phi(b, atomic, atomic_zero));
++      nir_instr_remove(&intr->instr);
++
+       return true;
+    }
+ 
+@@ -1475,6 +1526,7 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+                                     &float_array_index,
+                                     &int_array_index);
+ 
++   nir_def *image_layer_oob = NULL;
+    pco_smp_params params = {
+       .tex_state = tex_state,
+       .smp_state = smp_state,
+@@ -1505,6 +1557,11 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+          assert(array_index);
+ 
+          nir_def *array_max = usclib_tex_state_array_max(b, tex_state);
++
++         /* A layer outside the image: loads return zero, stores are dropped
++          * (robustImageAccess). The clamped layer keeps the access in bounds. */
++         image_layer_oob = nir_ult(b, array_max, array_index);
++
+          array_index = nir_iclamp(b, array_index, nir_imm_int(b, 0), array_max);
+ 
+          nir_def *tex_meta = nir_load_tex_meta_pco(b,
+@@ -1532,16 +1589,33 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+       }
+    }
+ 
++   /* Drop stores to a layer that does not exist. */
++   if (image_layer_oob && !is_load)
++      nir_push_if(b, nir_inot(b, image_layer_oob));
++
+    nir_intrinsic_instr *smp = pco_emit_nir_smp(b, &params);
+ 
+    nir_intrinsic_set_access(smp, nir_intrinsic_access(intr));
+ 
+    if (is_load) {
+-      nir_def_rewrite_uses(&intr->def, &smp->def);
++      nir_def *result = &smp->def;
++      if (image_layer_oob) {
++         result = nir_bcsel(b,
++                            image_layer_oob,
++                            nir_imm_zero(b,
++                                         result->num_components,
++                                         result->bit_size),
++                            result);
++      }
++
++      nir_def_rewrite_uses(&intr->def, result);
+       nir_instr_remove(&intr->instr);
+       return true;
+    }
+ 
++   if (image_layer_oob)
++      nir_pop_if(b, NULL);
++
+    nir_instr_remove(&intr->instr);
+    return true;
+ }
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index ef51776343f..f06579bb80c 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -211,6 +211,7 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_host_query_reset = true,
+       .EXT_image_2d_view_of_3d = true,
+       .EXT_image_drm_format_modifier = true,
++      .EXT_image_robustness = true,
+       .EXT_image_sliced_view_of_3d = true,
+       .EXT_index_type_uint8 = true,
+       .EXT_inline_uniform_block = true,
+@@ -521,6 +522,9 @@ static void pvr_physical_device_get_supported_features(
+       .pipelineCreationCacheControl = true,
+       .vertexInputDynamicState = true,
+ 
++      /* VK_EXT_image_robustness */
++      .robustImageAccess = true,
++
+       /* VK_EXT_shader_replicated_composites */
+       .shaderReplicatedComposites = true,
+ 
+-- 
+2.55.0
+

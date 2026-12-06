@@ -7,8 +7,8 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 ## State (measured on the board, 2026-12-02 to 2026-12-04)
 
 - The GNOME desktop on Wayland runs on the open stack, and so do Stremio and mpv.
-- Device `PowerVR B-Series BXM-4-64 MC1`. The driver reports Vulkan API 1.2.363. Vulkan 1.3 is withheld while 1.3 core features are not
-  correctly implemented (`robustImageAccess`; see "Pending implementation" below). 114 device extensions are advertised.
+- Device `PowerVR B-Series BXM-4-64 MC1`. The driver reports Vulkan API 1.2.363. Vulkan 1.3 is withheld until the Vulkan CTS groups of the 1.3 core features have been run in full (see "Pending
+  implementation" below). The device extensions it advertises are listed by `vulkaninfo`.
 - Zink gives OpenGL 3.3 since the GPU timestamp work (the driver inventory records this; before it Zink gave 3.2).
 - It is **not Vulkan-conformant**. The full Vulkan CTS has never been run; only samples (see [testing.md](testing.md)).
 
@@ -18,8 +18,8 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 |---|---|---|
 | Kernel module | `drm/imagination` (`powervr.ko`) ported from Linux 6.18.64 to the 6.6.98 vendor kernel, with the A733 platform glue (power domain, clocks, resets) and GPU timestamp support, plus the helper modules `drm_exec`, `gpu-sched`, `drm_shmem_helper` | `packages/powervr-kernel-module/` |
 | Firmware | `rogue_36.56.104.183_v1.fw`, the file from the upstream `linux-firmware` repository, copied to `/lib/firmware/powervr/`. No Debian package owns it on the board. | `a733-powervr-modules` package |
-| Mesa | 18 patches on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
-| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.15`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` |
+| Mesa | 22 patches on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
+| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.16`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` |
 | Tools | Driver switch, health check, inventory, isolated Xorg and Zink test, Vulkan CTS runner | `packages/gpu-tools/` |
 
 The switch from the closed to the open driver is done by `/etc/modprobe.d/a733-open-gpu.conf`
@@ -34,8 +34,9 @@ synthetic test).
 
 ## Pending implementation (Vulkan 1.3 core features)
 
-Measured on the board on 2026-12-06. A feature is advertised only after its CTS group passes. Both are
-implementation gaps of the driver.
+Measured on the board on 2026-12-06. A core feature is advertised when its CTS group passes; `fillModeNonSolid` is
+advertised with the known defect described below. All of these are implementation gaps of the driver, not
+limits of the hardware.
 
 - `shaderZeroInitializeWorkgroupMemory`: implemented (series patches 0019 and 0020). The failures seen first were not
   in the zeroing: a 64-bit load or store of shared memory was translated as a single 32-bit access, so `int64_t` and
@@ -49,13 +50,26 @@ implementation gaps of the driver.
   (`pvr_queue.c`, `timeout = msecs_to_jiffies(500)`). After `Job timeout` the fence of that job is never signaled
   (a wait of 20 s returned `VK_TIMEOUT`); the kernel handler says "FIXME: We don't do anything here to unblock the
   situation". The GPU recovers for the next submit.
-- `robustImageAccess` (`VK_EXT_image_robustness`): CTS `robustness.image_robustness`: 1200 pass and **1424 fail**
-  of the 2624 cases the driver supports. The failures are the array and cube image cases (the shader array layer is
-  clamped instead of returning zero for out-of-range access); plain 1D, 2D and 3D mostly pass.
-  Atomics on images compute the address by hand with no bounds check.
+- `robustImageAccess` (`VK_EXT_image_robustness`): implemented (series patch 0021). Fetches of an array or cube
+  image with a layer outside the image return zero, and the hand-computed address of image atomics is checked against
+  the image bounds. CTS `robustness.image_robustness` on the board: 2664 pass, 0 fail (before: 1200 pass, 1424 fail).
+- `fillModeNonSolid`: implemented (series patch 0022), **with one known defect**. The ISP draws a triangle as lines or
+  points itself (object types `LINE_FILLED_TRIANGLE` and `POINT_FILLED_TRIANGLE`). Measured on the board with a small
+  Vulkan program: with those object types in the front-face state word the ISP draws only triangles that are
+  clockwise on screen; counter clockwise triangles are drawn only through the back-face word, and only when the
+  front-face word is solid. The driver therefore (a) puts the kept face state in the back words when culling keeps
+  the counter clockwise face, (b) draws a draw call twice, once per winding, when no culling is requested, and (c)
+  keeps the state unchanged when culling keeps the clockwise face. CTS `rasterization.culling.*`,
+  `line_continuity.*` and `polygon_as_*`: 55 cases, 40 pass, 11 not supported (polygon-as-large-points with mesh,
+  geometry or tessellation shaders, and `culling.primitive_id`), 4 fail: `culling.{front,back}_triangle_{strip,fan}`
+  `[_reverse]_line`. **Open:** the PPP does not cull line or point objects, so when culling keeps the clockwise face
+  the culled counter clockwise triangles of a draw can leave a few stray pixels (12 and 31 in those cases). The
+  flag the ISP reports to the fragment shader for those pixels says "front", so a shader discard cannot remove
+  them. Edge flags (`TRI_LIST_EDGE`, `ix_edge_flag_*` in `ipf.xml`) are not documented and were not made to work.
+  Depth bias is not applied in line or point mode (the driver enables it only for solid triangles).
 
 Why it matters: DXVK 3.2 requires API 1.3 and also needs these features,
-which the driver does not advertise: `fillModeNonSolid`, `geometryShader`, `multiViewport`, `shaderInt16`,
+which the driver does not advertise: `geometryShader`, `multiViewport`, `shaderInt16`,
 `shaderInt8`, `textureCompressionBC`, `storageBuffer16BitAccess`, `storageBuffer8BitAccess`, `descriptorIndexing`,
 `vulkanMemoryModel`, `robustBufferAccess2` and `VK_KHR_maintenance6`. Windows games under Proton therefore fall
 back to wined3d over Zink.
