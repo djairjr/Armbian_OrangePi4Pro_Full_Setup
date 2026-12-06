@@ -1,11 +1,12 @@
 # Orange Pi 4 Pro (Allwinner A733) on Armbian
 
-Support for the Orange Pi 4 Pro on the Armbian build framework, plus an open-source GPU stack (PowerVR BXM-4-64)
-and hardware video decoding. The goal is a board that boots from NVMe, shows a picture on the maintainer's old TV (other TVs are untested),
-plays video with hardware decoding, and can be rebuilt from source by anyone.
+Complete support for the Orange Pi 4 Pro in Armbian. That is the goal: every component of the board working in an
+Armbian image, delivered to Armbian as small pull requests to `armbian/build`, and rebuildable from source by anyone.
+The table below says what works today and what has not been tested yet; the open-source GPU stack (PowerVR BXM-4-64)
+and hardware video decoding are part of that goal.
 
 The base is the official Armbian image for this board (Orange Pi vendor kernel 6.6.98, U-Boot 2018.07).
-This project adds fixes and features on top of it and proposes them to Armbian as small pull requests.
+This project adds fixes and features on top of it.
 
 ## What works
 
