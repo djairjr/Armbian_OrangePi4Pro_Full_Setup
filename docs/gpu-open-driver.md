@@ -18,8 +18,8 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 |---|---|---|
 | Kernel module | `drm/imagination` (`powervr.ko`) ported from Linux 6.18.64 to the 6.6.98 vendor kernel, with the A733 platform glue (power domain, clocks, resets) and GPU timestamp support, plus the helper modules `drm_exec`, `gpu-sched`, `drm_shmem_helper` | `packages/powervr-kernel-module/` |
 | Firmware | `rogue_36.56.104.183_v1.fw`, the file from the upstream `linux-firmware` repository, copied to `/lib/firmware/powervr/`. No Debian package owns it on the board. | `a733-powervr-modules` package |
-| Mesa | 22 patches on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
-| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.16`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` |
+| Mesa | 23 patches on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
+| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.17`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` |
 | Tools | Driver switch, health check, inventory, isolated Xorg and Zink test, Vulkan CTS runner | `packages/gpu-tools/` |
 
 The switch from the closed to the open driver is done by `/etc/modprobe.d/a733-open-gpu.conf`
@@ -53,6 +53,11 @@ limits of the hardware.
 - `robustImageAccess` (`VK_EXT_image_robustness`): implemented (series patch 0021). Fetches of an array or cube
   image with a layer outside the image return zero, and the hand-computed address of image atomics is checked against
   the image bounds. CTS `robustness.image_robustness` on the board: 2664 pass, 0 fail (before: 1200 pass, 1424 fail).
+- `VK_KHR_maintenance6`: implemented (series patch 0023). Memory binds attempt every bind and report each result in
+  `VkBindMemoryStatusKHR`; `vkCmdBindIndexBuffer2` accepts `VK_NULL_HANDLE` (the draw reads the device zero page, so
+  every index is zero). CTS `memory.binding.maintenance6.*`, `api.maintenance6_check` and the `draw.*maintenance6*`
+  cases: 2645 cases, 1484 pass, 1161 not supported (features the driver does not report, such as `VK_EXT_multi_draw`),
+  0 failures. Without the null index buffer change 74 indexed draw cases crashed.
 - `fillModeNonSolid`: implemented (series patch 0022), **with one known defect**. The ISP draws a triangle as lines or
   points itself (object types `LINE_FILLED_TRIANGLE` and `POINT_FILLED_TRIANGLE`). Measured on the board with a small
   Vulkan program: with those object types in the front-face state word the ISP draws only triangles that are
@@ -71,17 +76,27 @@ limits of the hardware.
 Why it matters: DXVK 3.2 requires API 1.3 and also needs these features,
 which the driver does not advertise: `geometryShader`, `multiViewport`, `shaderInt16`,
 `shaderInt8`, `textureCompressionBC`, `storageBuffer16BitAccess`, `storageBuffer8BitAccess`, `descriptorIndexing`,
-`vulkanMemoryModel`, `robustBufferAccess2` and `VK_KHR_maintenance6`. Windows games under Proton therefore fall
+`vulkanMemoryModel` and `robustBufferAccess2`. Windows games under Proton therefore fall
 back to wined3d over Zink.
 
 ## Not implemented
 
-By the number of CTS sample cases each one blocks: `VK_KHR_maintenance6` to `10`, ray tracing (acceleration
+By the number of CTS sample cases each one blocks: `VK_EXT_multi_draw` (22 893 case names contain
+`multi_draw`, most of them variants of the `draw.*` groups; the number is inflated by variants, but it is the largest
+among the small items), `VK_KHR_maintenance8` to `10`, ray tracing (acceleration
 structures), `VK_EXT_shader_object`, `VK_EXT_conditional_rendering`, DRM format modifiers for more formats,
 `VK_EXT_shader_module_identifier`, `VK_EXT_graphics_pipeline_library`, 64-bit buffer atomics, geometry shaders,
 sparse resources, `depthBounds`, `shaderFloat16`, tessellation, mesh shaders. Descriptor indexing is turned off on
 purpose until it is complete. BC1 to BC7 texture compression gives black output and its cause is not known.
 Known crashes and wrong results are listed in [testing.md](testing.md).
+
+`VK_EXT_multi_draw`: the driver reports only `multiDrawIndirect`. Zink calls `vkCmdDrawMultiEXT` and
+`vkCmdDrawMultiIndexedEXT` when the extension exists and a draw has more than one range
+(`src/gallium/drivers/zink/zink_draw.cpp`); without it Zink loops over single draw calls. That works but costs more
+calls, and how much it costs in a real application has not been measured.
+
+Known limit defect: `maxInlineUniformTotalSize` is reported as 0 and the Vulkan 1.3 minimum is 256. CTS
+`api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` fails with packages a733.16 and a733.17.
 
 ## Safe installation
 

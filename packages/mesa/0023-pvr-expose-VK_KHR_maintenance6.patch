@@ -1,0 +1,211 @@
+From 5420edaf70a4e3b0370e842bac92e666f00f8b18 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 6 Dec 2026 14:28:24 -0300
+Subject: [PATCH] pvr: expose VK_KHR_maintenance6
+
+Turn on the maintenance6 feature and properties and implement what it
+requires of the driver:
+
+- vkBindBufferMemory2 and vkBindImageMemory2 attempt every bind even when
+  one fails, return the result of a failed one and fill
+  VkBindMemoryStatusKHR for each bind. Before, the first failure undid the
+  earlier binds and returned.
+- vkCmdBindIndexBuffer2 accepts VK_NULL_HANDLE. The draw path reads such an
+  index buffer from the device zero page, so every index is zero. Before,
+  the driver dereferenced the null buffer.
+- Properties: blockTexelViewCompatibleMultipleLayers = false,
+  maxCombinedImageSamplerDescriptorCount = 1 (no multi-planar combined
+  sampler support), fragmentShadingRateClampCombinerInputs = false.
+
+The entry points vkCmdBindDescriptorSets2, vkCmdPushConstants2 and
+vkCmdPushDescriptorSet2 already existed.
+
+Vulkan CTS on the board: dEQP-VK.memory.binding.maintenance6.*,
+api.maintenance6_check and the draw.*maintenance6* cases: 2645 cases,
+1484 pass, 1161 not supported (they need features the driver does not
+report, such as VK_EXT_multi_draw), 0 failures. Without the null index
+buffer change, 74 indexed draw cases crashed.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 19 +++++++++----
+ src/imagination/vulkan/pvr_device.c          | 29 ++++++++++++--------
+ src/imagination/vulkan/pvr_image.c           | 23 +++++++++-------
+ src/imagination/vulkan/pvr_physical_device.c |  9 ++++++
+ 4 files changed, 54 insertions(+), 26 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 8aeb965956f..9888422fa1b 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -3332,8 +3332,12 @@ void PVR_PER_ARCH(CmdBindIndexBuffer2)(VkCommandBuffer commandBuffer,
+    VK_FROM_HANDLE(pvr_buffer, index_buffer, buffer);
+    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
+ 
+-   assert(offset < index_buffer->vk.size);
+-   assert(size == VK_WHOLE_SIZE || offset + size <= index_buffer->vk.size);
++   /* VK_KHR_maintenance6: a VK_NULL_HANDLE index buffer is allowed; reads
++    * from it return zero (see the draw path, which uses the zero page).
++    */
++   assert(!index_buffer || offset < index_buffer->vk.size);
++   assert(!index_buffer || size == VK_WHOLE_SIZE ||
++          offset + size <= index_buffer->vk.size);
+    assert(indexType == VK_INDEX_TYPE_UINT32 ||
+           indexType == VK_INDEX_TYPE_UINT16 ||
+           indexType == VK_INDEX_TYPE_UINT8_KHR);
+@@ -9409,9 +9413,14 @@ static void pvr_emit_vdm_index_list_pass(struct pvr_cmd_buffer *cmd_buffer,
+          pvr_vdmctrl_index_size_from_type(state->index_buffer_binding.type);
+       index_stride = vk_index_type_to_bytes(state->index_buffer_binding.type);
+ 
+-      index_buffer_addr = PVR_DEV_ADDR_OFFSET(
+-         state->index_buffer_binding.buffer->dev_addr,
+-         state->index_buffer_binding.offset + first_index * index_stride);
++      if (state->index_buffer_binding.buffer) {
++         index_buffer_addr = PVR_DEV_ADDR_OFFSET(
++            state->index_buffer_binding.buffer->dev_addr,
++            state->index_buffer_binding.offset + first_index * index_stride);
++      } else {
++         /* Null index buffer: every index reads as zero. */
++         index_buffer_addr = cmd_buffer->device->null_state.zero_bo->vma->dev_addr;
++      }
+ 
+       list_hdr.index_addr_present = true;
+       list_hdr.index_base_addrmsb = index_buffer_addr;
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index 7ba4fb89f4b..eb283c64c36 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -566,14 +566,26 @@ void pvr_unbind_memory(struct pvr_device *device, struct pvr_winsys_vma *vma)
+    device->ws->ops->heap_free(vma);
+ }
+ 
++static void pvr_set_bind_status(const void *pnext, VkResult result)
++{
++   const VkBindMemoryStatusKHR *status =
++      vk_find_struct_const(pnext, BIND_MEMORY_STATUS_KHR);
++
++   if (status && status->pResult)
++      *status->pResult = result;
++}
++
+ VkResult pvr_BindBufferMemory2(VkDevice _device,
+                                uint32_t bindInfoCount,
+                                const VkBindBufferMemoryInfo *pBindInfos)
+ {
+    VK_FROM_HANDLE(pvr_device, device, _device);
+-   uint32_t i;
++   VkResult ret = VK_SUCCESS;
+ 
+-   for (i = 0; i < bindInfoCount; i++) {
++   /* VK_KHR_maintenance6: every bind is attempted even if one fails, and the
++    * result of a failed one is returned.
++    */
++   for (uint32_t i = 0; i < bindInfoCount; i++) {
+       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
+       VK_FROM_HANDLE(pvr_buffer, buffer, pBindInfos[i].buffer);
+ 
+@@ -584,17 +596,12 @@ VkResult pvr_BindBufferMemory2(VkDevice _device,
+                                         buffer->alignment,
+                                         &buffer->vma,
+                                         &buffer->dev_addr);
+-      if (result != VK_SUCCESS) {
+-         while (i--) {
+-            VK_FROM_HANDLE(pvr_buffer, buffer, pBindInfos[i].buffer);
+-            pvr_unbind_memory(device, buffer->vma);
+-         }
+-
+-         return result;
+-      }
++      pvr_set_bind_status(pBindInfos[i].pNext, result);
++      if (result != VK_SUCCESS && ret == VK_SUCCESS)
++         ret = result;
+    }
+ 
+-   return VK_SUCCESS;
++   return ret;
+ }
+ 
+ /* Event functions. */
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index d7b3457b018..0c31da0472e 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -390,9 +390,12 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+                               const VkBindImageMemoryInfo *pBindInfos)
+ {
+    VK_FROM_HANDLE(pvr_device, device, _device);
+-   uint32_t i;
++   VkResult ret = VK_SUCCESS;
+ 
+-   for (i = 0; i < bindInfoCount; i++) {
++   /* VK_KHR_maintenance6: every bind is attempted even if one fails, and the
++    * result of a failed one is returned.
++    */
++   for (uint32_t i = 0; i < bindInfoCount; i++) {
+       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
+       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+       VkDeviceSize offset =
+@@ -422,18 +425,18 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+                                image->alignment,
+                                &image->vma,
+                                &image->dev_addr);
+-      if (result != VK_SUCCESS) {
+-         while (i--) {
+-            VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+-
+-            pvr_unbind_memory(device, image->vma);
+-         }
++      {
++         const VkBindMemoryStatusKHR *status =
++            vk_find_struct_const(pBindInfos[i].pNext, BIND_MEMORY_STATUS_KHR);
+ 
+-         return result;
++         if (status && status->pResult)
++            *status->pResult = result;
+       }
++      if (result != VK_SUCCESS && ret == VK_SUCCESS)
++         ret = result;
+    }
+ 
+-   return VK_SUCCESS;
++   return ret;
+ }
+ 
+ void pvr_get_image_subresource_layout(const struct pvr_image *image,
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index edefaf8ec45..5873b40f2e2 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -154,6 +154,7 @@ static void pvr_physical_device_get_supported_extensions(
+       .KHR_maintenance3 = true,
+       .KHR_maintenance4 = true,
+       .KHR_maintenance5 = true,
++      .KHR_maintenance6 = true,
+       .KHR_maintenance7 = true,
+       .KHR_map_memory2 = true,
+       .KHR_multiview = true,
+@@ -377,6 +378,9 @@ static void pvr_physical_device_get_supported_features(
+       /* Vulkan 1.4 / VK_KHR_maintenance5 */
+       .maintenance5 = true,
+ 
++      /* VK_KHR_maintenance6 */
++      .maintenance6 = true,
++
+       /* VK_KHR_maintenance7 */
+       .maintenance7 = true,
+ 
+@@ -1038,6 +1042,11 @@ static bool pvr_physical_device_get_properties(
+       /* VK_KHR_line_rasterization */
+       .lineSubPixelPrecisionBits = line_sub_pixel_precision_bits,
+ 
++      /* VK_KHR_maintenance6 */
++      .blockTexelViewCompatibleMultipleLayers = false,
++      .maxCombinedImageSamplerDescriptorCount = 1,
++      .fragmentShadingRateClampCombinerInputs = false,
++
+       /* VK_KHR_maintenance7 */
+       .robustFragmentShadingRateAttachmentAccess = false,
+       .separateDepthStencilAttachmentAccess = false,
+-- 
+2.55.0
+
