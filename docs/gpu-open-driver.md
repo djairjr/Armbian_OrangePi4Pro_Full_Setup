@@ -93,7 +93,10 @@ Known crashes and wrong results are listed in [testing.md](testing.md).
 `VK_EXT_multi_draw`: the driver reports only `multiDrawIndirect`. Zink calls `vkCmdDrawMultiEXT` and
 `vkCmdDrawMultiIndexedEXT` when the extension exists and a draw has more than one range
 (`src/gallium/drivers/zink/zink_draw.cpp`); without it Zink loops over single draw calls. That works but costs more
-calls, and how much it costs in a real application has not been measured.
+calls. Measured with a temporary counter in Zink while the owner played Luanti on the board (2026-12-06): 24 000
+draw calls, none with more than one range, none indirect. Luanti ran fluently, also with two copies at once (owner
+observation), so for that game the extension would change nothing; its value is the Vulkan CTS (about 22 000 case names)
+and applications that issue `glMultiDraw*`. No such application has been measured yet.
 
 Known limit defect: `maxInlineUniformTotalSize` is reported as 0 and the Vulkan 1.3 minimum is 256. CTS
 `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` fails with packages a733.16 and a733.17.
