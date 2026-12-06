@@ -1,36 +1,33 @@
-From faf2257cf34c50095bb89049961dcdb77d032d89 Mon Sep 17 00:00:00 2001
+From 6f798fe95c1b8bf82ddb21c0e56d06beab51ef8a Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
-Date: Sun, 6 Dec 2026 13:33:08 -0300
+Date: Sun, 6 Dec 2026 13:41:44 -0300
 Subject: [PATCH] orangepi4pro: board defaults and NVMe fixes in the image
 
 The Orange Pi 4 Pro needs board files to boot reliably from NVMe. Add them
 to the image:
 - boot environment with a readable console and rootdelay
 - initramfs script that rescans PCIe when the NVMe is missing
-- quiet console after boot, persistent logs, large console font
+- large console font
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ---
- config/boards/orangepi4pro.csc                | 25 +++++++++++
+ config/boards/orangepi4pro.csc                | 24 +++++++++++
  config/bootenv/orangepi4pro.txt               |  6 +++
- .../20-a733-console-loglevel.conf             |  4 ++
- .../bsp/orangepi4pro/a733-nvme-pcie-recover   | 41 +++++++++++++++++++
- 4 files changed, 76 insertions(+)
+ .../bsp/orangepi4pro/a733-nvme-pcie-recover   | 43 +++++++++++++++++++
+ 3 files changed, 73 insertions(+)
  create mode 100644 config/bootenv/orangepi4pro.txt
- create mode 100644 packages/bsp/orangepi4pro/20-a733-console-loglevel.conf
  create mode 100755 packages/bsp/orangepi4pro/a733-nvme-pcie-recover
 
 diff --git a/config/boards/orangepi4pro.csc b/config/boards/orangepi4pro.csc
-index ff9f7c0d6..bcd037dcd 100644
+index ff9f7c0d6..caee4faf3 100644
 --- a/config/boards/orangepi4pro.csc
 +++ b/config/boards/orangepi4pro.csc
-@@ -27,3 +27,28 @@ function write_uboot_platform_mtd() {
+@@ -27,3 +27,27 @@ function write_uboot_platform_mtd() {
  	mtd_debug write /dev/mtd0 262144 "$(stat -c%s "$SCRIPT_DIR/boot_package.fex")" "$SCRIPT_DIR/boot_package.fex"
  	sync
  }
 +
-+# Board files: NVMe recovery in the initramfs, quiet console after boot,
-+# readable console font. Source: packages/bsp/orangepi4pro/
++# Board files: NVMe recovery in the initramfs, readable console font. Source: packages/bsp/orangepi4pro/
 +function post_family_tweaks__orangepi4pro() {
 +	display_alert "Orange Pi 4 Pro board tweaks" "${BOARD}" "info"
 +	local bsp="${SRC}/packages/bsp/orangepi4pro"
@@ -41,11 +38,11 @@ index ff9f7c0d6..bcd037dcd 100644
 +	fi
 +	run_host_command_logged install -D -m 0755 "${bsp}/a733-nvme-pcie-recover" "${SDCARD}/etc/initramfs-tools/scripts/local-top/a733-nvme-pcie-recover"
 +
-+	# Only warnings and errors on the console after boot. Vendor drivers are noisy.
-+	run_host_command_logged install -D -m 0644 "${bsp}/20-a733-console-loglevel.conf" "${SDCARD}/etc/sysctl.d/20-a733-console-loglevel.conf"
-+
 +	# Large console font: the 1080p console is readable on a TV. Value taken from the working board.
-+	[[ -f "${SDCARD}/etc/default/console-setup" ]] && sed -i 's/^FONTFACE=.*/FONTFACE="DejaVuBold"/; s/^FONTSIZE=.*/FONTSIZE="20x36"/' "${SDCARD}/etc/default/console-setup"
++	# Only when the release ships that font (trixie does), otherwise setupcon finds no font and configures none.
++	if [[ -f "${SDCARD}/etc/default/console-setup" ]] && compgen -G "${SDCARD}/usr/share/consolefonts/*DejaVuBold36x20.psf.gz" > /dev/null; then
++		sed -i 's/^FONTFACE=.*/FONTFACE="DejaVuBold"/; s/^FONTSIZE=.*/FONTSIZE="20x36"/' "${SDCARD}/etc/default/console-setup"
++	fi
 +	return 0
 +}
 +
@@ -65,22 +62,12 @@ index 000000000..10a944d9e
 +earlycon=off
 +extraargs=coherent_pool=2M no_console_suspend fsck.fix=yes fsck.repair=yes earlycon=uart8250,mmio32,0x02500000 rootdelay=1 cma=512M panic=5
 +usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u
-diff --git a/packages/bsp/orangepi4pro/20-a733-console-loglevel.conf b/packages/bsp/orangepi4pro/20-a733-console-loglevel.conf
-new file mode 100644
-index 000000000..27c520463
---- /dev/null
-+++ b/packages/bsp/orangepi4pro/20-a733-console-loglevel.conf
-@@ -0,0 +1,4 @@
-+# Keep the boot verbose (the kernel command line has loglevel=7) but stop vendor driver chatter (pvrsrvkm power states, sunxi VE,
-+# sunxi-hdmi) from drawing over the console on the TV once userspace is up. Level 4 = warnings and errors only.
-+# kernel.printk = console_loglevel default_message_loglevel minimum_console_loglevel default_console_loglevel
-+kernel.printk = 4 4 1 7
 diff --git a/packages/bsp/orangepi4pro/a733-nvme-pcie-recover b/packages/bsp/orangepi4pro/a733-nvme-pcie-recover
 new file mode 100755
-index 000000000..0c0eab412
+index 000000000..9a7d3e976
 --- /dev/null
 +++ b/packages/bsp/orangepi4pro/a733-nvme-pcie-recover
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +#!/bin/sh
 +# initramfs local-top script: recover the PCIe/NVMe link when the root file system is missing.
 +#
@@ -99,6 +86,8 @@ index 000000000..0c0eab412
 +root_present() {
 +	case "$ROOT" in
 +		UUID=*) blkid -U "${ROOT#UUID=}" > /dev/null 2>&1 ;;
++		LABEL=*) blkid -L "${ROOT#LABEL=}" > /dev/null 2>&1 ;;
++		PARTLABEL=*) [ -e "/dev/disk/by-partlabel/${ROOT#PARTLABEL=}" ] ;;
 +		PARTUUID=*) [ -e "/dev/disk/by-partuuid/${ROOT#PARTUUID=}" ] ;;
 +		/dev/*) [ -b "$ROOT" ] ;;
 +		*) return 1 ;;

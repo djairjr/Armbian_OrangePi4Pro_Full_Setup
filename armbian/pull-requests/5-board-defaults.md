@@ -5,8 +5,8 @@ Boot reliably from NVMe without manual steps after flashing.
 
 ## Result
 - Boot environment: readable kernel console, `rootdelay=1`, `cma=512M`, `panic=5`.
-- initramfs script: rescan PCIe when the NVMe root is missing.
-- Quiet console after boot, large console font.
+- initramfs script: rescan PCIe when the NVMe root is missing (UUID, PARTUUID, LABEL, PARTLABEL and device-path roots).
+- Large console font (only when the release ships it).
 
 ## Tested
 - Image built from the branch without local patches: files and config compared with a working board.
