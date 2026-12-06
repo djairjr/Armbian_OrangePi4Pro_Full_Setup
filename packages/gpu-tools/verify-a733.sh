@@ -6,9 +6,9 @@ set -u
 U=${A733_USER:?set A733_USER to the desktop user}
 EXPECT_KERNEL=${EXPECT_KERNEL:-6.6.98-vendor-sun60iw2}
 EXPECT_MESA_STAMP=${EXPECT_MESA_STAMP:-git-25b0804f01}
-# SPI NOR boot chain, validated 2026-12-04 (docs/boot-and-storage.md)
+# SPI NOR boot chain: boot_package with the calculated HDMI PHY PLL (series 0012), flashed 2026-12-05 (docs/boot-and-storage.md)
 EXPECT_SPI_BOOT0=${EXPECT_SPI_BOOT0:-7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07}
-EXPECT_SPI_BOOT_PACKAGE=${EXPECT_SPI_BOOT_PACKAGE:-b926eb7098429512038fd315b286eca3115f7d1cf4cdee92ad031060e3b37723}
+EXPECT_SPI_BOOT_PACKAGE=${EXPECT_SPI_BOOT_PACKAGE:-66f1fd7a12b3c72ccc408518e8221eee7deb9b1b00c8c0d4b186ab06a396ec22}
 FAIL=0
 ok()   { printf 'PASS  %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; FAIL=$((FAIL+1)); }
@@ -30,16 +30,14 @@ chk "no GPU firmware context resets in dmesg"    "[ \$(dmesg | grep -c 'FW conte
 
 echo "== boot configuration"
 chk "armbianEnv: cma=512M"                       "grep -q 'cma=512M' /boot/armbianEnv.txt"
-chk "armbianEnv: user_overlays=hdmi-1080p"       "grep -q '^user_overlays=.*hdmi-1080p' /boot/armbianEnv.txt"
 chk "armbianEnv: A733 Orange Pi 4 Pro dtb"       "grep -q 'sun60i-a733-orangepi-4-pro.dtb' /boot/armbianEnv.txt"
-chk "overlay file /boot/overlay-user/hdmi-1080p.dtbo" "[ -f /boot/overlay-user/hdmi-1080p.dtbo ]"
 chk "modprobe blacklists pvrsrvkm"               "grep -q 'blacklist pvrsrvkm' /etc/modprobe.d/a733-open-gpu.conf"
 chk "kernel hook zz-a733-depmod"                 "[ -x /etc/kernel/postinst.d/zz-a733-depmod ]"
 
-echo "== boot chain (SPI U-Boot must carry the 1080p60 patch)"
+echo "== boot chain (SPI U-Boot must carry the calculated HDMI PHY PLL)"
 chk "SPI boot0 (237568 B) is the validated one"  "[ \"\$(dd if=/dev/mtd0 bs=1 count=237568 2>/dev/null | sha256sum | cut -d' ' -f1)\" = $EXPECT_SPI_BOOT0 ]"
-chk "SPI boot_package (1392640 B at 0x40000) is the 1080p-patched one" "[ \"\$(dd if=/dev/mtd0 bs=1 skip=262144 count=1392640 2>/dev/null | sha256sum | cut -d' ' -f1)\" = $EXPECT_SPI_BOOT_PACKAGE ]"
-chk "kernel console is 240x67 (1080p framebuffer handed over by U-Boot)" "journalctl -k -b --no-pager 2>/dev/null | grep -q 'frame buffer device 240x67' || dmesg | grep -q 'frame buffer device 240x67'"
+chk "SPI boot_package (1392640 B at 0x40000) is the one with the calculated HDMI PHY PLL" "[ \"\$(dd if=/dev/mtd0 bs=1 skip=262144 count=1392640 2>/dev/null | sha256sum | cut -d' ' -f1)\" = $EXPECT_SPI_BOOT_PACKAGE ]"
+chk "kernel framebuffer width equals the first (preferred) HDMI mode" "[ \"\$(cut -d, -f1 /sys/class/graphics/fb0/virtual_size)\" = \"\$(head -1 /sys/class/drm/card0-HDMI-A-1/modes | cut -dx -f1)\" ]"
 chk "HDMI CEC enabled in the running DT (hdmi_cec_enable=1)" "[ \"\$(xxd -p /proc/device-tree/soc@3000000/hdmi0@5520000/hdmi_cec_enable 2>/dev/null)\" = 00000001 ]"
 chk "/dev/cec0 exists"                           "[ -c /dev/cec0 ]"
 
