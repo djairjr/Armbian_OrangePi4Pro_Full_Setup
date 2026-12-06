@@ -1,4 +1,4 @@
-# sun60iw2: vendor kernel: config of the working Orange Pi 4 Pro
+# sun60iw2: vendor kernel: enable game controller drivers and the boot logo
 
 ## Goal
 Game controller drivers (including wired Xbox pads) and the boot logo for the sun60iw2 vendor kernel.
