@@ -4,7 +4,7 @@ The board's GPU is an Imagination PowerVR BXM-4-64 MC1. The Armbian image builds
 (`pvrsrvkm`). This project provides an open alternative: the `drm/imagination` kernel driver ported to the vendor
 kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 
-## State (measured on the board, 2026-12-02 to 2026-12-04)
+## State (measured on the board, 2026-12-02 to 2026-12-06)
 
 - The GNOME desktop on Wayland runs on the open stack, and so do Stremio and mpv.
 - Device `PowerVR B-Series BXM-4-64 MC1`. The driver reports Vulkan API 1.2.363. Vulkan 1.3 is withheld until the Vulkan CTS groups of the 1.3 core features have been run in full (see "Pending
