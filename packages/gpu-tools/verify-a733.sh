@@ -63,7 +63,6 @@ echo "$VK" | grep -q 'PowerVR B-Series BXM-4-64' && ok "vulkaninfo: PowerVR BXM-
 
 echo "== services and media config"
 chk "a733-cpu-performance.service enabled"       "systemctl is-enabled a733-cpu-performance"
-chk "a733-hdmi-reenable.service enabled"         "systemctl is-enabled a733-hdmi-reenable"
 chk "mpv profiles a733-cedar / a733-vulkan"      "grep -q '^\[a733-cedar\]' /etc/mpv/mpv.conf && grep -q '^\[a733-vulkan\]' /etc/mpv/mpv.conf"
 chk "mpv-cedar launcher"                         "[ -x /usr/local/bin/mpv-cedar ]"
 chk "GDM autologin for $U"                       "grep -q 'AutomaticLogin *= *$U' /etc/gdm3/daemon.conf"

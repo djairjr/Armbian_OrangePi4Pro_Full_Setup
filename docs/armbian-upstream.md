@@ -12,7 +12,7 @@ commented on all five and made two findings, both fixed and pushed:
 | [armbian/build#11688](https://github.com/armbian/build/pull/11688) | HDMI: sync and aspect on the forced timing | | Closed: the forced timing is no longer needed, the cause was the U-Boot PLL (#11730). |
 | [armbian/build#11730](https://github.com/armbian/build/pull/11730) (was #11689) | U-Boot: calculate the HDMI top PHY PLL for clocks that are not in the table | 0012 | Open on GitHub with the older title and the 1080p-preference patch (0003); the text in `armbian/pull-requests/3-uboot-hdmi-1080p.md` is the intended version, tested on the board. |
 | [armbian/build#11731](https://github.com/armbian/build/pull/11731) (was #11690) | Kernel config: game controllers, and the config of the working board | 0004, 0005 | Open. The options were not tested one by one. |
-| [armbian/build#11732](https://github.com/armbian/build/pull/11732) (was #11691) | Board defaults: boot environment, initramfs and HDMI scripts | 0006, 0009 | Open. Bot finding: `a733-hdmi-reenable` could report success when the DPMS write was rejected. Fixed in series 0009 (pushed to the PR branch): the script reads the DPMS property back after each write. Tested on the board: a rejected write now fails with the modetest message. It depends on #11688. |
+| [armbian/build#11732](https://github.com/armbian/build/pull/11732) (was #11691) | Board defaults: boot environment, initramfs and console files | 0006 | Open. The HDMI re-enable script (and the bot finding about it, fixed once in the former series 0009) was removed from the branch on 2026-12-06 because the PLL fix made it unnecessary. |
 
 Pull requests 1 to 3 are independent.
 

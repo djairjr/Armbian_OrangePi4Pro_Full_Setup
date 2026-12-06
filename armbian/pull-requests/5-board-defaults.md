@@ -1,12 +1,11 @@
-# orangepi4pro: board defaults, NVMe and HDMI fixes in the image
+# orangepi4pro: board defaults and NVMe fixes in the image
 
 ## Goal
-Boot reliably from NVMe and keep the HDMI picture without manual steps after flashing.
+Boot reliably from NVMe without manual steps after flashing.
 
 ## Result
 - Boot environment: readable kernel console, `rootdelay=1`, `cma=512M`, `panic=5`.
 - initramfs script: rescan PCIe when the NVMe root is missing.
-- HDMI re-enable after TV hotplug (Wayland through Mutter, console through modetest; the modetest path reads the DPMS state back after each write, because modetest exits 0 on a rejected write).
 - Quiet console after boot, large console font.
 
 ## Tested

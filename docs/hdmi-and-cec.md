@@ -14,16 +14,13 @@ Series patch `0012` makes U-Boot calculate the PLL for clocks that are not in th
 
 The desktop resolution is chosen by the desktop environment from the modes the TV offers.
 
-## Picture lost after the TV drops the link
+## No re-enable script
 
-A TV can drop the hotplug signal in the first seconds after boot. The vendor driver then turns its output off and
-nothing turns it on again. The image installs `a733-hdmi-reenable`:
-
-- a udev rule runs it on every DRM hotplug event;
-- a one-shot service runs it once after boot, because the first enable of the boot can be rejected by the TV.
-
-It toggles the output off and on: through Mutter (`PowerSaveMode`) when a Wayland session is active, through
-`modetest` DPMS on the console. Every failure is logged with the tag `a733-hdmi`.
+Earlier images installed `a733-hdmi-reenable` (a udev rule and a one-shot service that toggled the output off and on
+after boot or hotplug), because the first enable of the boot was rejected by the maintainer's TV. The cause was the
+pixel clock U-Boot generated; with the calculated PLL the picture is up from the logo to the desktop and the script
+does nothing, so it was removed from the image (pull request branch `pr/board-defaults`). It had been disabled on the
+board since 2026-12-05 without any loss of picture.
 
 ## CEC
 
@@ -41,5 +38,5 @@ Tested with the Samsung TV: it answers with its power status and vendor id.
 ## Open questions
 
 - The first enable of the boot is rejected by one tested TV; the cause is not known.
-- Whether `a733-hdmi-reenable` is still needed with the calculated PLL was not re-tested.
+- The picture after a TV that is switched off and on, or a cable that is unplugged, was not tested since the script was removed.
 - The 24 MHz and 19.2 MHz reference clocks of the PLL calculation, other TVs and other sun60iw2 boards were not tested.
