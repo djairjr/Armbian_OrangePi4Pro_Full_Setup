@@ -47,7 +47,6 @@ Read in this order:
 7. [Tests and results](docs/testing.md)
 8. [Status of the Armbian pull requests](docs/armbian-upstream.md)
 9. [Recovery](docs/recovery.md)
-10. [Terraria](docs/terraria.md)
 
 ## Repository layout
 
