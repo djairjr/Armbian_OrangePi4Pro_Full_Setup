@@ -30,11 +30,13 @@ Verification is in [testing.md](testing.md).
 ## State on 2026-12-07 (after review)
 
 Reviews: iav (technical), igorpecovnik and EvilOlaf (scope). The pull requests were rebased on the new `armbian/build`
-`main` (`aa20496d0`) and force-pushed to the fork (`pr/kernel-config`, `orangepi4pro`, `pr/uboot-patch-header`).
+`main` (`aa20496d0`) and force-pushed to the fork (`pr/kernel-config`, `orangepi4pro`, `pr/uboot-patch-header`). The first pull request ever opened inside the fork itself (fork#1, by mistake, from `djairjr:pr/board-defaults` to the fork's `main`) is closed and its text says so. The fork's `djair/opi4pro-all-test` is a test branch only: do not open a pull request from it (GitHub offers one after every push).
 
 | Pull request | State |
 |---|---|
 | [armbian/build#11730](https://github.com/armbian/build/pull/11730) | Merged 2026-12-07 (HDMI PLL, approved by iav). |
+| [armbian/build#11729](https://github.com/armbian/build/pull/11729) | Open, 1 commit (the PCIe reset patch 0014). Its text no longer links to the documentation that left the fork. The same patch is also the first commit of #11740. |
+| [armbian/build#11732](https://github.com/armbian/build/pull/11732) | Closed 2026-12-07 as a duplicate: 13 commits; the same content is in #11740 in 3 commits. |
 | [armbian/build#11750](https://github.com/armbian/build/pull/11750) | New: follow-up that adds the `format-patch` header to the merged U-Boot patch (iav's nit; merged before the fix). |
 | [armbian/build#11731](https://github.com/armbian/build/pull/11731) | Open, 1 commit, controller options only. The logo commit and the `${logo}` boot script change were dropped after iav showed that `bootlogo=true` is the Plymouth switch, not `CONFIG_LOGO`. |
 | [armbian/build#11740](https://github.com/armbian/build/pull/11740) | Open, 3 commits and 5 files, no documentation (EvilOlaf and igorpecovnik asked for that; there was no section for a single board). The documentation stays in this repository. |
