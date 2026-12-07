@@ -140,3 +140,14 @@ One source, no copies to choose from: `packages/powervr-kernel-module/` in the p
 the helper modules, and how it was checked against the module that runs on the board.
 To rebuild: `build-helpers.sh`, `build-powervr.sh` (Docker, against the built vendor 6.6.98 tree), then
 `build-a733-powervr-modules-deb.sh` to make the `.deb`.
+
+**The modules must be rebuilt for every kernel build, even with the same version string** (`6.6.98-vendor-sun60iw2`).
+Installing a kernel `.deb` replaces `/lib/modules/6.6.98-vendor-sun60iw2/` and the old out-of-tree modules still load, but the
+open driver then fails with `powervr: probe of 1800000.gpu failed with error -2`, there is no `/dev/dri/renderD128` and the
+desktop falls back to llvmpipe (measured 2026-12-07, see [testing.md](testing.md)). Build against the kernel tree of the same
+Armbian build as the installed image: its `.config` must be identical to the board's `/boot/config-6.6.98-vendor-sun60iw2`
+(compare the md5), for example the Docker build's `cache/sources/linux-kernel-worktree/6.6__sun60iw2__arm64` mounted read-only
+as `/kernel`. The `linux-headers` package alone is not enough for cross-building on x86 (it lacks `arch/arm64/tools`).
+`KBUILD_MODPOST_WARN=1` hides unresolved symbols: compare the module's undefined symbols (`nm -u`) with the kernel's
+`Module.symvers` plus the helper modules before installing. After `dpkg -i`, reboot and check that `/dev/dri/renderD128`
+exists and the UART/`dmesg` shows `Initialized powervr`.
