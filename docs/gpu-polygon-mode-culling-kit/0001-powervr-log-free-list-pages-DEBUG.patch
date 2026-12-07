@@ -1,0 +1,30 @@
+--- /srv/OrangePi4Pro/powervr-port/powervr/pvr_free_list.c	2026-11-19 18:58:46.214173140 -0300
++++ pbwork/powervr/pvr_free_list.c	2026-12-06 20:55:30.883729928 -0300
+@@ -233,6 +233,27 @@
+ 		return PTR_ERR(page_list);
+ 
+ 	offset /= FREE_LIST_ENTRY_SIZE;
++	/* TEMP DEBUG (pb-dump): log physical page runs given to this free list. */
++	{
++		struct sg_dma_page_iter it;
++		u64 run_start = 0, run_n = 0, prev = 0;
++
++		for_each_sgtable_dma_page(sgt, &it, 0) {
++			u64 a = sg_page_iter_dma_address(&it);
++
++			if (run_n && a == prev + PAGE_SIZE) {
++				run_n++;
++			} else {
++				if (run_n)
++					pr_info("pvrfl: fl=%p run=%llx n=%llu\n", free_list, run_start, run_n);
++				run_start = a;
++				run_n = 1;
++			}
++			prev = a;
++		}
++		if (run_n)
++			pr_info("pvrfl: fl=%p run=%llx n=%llu\n", free_list, run_start, run_n);
++	}
+ 	/* clang-format off */
+ 	for_each_sgtable_dma_page(sgt, &dma_iter, 0) {
+ 		dma_addr_t dma_addr = sg_page_iter_dma_address(&dma_iter);

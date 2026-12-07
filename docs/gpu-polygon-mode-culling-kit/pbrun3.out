@@ -1,0 +1,25 @@
+{"tag": "k_fill_s6_A_ccw", "pm": "fill", "cfg": "ccw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_line_s6_A_ccw", "pm": "line", "cfg": "ccw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_fill_s6_A_cw", "pm": "fill", "cfg": "cw", "px": 50, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_line_s6_A_cw", "pm": "line", "cfg": "cw", "px": 28, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_fill_s6_B_ccw", "pm": "fill", "cfg": "ccw", "px": 50, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_line_s6_B_ccw", "pm": "line", "cfg": "ccw", "px": 28, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_fill_s6_B_cw", "pm": "fill", "cfg": "cw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_line_s6_B_cw", "pm": "line", "cfg": "cw", "px": 28, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_fill_s20_A_ccw", "pm": "fill", "cfg": "ccw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_line_s20_A_ccw", "pm": "line", "cfg": "ccw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_fill_s20_A_cw", "pm": "fill", "cfg": "cw", "px": 568, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_line_s20_A_cw", "pm": "line", "cfg": "cw", "px": 97, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_fill_s20_B_ccw", "pm": "fill", "cfg": "ccw", "px": 568, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_line_s20_B_ccw", "pm": "line", "cfg": "ccw", "px": 97, "changed_pages": 12, "ok": [true, true]}
+{"tag": "k_fill_s20_B_cw", "pm": "fill", "cfg": "cw", "px": 0, "changed_pages": 0, "ok": [true, true]}
+{"tag": "k_line_s20_B_cw", "pm": "line", "cfg": "cw", "px": 0, "changed_pages": 8, "ok": [true, true]}
+{"tag": "m_leak1", "pm": "line", "cfg": "cw", "px": 19, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_leak2", "pm": "line", "cfg": "cw", "px": 38, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_leak3", "pm": "line", "cfg": "cw", "px": 57, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_kept1", "pm": "line", "cfg": "cw", "px": 19, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_kept2", "pm": "line", "cfg": "cw", "px": 38, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_kept3", "pm": "line", "cfg": "cw", "px": 57, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_mix_BA", "pm": "line", "cfg": "cw", "px": 38, "changed_pages": 12, "ok": [true, true]}
+{"tag": "m_mix_ABA", "pm": "line", "cfg": "cw", "px": 57, "changed_pages": 12, "ok": [true, true]}
+done

@@ -1,0 +1,17 @@
+{"tag": "s6_A_ccw", "s": 6, "orient": "A", "cfg": "ccw", "fill_px": 0, "line_px": 0, "ranges1": 238, "ranges2": 238, "pages1": 576, "pages2": 576, "changed_pages": 0, "ok": [true, true]}
+{"tag": "s6_A_cw", "s": 6, "orient": "A", "cfg": "cw", "fill_px": 50}
+{"tag": "s6_B_ccw", "s": 6, "orient": "B", "cfg": "ccw", "fill_px": 50}
+{"tag": "s6_B_cw", "s": 6, "orient": "B", "cfg": "cw", "fill_px": 0, "line_px": 28, "ranges1": 311, "ranges2": 311, "pages1": 576, "pages2": 576, "changed_pages": 12, "ok": [true, true]}
+{"tag": "s10_A_ccw", "s": 10, "orient": "A", "cfg": "ccw", "fill_px": 0, "line_px": 0, "ranges1": 415, "ranges2": 415, "pages1": 576, "pages2": 576, "changed_pages": 0, "ok": [true, true]}
+{"tag": "s10_A_cw", "s": 10, "orient": "A", "cfg": "cw", "fill_px": 142}
+{"tag": "s10_B_ccw", "s": 10, "orient": "B", "cfg": "ccw", "fill_px": 142}
+{"tag": "s10_B_cw", "s": 10, "orient": "B", "cfg": "cw", "fill_px": 0, "line_px": 35, "ranges1": 331, "ranges2": 331, "pages1": 576, "pages2": 576, "changed_pages": 12, "ok": [true, true]}
+{"tag": "s14_A_ccw", "s": 14, "orient": "A", "cfg": "ccw", "fill_px": 0, "line_px": 0, "ranges1": 376, "ranges2": 376, "pages1": 576, "pages2": 576, "changed_pages": 0, "ok": [true, true]}
+{"tag": "s14_A_cw", "s": 14, "orient": "A", "cfg": "cw", "fill_px": 280}
+{"tag": "s14_B_ccw", "s": 14, "orient": "B", "cfg": "ccw", "fill_px": 280}
+{"tag": "s14_B_cw", "s": 14, "orient": "B", "cfg": "cw", "fill_px": 0, "line_px": 26, "ranges1": 415, "ranges2": 415, "pages1": 576, "pages2": 576, "changed_pages": 12, "ok": [true, true]}
+{"tag": "s20_A_ccw", "s": 20, "orient": "A", "cfg": "ccw", "fill_px": 0, "line_px": 0, "ranges1": 468, "ranges2": 468, "pages1": 576, "pages2": 576, "changed_pages": 0, "ok": [true, true]}
+{"tag": "s20_A_cw", "s": 20, "orient": "A", "cfg": "cw", "fill_px": 568}
+{"tag": "s20_B_ccw", "s": 20, "orient": "B", "cfg": "ccw", "fill_px": 568}
+{"tag": "s20_B_cw", "s": 20, "orient": "B", "cfg": "cw", "fill_px": 0, "line_px": 0, "ranges1": 526, "ranges2": 526, "pages1": 576, "pages2": 576, "changed_pages": 8, "ok": [true, true]}
+done

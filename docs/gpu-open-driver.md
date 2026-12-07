@@ -79,6 +79,9 @@ limits of the hardware.
   the vertices relative to the tile separates them), and the earlier statement that the PPP does not cull line
   objects is not supported by these measurements. Edge flags (`TRI_LIST_EDGE`, `ix_edge_flag_*` in `ipf.xml`) are
   not documented and were not made to work.
+  Parameter Buffer dump (2026-12-06): a visible triangle and a leaking culled triangle write identical Parameter Buffer
+  pages, so the Tiler did not cull the leaking one. All measurements, failed probes and the documentation
+  consulted are consolidated in [gpu-polygon-mode-culling.md](gpu-polygon-mode-culling.md).
   Depth bias is not applied in line or point mode (the driver enables it only for solid triangles).
 
 Why it matters: DXVK 3.2 requires API 1.3 and also needs these features,
