@@ -48,6 +48,15 @@ The ISP draws a triangle as lines/points itself through the object types `LINE_F
    - Consequence: for the leaking triangle the TA did **not** cull the primitive; it reached the PB like a visible one.
    - Refuted: an earlier inference that leaking triangles carry two primitive references. The pair is the normal
      layout of any surviving triangle.
+   - Decoded primitive block (`ipf.xml`): word pair 0-1 is `VERTEX_FORMAT_WORD_SIPF2` (`vf_isp_state_size` 4 words in the
+     single-sided state, 6 in the two-sided state), followed by the ISP state words **stored inside the PB**: control word
+     (`00050000` single-sided, `000d0000` two-sided, bit 19 = `two_sided`), ISPA with the object type (`502e0f00` =
+     line-filled, `002e0f00` = solid) and ISPB. In the two-sided (CCW-kept) path the front word is solid and the back
+     word is line-filled, as the driver intends. So the ISP takes its object type per primitive block from the PB, not
+     from a register at draw time.
+   - Same triangle B, same cull mode and front face (cw): object type TRIANGLE (fill) writes **0 pages** and 0 pixels;
+     object type LINE_FILLED writes 12 pages and 28 pixels. So the only input that changes the TA result is the object
+     type: the TA culling is conditioned on it (FACT as a comparison; the reason is INFERENCE).
    - UNKNOWN: case `s20_B_cw` line (0 pixels, 8 pages, only one reference pair) was not analysed.
    - Data and tools: the kit in section 7 (console output of each batch is included).
 

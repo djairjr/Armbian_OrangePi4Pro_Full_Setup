@@ -18,7 +18,7 @@ This project adds fixes and features on top of it.
 | Wi-Fi and Bluetooth (AIC8800) | Works. |
 | Ethernet | Works. |
 | Game controllers (PS4 over Bluetooth, others) | Works ([details](docs/game-controllers.md)). |
-| Open GPU driver (Vulkan 1.2, OpenGL 3.3 through Zink) | Runs the GNOME desktop on Wayland. 23 Mesa patches, package `a733-mesa-open` +a733.17 (includes `VK_KHR_maintenance6`). Not Vulkan-conformant: the full CTS was never run, only samples of it (for example 18277 cases on the paths changed by a733.17, 0 fail). The CTS cases skipped for missing features are listed in the details ([details](docs/gpu-open-driver.md), [tests](docs/testing.md)). |
+| Open GPU driver (Vulkan 1.2, OpenGL 3.3 through Zink) | Runs the GNOME desktop on Wayland. 25 Mesa patches in the series; the package `a733-mesa-open` +a733.17 contains 0001-0023 (includes `VK_KHR_maintenance6`), 0024 and 0025 (register allocator fixes) are not packaged yet. Not Vulkan-conformant: the full CTS was never run, only samples of it (for example 18277 cases on the paths changed by a733.17, 0 fail). The CTS cases skipped for missing features are listed in the details ([details](docs/gpu-open-driver.md), [tests](docs/testing.md)). |
 | Hardware video decoding (mpv) | Works, no dropped frames; verified with H.264 and HEVC (8 and 10 bit). Showtime and Kodi also play ([details](docs/video-decoding.md)). |
 | Stremio | Plays the streams chosen in its interface, with Cedar hardware decoding, inside its own window ([details](docs/video-decoding.md#stremio)). |
 | eMMC, MIPI camera and display, NPU, audio jacks | Not tested by this project (the NPU module loads; the board has no eMMC fitted). |

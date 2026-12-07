@@ -1,0 +1,731 @@
+From 65eca8e70c9ed2e7098e77a0040d2c7f8748ea57 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 6 Dec 2026 19:22:41 -0300
+Subject: [PATCH 25/25] pco: spill vectors in register allocation and fail the
+ shader instead of aborting
+
+Shaders whose live values need more than the 248 temporaries aborted the
+process ("Failed to get best spill node"): only scalars were spill
+candidates and the spill cost counted scalar uses only, so a shader with
+many vec2 address pairs had no candidate.
+
+Spill values of one to four channels, including vectors built by a vec
+and read through comps:
+
+- A pool of scratch registers (r2 up to a size computed from the shader)
+  is reserved on the first spill, below the registers handed to the
+  allocator; r0-r1 hold the per-instance spill base. Every spilled
+  operand of an instruction gets its own block [address | data] in the
+  pool, so an instruction with several spilled operands is handled.
+- A spilled vec stores its sources straight from the pool; a comp of a
+  spilled vector becomes a one-word load into its destination. Values
+  defined by a comp are not spilled, a comp is removed at the end of
+  allocation.
+- Values are picked until their registers cover the pressure excess, at
+  most one picked value per instruction in a round and only if it fits
+  the pool at every instruction. The ssa values are renumbered once at
+  the end of the round, not by each spill: the values of a round are
+  picked before any of them is spilled, and a renumbering in between made
+  later spills act on other values.
+- When nothing can be spilled the shader fails: pco_process_ir returns
+  false and the pipeline creation returns VK_ERROR_INITIALIZATION_FAILED.
+
+Also fixes two errors that showed once registers are shifted above the
+spill pool: the shift was added to constant and special sources when
+vec copies were lowered, and the temporary count did not include it.
+
+Vulkan CTS ssbo.phys.layout row_major_mat4 and row_major_mat3x4 aborted
+before and pass now (up to 39 spilled values), ssbo.phys.layout
+2_level_array 351 of 351 pass.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco.h                  |   2 +-
+ src/imagination/pco/pco_internal.h         |   1 +
+ src/imagination/pco/pco_ir.c               |   8 +-
+ src/imagination/pco/pco_ra.c               | 449 +++++++++++++++++----
+ src/imagination/vulkan/pvr_arch_pipeline.c |  18 +-
+ src/imagination/vulkan/pvr_usc.c           |   3 +-
+ 6 files changed, 392 insertions(+), 89 deletions(-)
+
+diff --git a/src/imagination/pco/pco.h b/src/imagination/pco/pco.h
+index 95a0f412401..5c8ec309f2c 100644
+--- a/src/imagination/pco/pco.h
++++ b/src/imagination/pco/pco.h
+@@ -48,7 +48,7 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data);
+ 
+ pco_shader *
+ pco_trans_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data, void *mem_ctx);
+-void pco_process_ir(pco_ctx *ctx, pco_shader *shader);
++bool pco_process_ir(pco_ctx *ctx, pco_shader *shader);
+ void pco_encode_ir(pco_ctx *ctx, pco_shader *shader);
+ 
+ pco_data *pco_shader_data(pco_shader *shader);
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index bf4ea5bc7bc..ca3d1ead709 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -384,6 +384,7 @@ typedef struct _pco_shader {
+    bool is_internal; /** Whether this is an internal shader. */
+    bool is_grouped; /** Whether the shader uses igrps. */
+    bool is_legalized; /** Whether the shader has been legalized. */
++   bool ra_failed; /** Whether register allocation failed. */
+ 
+    struct list_head funcs; /** List of functions. */
+    unsigned next_func; /** Next function index. */
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index 0ffc0898fe6..025120f0be4 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -22,8 +22,9 @@
+  *
+  * \param[in] ctx PCO compiler context.
+  * \param[in,out] shader PCO shader.
++ * \return False if register allocation failed.
+  */
+-void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
++bool pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+ {
+    pco_validate_shader(shader, "before passes");
+ 
+@@ -58,6 +59,9 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    PCO_PASS(_, shader, pco_schedule);
+    PCO_PASS(_, shader, pco_pre_ra_legalize);
+    PCO_PASS(_, shader, pco_ra);
++   if (shader->ra_failed)
++      return false;
++
+    PCO_PASS(_, shader, pco_post_ra_legalize);
+    /* Dual-issue FP pairs: opt-in only. The fmad+fmad encoding produced GPU
+     * page faults (fixed by not emitting six-source pairs) and one residual fault
+@@ -72,4 +76,6 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+ 
+    if (pco_should_print_shader(shader))
+       pco_print_shader(shader, stdout, "after passes");
++
++   return true;
+ }
+diff --git a/src/imagination/pco/pco_ra.c b/src/imagination/pco/pco_ra.c
+index 88e26c4103f..52638fa703f 100644
+--- a/src/imagination/pco/pco_ra.c
++++ b/src/imagination/pco/pco_ra.c
+@@ -63,10 +63,8 @@ typedef struct _pco_ra_ctx {
+    unsigned spilled_temps;
+ 
+    pco_ref spill_inst_addr_comps[2];
+-   pco_ref spill_addr_comps[2];
+-   pco_ref spill_data;
+-   pco_ref spill_addr;
+-   pco_ref spill_addr_data;
++   unsigned spill_pool_end;
++   bool failed;
+ } pco_ra_ctx;
+ 
+ /**
+@@ -194,13 +192,13 @@ static bool preproc_vecs(pco_func *func)
+                      .exec_cnd = pco_instr_has_exec_cnd(producer)
+                                     ? pco_instr_get_exec_cnd(producer)
+                                     : PCO_EXEC_CND_E1_ZX,
++                     .rpt = pco_ref_get_chans(var));
++            *use->ref = dest;
+ 
+             /* The copy was inserted out of index order: live ranges are
+              * computed from instruction indices.
+              */
+             needs_reindex = true;
+-                     .rpt = pco_ref_get_chans(var));
+-            *use->ref = dest;
+          } else {
+             assert(use->instr->op == PCO_OP_VEC && producer->op == PCO_OP_VEC);
+ 
+@@ -383,85 +381,274 @@ static void setup_spill_base(pco_shader *shader,
+                pco_ref_null());
+ }
+ 
+-static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
+-{
+-   unsigned spill_offset = ctx->spilled_temps++;
++/* Spill registers: r0-r1 hold the per-instance spill base address, r2 up to
++ * spill_pool_end form a pool of scratch registers. Every spilled operand of an
++ * instruction gets its own block of [address (2) | data (chans)].
++ */
++#define PCO_RA_SPILL_POOL_BASE 2U
++#define PCO_RA_SPILL_MAX_CHANS 4U
++#define PCO_RA_SPILL_POOL_MIN 8U
++#define PCO_RA_SPILL_POOL_MAX 28U
+ 
++/** Pool registers needed if every spillable operand of an instruction spilled. */
++static unsigned spill_pool_needed(pco_func *func)
++{
++   unsigned need = 0;
+    pco_foreach_instr_in_func (instr, func) {
+-      pco_builder b = pco_builder_create(func, pco_cursor_before_instr(instr));
++      unsigned n = 0;
+       pco_foreach_instr_dest_ssa (pdest, instr) {
+-         if (pdest->val != spill_index)
+-            continue;
++         if (pco_ref_get_chans(*pdest) <= PCO_RA_SPILL_MAX_CHANS)
++            n += 2 + pco_ref_get_chans(*pdest);
++      }
+ 
+-         pco_ref imm_off = pco_ref_imm32(spill_offset);
+-         pco_movi32(&b, ctx->spill_data, imm_off);
+-         pco_imadd64(&b,
+-                     ctx->spill_addr_comps[0],
+-                     ctx->spill_addr_comps[1],
+-                     ctx->spill_data,
+-                     pco_4,
+-                     ctx->spill_inst_addr_comps[0],
+-                     ctx->spill_inst_addr_comps[1],
+-                     pco_ref_null());
++      pco_foreach_instr_src_ssa (psrc, instr) {
++         bool dup = false;
++         for (pco_ref *q = &instr->src[0]; q < psrc; ++q)
++            if (pco_ref_is_ssa(*q) && q->val == psrc->val)
++               dup = true;
++         if (!dup && pco_ref_get_chans(*psrc) <= PCO_RA_SPILL_MAX_CHANS)
++            n += 2 + (instr->op == PCO_OP_COMP ? 1 : pco_ref_get_chans(*psrc));
++      }
+ 
+-         /**/
++      need = MAX2(need, n);
++   }
+ 
+-         *pdest = ctx->spill_data;
++   return CLAMP(need, PCO_RA_SPILL_POOL_MIN, PCO_RA_SPILL_POOL_MAX);
++}
+ 
+-         pco_instr *next_instr = pco_next_instr(instr);
+-         if (next_instr && next_instr->op == PCO_OP_WDF)
+-            b.cursor = pco_cursor_after_instr(next_instr);
+-         else
+-            b.cursor = pco_cursor_after_instr(instr);
++/** First pool register not yet used by hardware temp operands of the instr. */
++static unsigned spill_pool_cursor(pco_instr *instr, pco_ra_ctx *ctx)
++{
++   unsigned cursor = PCO_RA_SPILL_POOL_BASE;
++
++   pco_foreach_instr_dest (pref, instr) {
++      if (pco_ref_is_reg(*pref) &&
++          pco_ref_get_reg_class(*pref) == PCO_REG_CLASS_TEMP &&
++          pref->val >= PCO_RA_SPILL_POOL_BASE &&
++          pref->val < ctx->spill_pool_end)
++         cursor = MAX2(cursor, pref->val + pco_ref_get_chans(*pref));
++   }
+ 
+-         pco_st32(&b,
+-                  ctx->spill_data,
+-                  pco_ref_drc(PCO_DRC_0),
+-                  pco_ref_imm8(1),
+-                  ctx->spill_addr_data,
+-                  pco_ref_null(),
+-                  .mcu_cache_mode_st = PCO_MCU_CACHE_MODE_ST_WRITE_THROUGH);
++   pco_foreach_instr_src (pref, instr) {
++      if (pco_ref_is_reg(*pref) &&
++          pco_ref_get_reg_class(*pref) == PCO_REG_CLASS_TEMP &&
++          pref->val >= PCO_RA_SPILL_POOL_BASE &&
++          pref->val < ctx->spill_pool_end)
++         cursor = MAX2(cursor, pref->val + pco_ref_get_chans(*pref));
++   }
+ 
+-         pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
++   return cursor;
++}
+ 
++/** Pool registers a spill of `index` needs at `instr`, 0 if none. */
++static unsigned spill_instr_need(pco_instr *instr, unsigned index, unsigned chans)
++{
++   unsigned n = 0;
++
++   if (instr->op == PCO_OP_COMP && pco_ref_is_ssa(instr->src[0]) &&
++       instr->src[0].val == index)
++      return 3;
++
++   pco_foreach_instr_dest_ssa (pdest, instr) {
++      if (pdest->val == index) {
++         n += 2 + chans;
+          break;
+       }
++   }
+ 
+-      b.cursor = pco_cursor_before_instr(instr);
+-      bool load_done = false;
+-      pco_foreach_instr_src_ssa (pdest, instr) {
+-         if (pdest->val != spill_index)
++   pco_foreach_instr_src_ssa (psrc, instr) {
++      if (psrc->val == index) {
++         n += 2 + chans;
++         break;
++      }
++   }
++
++   return n;
++}
++
++/** True if spilling `index` fits the pool at every instruction. */
++static bool spill_fits(unsigned index, unsigned chans, pco_func *func,
++                       pco_ra_ctx *ctx)
++{
++   pco_foreach_instr_in_func (instr, func) {
++      unsigned need = spill_instr_need(instr, index, chans);
++      if (!need)
++         continue;
++
++      if (spill_pool_cursor(instr, ctx) + need > ctx->spill_pool_end)
++         return false;
++   }
++
++   return true;
++}
++
++static void spill_emit_addr(pco_builder *b,
++                            pco_ra_ctx *ctx,
++                            unsigned slot,
++                            unsigned addr_reg,
++                            unsigned tmp_reg)
++{
++   pco_movi32(b,
++              pco_ref_hwreg(tmp_reg, PCO_REG_CLASS_TEMP),
++              pco_ref_imm32(slot));
++   pco_imadd64(b,
++               pco_ref_hwreg(addr_reg, PCO_REG_CLASS_TEMP),
++               pco_ref_hwreg(addr_reg + 1, PCO_REG_CLASS_TEMP),
++               pco_ref_hwreg(tmp_reg, PCO_REG_CLASS_TEMP),
++               pco_4,
++               ctx->spill_inst_addr_comps[0],
++               ctx->spill_inst_addr_comps[1],
++               pco_ref_null());
++}
++
++static void spill(unsigned spill_index,
++                  unsigned chans,
++                  pco_func *func,
++                  pco_ra_ctx *ctx)
++{
++   unsigned slot = ctx->spilled_temps;
++   ctx->spilled_temps += chans;
++
++   pco_foreach_instr_in_func_safe (instr, func) {
++      pco_builder b = pco_builder_create(func, pco_cursor_before_instr(instr));
++
++      /* A component of a spilled vector is loaded straight into its dest. */
++      if (instr->op == PCO_OP_COMP && pco_ref_is_ssa(instr->src[0]) &&
++          instr->src[0].val == spill_index) {
++         unsigned comp = pco_ref_get_imm(instr->src[1]);
++         unsigned c = spill_pool_cursor(instr, ctx);
++         assert(c + 3 <= ctx->spill_pool_end);
++
++         spill_emit_addr(&b, ctx, slot + comp, c, c + 2);
++         pco_ld(&b,
++                instr->dest[0],
++                pco_ref_drc(PCO_DRC_0),
++                pco_ref_imm8(1),
++                pco_ref_hwreg_vec(c, PCO_REG_CLASS_TEMP, 2),
++                .mcu_cache_mode_ld = PCO_MCU_CACHE_MODE_LD_NORMAL);
++         pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
++         pco_instr_delete(instr);
++         continue;
++      }
++
++      /* Reload spilled sources. */
++      bool reloaded = false;
++      unsigned src_reg = ~0U;
++      pco_foreach_instr_src_ssa (psrc, instr) {
++         if (psrc->val != spill_index)
+             continue;
+ 
+-         if (!load_done) {
+-            pco_ref imm_off = pco_ref_imm32(spill_offset);
+-            pco_movi32(&b, ctx->spill_data, imm_off);
+-            pco_imadd64(&b,
+-                        ctx->spill_addr_comps[0],
+-                        ctx->spill_addr_comps[1],
+-                        ctx->spill_data,
+-                        pco_4,
+-                        ctx->spill_inst_addr_comps[0],
+-                        ctx->spill_inst_addr_comps[1],
+-                        pco_ref_null());
++         if (src_reg == ~0U) {
++            unsigned c = spill_pool_cursor(instr, ctx);
++            assert(c + 2 + chans <= ctx->spill_pool_end);
+ 
++            spill_emit_addr(&b, ctx, slot, c, c + 2);
+             pco_ld(&b,
+-                   ctx->spill_data,
++                   pco_ref_hwreg_vec(c + 2, PCO_REG_CLASS_TEMP, chans),
+                    pco_ref_drc(PCO_DRC_0),
+-                   pco_ref_imm8(1),
+-                   ctx->spill_addr,
++                   pco_ref_imm8(chans),
++                   pco_ref_hwreg_vec(c, PCO_REG_CLASS_TEMP, 2),
+                    .mcu_cache_mode_ld = PCO_MCU_CACHE_MODE_LD_NORMAL);
+-
+             pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
++            src_reg = c + 2;
++            reloaded = true;
++         }
++
++         psrc->type = PCO_REF_TYPE_REG;
++         psrc->reg_class = PCO_REG_CLASS_TEMP;
++         psrc->val = src_reg;
++      }
+ 
+-            load_done = true;
++      /* Pool registers read by an asynchronous request must not be reused
++       * before the hardware has read them.
++       */
++      if (reloaded) {
++         unsigned drc = ~0U;
++         pco_foreach_instr_src (psrc, instr)
++            if (pco_ref_is_drc(*psrc))
++               drc = pco_ref_get_drc(*psrc);
++
++         if (drc != ~0U) {
++            pco_instr *next = pco_next_instr(instr);
++            if (!next || next->op != PCO_OP_WDF) {
++               pco_builder a =
++                  pco_builder_create(func, pco_cursor_after_instr(instr));
++               pco_wdf(&a, pco_ref_drc(drc));
++            }
+          }
++      }
+ 
+-         *pdest = ctx->spill_data;
++      /* Store a spilled dest. */
++      pco_foreach_instr_dest_ssa (pdest, instr) {
++         if (pdest->val != spill_index)
++            continue;
++
++         unsigned c = spill_pool_cursor(instr, ctx);
++         assert(c + 2 + chans <= ctx->spill_pool_end);
++
++         spill_emit_addr(&b, ctx, slot, c, c + 2);
++
++         pco_ref data = pco_ref_hwreg_vec(c + 2, PCO_REG_CLASS_TEMP, chans);
++         pco_ref addr_data =
++            pco_ref_hwreg_vec(c, PCO_REG_CLASS_TEMP, 2 + chans);
++
++         if (instr->op == PCO_OP_VEC) {
++            /* Build the vector straight into the pool block. */
++            pco_builder v =
++               pco_builder_create(func, pco_cursor_before_instr(instr));
++            enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
++            unsigned off = 0;
++            pco_foreach_instr_src (psrc, instr) {
++               unsigned n = pco_ref_get_chans(*psrc);
++               pco_ref dst = pco_ref_offset(pco_ref_chans(data, n), off);
++               if (pco_ref_is_reg(*psrc) &&
++                   pco_ref_get_reg_class(*psrc) == PCO_REG_CLASS_SPEC)
++                  pco_movs1(&v, dst, *psrc, .exec_cnd = exec_cnd);
++               else
++                  pco_mbyp(&v, dst, *psrc, .exec_cnd = exec_cnd, .rpt = n);
++               off += n;
++            }
++
++            pco_builder a =
++               pco_builder_create(func, pco_cursor_after_instr(instr));
++            pco_st32(&a,
++                     data,
++                     pco_ref_drc(PCO_DRC_0),
++                     pco_ref_imm8(chans),
++                     addr_data,
++                     pco_ref_null(),
++                     .mcu_cache_mode_st = PCO_MCU_CACHE_MODE_ST_WRITE_THROUGH);
++            pco_wdf(&a, pco_ref_drc(PCO_DRC_0));
++            pco_instr_delete(instr);
++            break;
++         }
++
++         pdest->type = PCO_REF_TYPE_REG;
++         pdest->reg_class = PCO_REG_CLASS_TEMP;
++         pdest->val = c + 2;
++
++         pco_instr *next_instr = pco_next_instr(instr);
++         pco_builder a = pco_builder_create(func, pco_cursor_after_instr(instr));
++         if (next_instr && next_instr->op == PCO_OP_WDF)
++            a.cursor = pco_cursor_after_instr(next_instr);
++
++         pco_st32(&a,
++                  data,
++                  pco_ref_drc(PCO_DRC_0),
++                  pco_ref_imm8(chans),
++                  addr_data,
++                  pco_ref_null(),
++                  .mcu_cache_mode_st = PCO_MCU_CACHE_MODE_ST_WRITE_THROUGH);
++         pco_wdf(&a, pco_ref_drc(PCO_DRC_0));
++         break;
+       }
+    }
+ 
+-   pco_index(func->parent_shader, false);
++   /* Only instruction indices: ssa values keep their numbers until every spill
++    * of the round is done, because the values of a round are picked before any
++    * of them is spilled.
++    */
++   pco_index(func->parent_shader, true);
+ }
+ 
+ /**
+@@ -894,44 +1081,126 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+    }
+    if (!allocated || force_spill) {
+       if (ctx->state < PCO_RA_CTX_STATE_SPILLING && !ctx->temp_alloc_offset) {
++         unsigned pool = MIN2(spill_pool_needed(func), ctx->allocable_temps / 3);
+          ctx->spill_inst_addr_comps[0] = pco_ref_hwreg(0, PCO_REG_CLASS_TEMP);
+          ctx->spill_inst_addr_comps[1] = pco_ref_hwreg(1, PCO_REG_CLASS_TEMP);
+ 
+-         ctx->spill_addr_comps[0] = pco_ref_hwreg(2, PCO_REG_CLASS_TEMP);
+-         ctx->spill_addr_comps[1] = pco_ref_hwreg(3, PCO_REG_CLASS_TEMP);
+-
+-         ctx->spill_data = pco_ref_hwreg(4, PCO_REG_CLASS_TEMP);
+-
+-         ctx->spill_addr = pco_ref_hwreg_vec(2, PCO_REG_CLASS_TEMP, 2);
+-         ctx->spill_addr_data = pco_ref_hwreg_vec(2, PCO_REG_CLASS_TEMP, 3);
+-
+-         ctx->allocable_temps -= 5;
+-         ctx->temp_alloc_offset = 5;
++         ctx->spill_pool_end = PCO_RA_SPILL_POOL_BASE + pool;
++         ctx->allocable_temps -= ctx->spill_pool_end;
++         ctx->temp_alloc_offset = ctx->spill_pool_end;
+ 
+          setup_spill_base(func->parent_shader, ctx->spill_inst_addr_comps);
+          ctx->state = PCO_RA_CTX_STATE_SPILLING;
+       }
+ 
++      /* Channel count of every ssa def: only defs of up to a few channels can
++       * be spilled, and vectors count like scalars.
++       */
++      unsigned *def_chans =
++         rzalloc_array_size(ra_regs, sizeof(*def_chans), num_ssas);
+       unsigned *uses = rzalloc_array_size(ra_regs, sizeof(*uses), num_ssas);
+       pco_foreach_instr_in_func (instr, func) {
+-         pco_foreach_instr_src_ssa (psrc, instr) {
+-            if (pco_ref_get_chans(*psrc) > 1)
+-               continue;
++         pco_foreach_instr_dest_ssa (pdest, instr) {
++            /* A comp only names part of a vector: it has no register of its
++             * own to spill.
++             */
++            def_chans[pdest->val] =
++               instr->op == PCO_OP_COMP ? 0 : pco_ref_get_chans(*pdest);
++         }
+ 
++         pco_foreach_instr_src_ssa (psrc, instr)
+             ++uses[psrc->val];
+-         }
+       }
+ 
+-      for (unsigned u = 0; u < num_ssas; ++u)
+-         ra_set_node_spill_cost(ra_graph, u, (float)uses[u]);
++      for (unsigned u = 0; u < num_ssas; ++u) {
++         bool ok = def_chans[u] > 0 && def_chans[u] <= PCO_RA_SPILL_MAX_CHANS &&
++                   !_mesa_hash_table_u64_search(overrides, u);
++         ra_set_node_spill_cost(ra_graph, u, ok ? (float)(uses[u] + 1) : 0.0f);
++      }
+ 
+-      unsigned spill_index = ra_get_best_spill_node(ra_graph);
+-      if (spill_index == ~0) {
+-         fprintf(stderr, "FATAL: Failed to get best spill node.\n");
+-         abort();
++      /* Pressure to remove: the peak of live registers over what fits. */
++      unsigned max_index = 0;
++      pco_foreach_instr_in_func (instr, func)
++         max_index = MAX2(max_index, instr->index);
++
++      int *delta = rzalloc_array_size(ra_regs, sizeof(*delta), max_index + 2);
++      for (unsigned u = 0; u < num_ssas; ++u) {
++         if (!def_chans[u] || live_ranges[u].start == ~0U ||
++             _mesa_hash_table_u64_search(overrides, u))
++            continue;
++
++         delta[live_ranges[u].start] += def_chans[u];
++         delta[MIN2(live_ranges[u].end, max_index + 1)] -= def_chans[u];
+       }
+ 
+-      spill(spill_index, func, ctx);
++      int live = 0, peak = 0;
++      for (unsigned i = 0; i <= max_index; ++i) {
++         live += delta[i];
++         peak = MAX2(peak, live);
++      }
++
++      int excess = force_spill ? 1 : MAX2(peak - (int)ctx->allocable_temps, 1);
++
++      /* Pick values until their registers cover the excess. A value is spilled
++       * only if it fits the pool at each instruction, and at most one picked
++       * value per instruction in a round, because the scratch blocks of an
++       * instruction are laid out when it is first rewritten.
++       */
++      bool *touched = rzalloc_array_size(ra_regs, sizeof(*touched), max_index + 2);
++      unsigned to_spill[64];
++      unsigned num_spill = 0;
++      int freed = 0;
++      unsigned spill_index;
++      while (num_spill < ARRAY_SIZE(to_spill) && freed < excess &&
++             (spill_index = ra_get_best_spill_node(ra_graph)) != ~0U) {
++         /* Do not pick it again whatever happens. */
++         ra_set_node_spill_cost(ra_graph, spill_index, 0.0f);
++
++         if (!spill_fits(spill_index, def_chans[spill_index], func, ctx))
++            continue;
++
++         bool clash = false;
++         pco_foreach_instr_in_func (instr, func) {
++            if (spill_instr_need(instr, spill_index, def_chans[spill_index]) &&
++                touched[instr->index]) {
++               clash = true;
++               break;
++            }
++         }
++
++         if (clash)
++            continue;
++
++         pco_foreach_instr_in_func (instr, func) {
++            if (spill_instr_need(instr, spill_index, def_chans[spill_index]))
++               touched[instr->index] = true;
++         }
++
++         to_spill[num_spill++] = spill_index;
++         freed += def_chans[spill_index];
++      }
++
++      if (!num_spill) {
++         /* Nothing left that can be spilled: fail the shader instead of
++          * aborting the process.
++          */
++         fprintf(stderr,
++                 "pco: register allocation failed: %u values, peak pressure "
++                 "%d, %u temps, no value left to spill\n",
++                 num_ssas,
++                 peak,
++                 ctx->allocable_temps);
++         ctx->failed = true;
++         ctx->state = PCO_RA_CTX_STATE_DONE;
++         ralloc_free(ra_regs);
++         return false;
++      }
++
++      for (unsigned i = 0; i < num_spill; ++i)
++         spill(to_spill[i], def_chans[to_spill[i]], func, ctx);
++
++      /* All spills of the round are done: number the ssa values again. */
++      pco_index(func->parent_shader, false);
+ 
+       ralloc_free(ra_regs);
+       return false;
+@@ -1038,7 +1307,10 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+                   }
+ 
+                   src = pco_ref_offset(src, u);
+-                  src = pco_ref_offset(src, ctx->temp_alloc_offset);
++
++                  /* Only allocated registers move with the reserved block. */
++                  if (pco_ref_is_ssa(*psrc) || pco_ref_is_vreg(*psrc))
++                     src = pco_ref_offset(src, ctx->temp_alloc_offset);
+ 
+                   pco_ref_xfer_mods(&src, psrc, false);
+ 
+@@ -1076,7 +1348,9 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+                   }
+                }
+ 
+-               temps = MAX2(temps, temp_dest_base + offset + chans);
++               temps = MAX2(temps,
++                            temp_dest_base + offset + chans +
++                               ctx->temp_alloc_offset);
+             }
+ 
+             offset += pco_ref_get_chans(*psrc);
+@@ -1154,7 +1428,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+             pdest->val = val - ctx->allocable_temps;
+             vtxins = MAX2(vtxins, dest_temps - ctx->allocable_temps);
+          } else {
+-            temps = MAX2(temps, dest_temps);
++            temps = MAX2(temps, dest_temps + ctx->temp_alloc_offset);
+          }
+       }
+ 
+@@ -1182,6 +1456,10 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+ 
+    ralloc_free(ra_regs);
+ 
++   /* The reserved spill registers are part of the allocation too. */
++   if (ctx->temp_alloc_offset)
++      temps = MAX2(temps, ctx->temp_alloc_offset);
++
+    func->temps = temps;
+    func->vtxins = vtxins;
+ 
+@@ -1275,6 +1553,11 @@ bool pco_ra(pco_shader *shader)
+             ctx.state = PCO_RA_CTX_STATE_MAXIMUM;
+          }
+       }
++      if (ctx.failed) {
++         shader->ra_failed = true;
++         return progress;
++      }
++
+       shader->data.common.temps = MAX2(shader->data.common.temps, func->temps);
+       shader->data.common.vtxins =
+          MAX2(shader->data.common.vtxins, func->vtxins);
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index f9806e7c38a..0c5ff0665d2 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1428,7 +1428,11 @@ static VkResult pvr_compute_pipeline_compile(
+          goto err_free_build_context;
+       }
+ 
+-      pco_process_ir(pco_ctx, cs);
++      if (!pco_process_ir(pco_ctx, cs)) {
++         result = VK_ERROR_INITIALIZATION_FAILED;
++         goto err_free_build_context;
++      }
++
+       pco_encode_ir(pco_ctx, cs);
+ 
+       if (use_shader_cache)
+@@ -3835,7 +3839,11 @@ pvr_vs_variant_build(struct pvr_device *device,
+          goto err_free;
+       }
+ 
+-      pco_process_ir(pco_ctx, pco);
++      if (!pco_process_ir(pco_ctx, pco)) {
++         result = VK_ERROR_INITIALIZATION_FAILED;
++         goto err_free;
++      }
++
+       pco_encode_ir(pco_ctx, pco);
+ 
+       if (use_shader_cache)
+@@ -4232,7 +4240,11 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+          goto err_free_build_context;
+       }
+ 
+-      pco_process_ir(pco_ctx, *pco);
++      if (!pco_process_ir(pco_ctx, *pco)) {
++         result = VK_ERROR_INITIALIZATION_FAILED;
++         goto err_free_build_context;
++      }
++
+       pco_encode_ir(pco_ctx, *pco);
+ 
+       if (use_shader_cache)
+diff --git a/src/imagination/vulkan/pvr_usc.c b/src/imagination/vulkan/pvr_usc.c
+index 7c86d013906..93e6798dde9 100644
+--- a/src/imagination/vulkan/pvr_usc.c
++++ b/src/imagination/vulkan/pvr_usc.c
+@@ -46,7 +46,8 @@ static pco_shader *build_shader(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ 
+    pco_shader *shader = pco_trans_nir(ctx, nir, data, NULL);
+    ralloc_steal(shader, nir);
+-   pco_process_ir(ctx, shader);
++   ASSERTED bool processed = pco_process_ir(ctx, shader);
++   assert(processed);
+    pco_encode_ir(ctx, shader);
+ 
+    return shader;
+-- 
+2.55.0
+
