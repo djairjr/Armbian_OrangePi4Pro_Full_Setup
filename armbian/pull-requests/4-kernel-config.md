@@ -1,16 +1,11 @@
-# sun60iw2: vendor kernel: enable game controller drivers and the boot logo
+## tl;dr
+`config/kernel/linux-sun60iw2-vendor.config` only: game controller drivers for the sun60iw2 vendor kernel (30 lines). One commit.
 
-## Goal
-Game controller drivers (including wired Xbox pads) and the boot logo for the sun60iw2 vendor kernel.
-
-## Result
-Three commits:
-1. Game controller drivers: hidraw, uhid, Sony, Nintendo, Steam, Xbox over Bluetooth (`HID_MICROSOFT`), Logitech pads (27 options).
-2. The boot logo (`CONFIG_LOGO`) and the output of `./compile.sh rewrite-kernel-config BOARD=orangepi4pro BRANCH=vendor`.
-   The `y` to `m` moves of the board config were dropped: no measured reason that applies to all five sun60iw2 boards.
-3. Wired Xbox 360 and Xbox One pads (`INPUT_JOYSTICK`, `JOYSTICK_XPAD` with force feedback and LEDs, placed by `rewrite-kernel-config`), and `boot-sun60iw2.cmd` now puts `${logo}` in `bootargs`, so `logo=disabled` in `armbianEnv.txt` works with `CONFIG_LOGO=y`.
-
-The game controller options were not tested one by one; the PS4 pad was. The wired Xbox driver and the `${logo}` change were not tested with a pad or a boot yet; the four joystick options are already set in the running board kernel.
+## What changes
+- HID: `HIDRAW`, `UHID` (userspace drivers such as SC Controller, BlueZ HID over GATT), Sony, PlayStation, Nintendo, Steam, Microsoft (Bluetooth Xbox), Logitech and a few other pads.
+- Wired Xbox 360 / Xbox One: `INPUT_JOYSTICK`, `JOYSTICK_XPAD` with force feedback and LEDs.
+- Not included: `CONFIG_LOGO` and any boot script change. They were in the first version and were dropped after review: `bootlogo=true` is the Plymouth switch, not the kernel logo.
 
 ## Tested
-- Orange Pi 4 Pro: NVMe root, HDMI, Wi-Fi, Bluetooth, USB, PS4 pad.
+- Orange Pi 4 Pro, kernel built from this branch on `armbian/build` main (`aa20496d0`) with the clean-room Docker build; the board's `/boot/config` is identical to the built `.config`. NVMe root, HDMI, Wi-Fi, Bluetooth, USB, 5 warm reboots.
+- A PS4 pad works. The other options were not tested one by one, and the wired Xbox driver was not tested with a pad.

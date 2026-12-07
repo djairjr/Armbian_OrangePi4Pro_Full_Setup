@@ -27,6 +27,22 @@ Home Assistant Green board, so its fork network on GitHub pointed to that fork a
 the patches changed with the move.
 Verification is in [testing.md](testing.md).
 
+## State on 2026-12-07 (after review)
+
+Reviews: iav (technical), igorpecovnik and EvilOlaf (scope). The pull requests were rebased on the new `armbian/build`
+`main` (`aa20496d0`) and force-pushed to the fork (`pr/kernel-config`, `orangepi4pro`, `pr/uboot-patch-header`).
+
+| Pull request | State |
+|---|---|
+| [armbian/build#11730](https://github.com/armbian/build/pull/11730) | Merged 2026-12-07 (HDMI PLL, approved by iav). |
+| [armbian/build#11750](https://github.com/armbian/build/pull/11750) | New: follow-up that adds the `format-patch` header to the merged U-Boot patch (iav's nit; merged before the fix). |
+| [armbian/build#11731](https://github.com/armbian/build/pull/11731) | Open, 1 commit, controller options only. The logo commit and the `${logo}` boot script change were dropped after iav showed that `bootlogo=true` is the Plymouth switch, not `CONFIG_LOGO`. |
+| [armbian/build#11740](https://github.com/armbian/build/pull/11740) | Open, 3 commits and 5 files, no documentation (EvilOlaf and igorpecovnik asked for that; there was no section for a single board). The documentation stays in this repository. |
+
+Verification of the rebuilt branch: clean-room Docker build on `main` `aa20496d0`, packages installed with `dpkg -i`, five
+warm reboots reach the NVMe root ([testing.md](testing.md)). The kernel `.deb` replaces `/lib/modules/6.6.98-vendor-sun60iw2/`:
+the out-of-tree GPU modules must be rebuilt for each kernel build ([gpu-open-driver.md](gpu-open-driver.md)).
+
 ## Not proposed to Armbian
 
 - The open GPU stack: the family builds the closed driver, and replacing it is a larger change.
