@@ -140,6 +140,20 @@ VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a
   working run. It did not reproduce in 8 runs of the clean self-test or in the two draw runs. Cause not found; watch the kernel log in every M2+ test.
 - Not done yet for P17: M2 (VS and TCS as compute), M3 (TES as vertex shader, indirect indexed draw), M4 (pipeline and command buffer, five stages,
   `patch_list`), M5 (CTS `tessellation.*`, then advertise `tessellationShader`). The M1 self-test is a temporary patch, not part of the driver.
+- Design for M2-M4 (decided 2026-12-09, from reading the code; nothing of it is implemented yet):
+  - FACT, vertex input today: the PDS fetches attributes by DMA and the shader reads them with `load_vtxin_pco`; `pco_nir_pvi` (`pco_nir_pvfio.c`)
+    turns the raw dwords into values with `unpack_from_format`. A compute shader has no PDS vertex fetch.
+  - Software vertex shader (VS as compute): reuse `pco_nir_pvi` with one change, the raw dwords come from a global load at
+    `vertex_buffer_address + stride * index + offset` (the index goes through `poly_nir_load_vertex_id`, as `poly_nir_lower_sw_vs` does), instead of
+    `load_vtxin_pco`. The format conversion is not rewritten. The vertex buffer table (address, stride, per binding) is part of the parameters.
+  - TCS as compute: `poly_nir_lower_tcs` (one workgroup per patch, `tcs_vertices_out` invocations); inputs through the software VS output buffer.
+  - Both shaders are built as internal compute pipelines with the user's pipeline layout, through the existing `pvr_compute_pipeline_compile` path
+    (NIR instead of a SPIR-V stage), so descriptors and push constants work as in a normal compute shader. The tessellator kernel is already done (M1).
+  - Open (UNKNOWN until read): how the addresses behind `load_tess_param_buffer_poly` and `load_vertex_param_buffer_poly` reach a compute shader
+    (candidates: a reserved push constant range after the user range, or shared registers like the precompiled kernels' arguments); the vertex buffer
+    unaligned 32-bit load for 16-bit attribute offsets; `patch_list` in the draw path; indirect indexed draw of the TES (reuse of the culling rewrite).
+  - Rejected alternative: VS in hardware with transform feedback into memory. It reuses the vertex fetch, but the existing xfb path is a PDS stream-out
+    tied to the render and would need a render split before the TCS; the software VS needs only the compute pre-pass that already exists.
 - Image evidence rule (owner, 2026-12-09): every vertex/triangle/tessellation change must be shown as an image, compared with an independent reference
   (lavapipe on the development machine; Intel/NVIDIA hardware tessellation for P17), not only as pixel counts or the gate `glxgears`. Done for culling and
   polygon mode: `docs/images/culling-reference-lavapipe.png` and `docs/images/culling-board-a733.18.png`, 18 cases, 0 differing pixels
