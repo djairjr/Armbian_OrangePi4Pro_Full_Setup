@@ -1,0 +1,1313 @@
+From 8783ec9cc6fb5daae5c9fda33b209e15a3b3a8a7 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 11:07:57 -0300
+Subject: [PATCH] pvr: draw polygon mode LINE and POINT with the kept face
+ clockwise exactly
+
+The ISP draws LINE_FILLED and POINT_FILLED triangles only when they are
+clockwise on screen and the PPP does not cull them, so with front or back
+culling and the kept face clockwise, culled triangles leaked pixels (4 CTS
+cases rasterization.culling.*_line). The facing is computed in window space,
+so only the vertex order can change: reverse the order of every triangle and
+flip the front face, which takes the exact kept-counter-clockwise path. The
+first vertex of each triangle is kept so flat shading is unchanged.
+
+- Non-indexed draws, direct and indirect, list, strip and fan: the vertex PDS
+  program maps the vertex index (PVR_PDS_VERTEX_FLAGS_REVERSE_*), no memory is
+  needed. Strips and fans use a rewritten 16-byte command.
+- Indexed draws and primitive restart: a compute kernel rewrites the draw
+  commands and writes the remapped indices to scratch memory, in a compute
+  sub command that runs before the render (the queue waits for it).
+- The scratch is bounded to 256 MiB: larger draws are rewritten in windows of
+  triangles and groups of draws, each drawn by its own render, so the scratch
+  is reused. The draw index of the first draw of a group is added by the vertex
+  PDS program (PVR_PDS_CONST_MAP_ENTRY_TYPE_DRAW_ID_BASE).
+- Secondary command buffers carry the compute passes and barriers to the
+  primary.
+
+Tested on the board: culled triangle 26 px -> 0 in every draw path, direct
+versus rewritten comparisons without difference (also with one triangle per
+window), 1.5 M triangle indirect draw, gl_DrawID across groups, and
+rasterization.* plus the indirect, restart and secondary draw groups (22602
+cases): no regressions, the 4 culling cases Fail -> Pass.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h            |  29 ++
+ src/imagination/pco/usclib/common.cl          | 189 ++++++++++
+ src/imagination/vulkan/pds/pvr_pds.h          |  23 ++
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c | 148 +++++++-
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 334 +++++++++++++++++-
+ src/imagination/vulkan/pvr_arch_pipeline.c    |  15 +
+ .../vulkan/pvr_arch_query_compute.c           | 154 ++++++++
+ src/imagination/vulkan/pvr_arch_queue.c       |  23 ++
+ src/imagination/vulkan/pvr_cmd_buffer.h       |  63 ++++
+ src/imagination/vulkan/pvr_device.h           |   1 +
+ 10 files changed, 968 insertions(+), 11 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index f9ab51f2e73..e904e9ab1de 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -54,6 +54,35 @@ enum pvr_query_copy_data {
+    _PVR_QUERY_COPY_DATA_COUNT,
+ };
+ 
++/** Reverse-winding indirect rewrite shader data; shared registers. */
++enum pvr_reverse_indirect_data {
++   PVR_REVERSE_INDIRECT_DATA_DRAW_COUNT,
++   PVR_REVERSE_INDIRECT_DATA_IND_LO,
++   PVR_REVERSE_INDIRECT_DATA_IND_HI,
++   PVR_REVERSE_INDIRECT_DATA_IND_STRIDE,
++   /** 1 when the application commands are VkDrawIndexedIndirectCommand. */
++   PVR_REVERSE_INDIRECT_DATA_INDEXED,
++   /** 0: triangle list, 1: triangle strip, 2: triangle fan. */
++   PVR_REVERSE_INDIRECT_DATA_KIND,
++   PVR_REVERSE_INDIRECT_DATA_OUT_CMD_LO,
++   PVR_REVERSE_INDIRECT_DATA_OUT_CMD_HI,
++   PVR_REVERSE_INDIRECT_DATA_OUT_IDX_LO,
++   PVR_REVERSE_INDIRECT_DATA_OUT_IDX_HI,
++   PVR_REVERSE_INDIRECT_DATA_IN_LO,
++   PVR_REVERSE_INDIRECT_DATA_IN_HI,
++   PVR_REVERSE_INDIRECT_DATA_INDEX_SIZE,
++   /** Triangles reserved in the output index buffer for each draw. */
++   PVR_REVERSE_INDIRECT_DATA_REGION_TRIS,
++   /** Total number of invocations of the dispatch. */
++   PVR_REVERSE_INDIRECT_DATA_THREADS,
++   /** 1 when primitive restart applies (indexed strips and fans). */
++   PVR_REVERSE_INDIRECT_DATA_RESTART,
++   /** First reversed triangle written by this pass (window of each draw). */
++   PVR_REVERSE_INDIRECT_DATA_TRI_BEGIN,
++
++   _PVR_REVERSE_INDIRECT_DATA_COUNT,
++};
++
+ /** Query reset shader data; shared registers. */
+ enum pvr_query_reset_data {
+    PVR_QUERY_RESET_DATA_INDEX_COUNT,
+diff --git a/src/imagination/pco/usclib/common.cl b/src/imagination/pco/usclib/common.cl
+index 7bec10b2968..03075746ec9 100644
+--- a/src/imagination/pco/usclib/common.cl
++++ b/src/imagination/pco/usclib/common.cl
+@@ -232,6 +232,195 @@ cs_query_reset_common(void)
+    }
+ }
+ 
++/* Load the index at position pos of an 8/16/32-bit index buffer. */
++static inline uint
++reverse_index_load(uint in_lo, uint in_hi, uint index_size, uint pos)
++{
++   uint2 addr = nir_uadd64_32(in_lo, in_hi, pos * index_size);
++
++   if (index_size == 4)
++      return nir_dma_ld_pco(1, addr);
++
++   /* Load the aligned dword and extract the 8/16-bit index. */
++   uint shift = (addr.x & 3) * 8;
++   uint2 aligned = nir_uadd64_32(addr.x & ~3u, addr.y, 0);
++   uint dword = nir_dma_ld_pco(1, aligned);
++   uint value = dword >> shift;
++
++   return index_size == 2 ? (value & 0xffffu) : (value & 0xffu);
++}
++
++/* Rewrite an array of indirect draws so that the winding of every triangle is
++ * reversed: each application command becomes a VkDrawIndexedIndirectCommand
++ * that reads generated 32-bit indices. Non indexed draws index the fixed
++ * pattern in the output index buffer (first_index 0, vertex offset equal to
++ * firstVertex); indexed draws get their indices remapped here, one region per
++ * draw.
++ */
++static inline uint
++rev_ld32(uint lo, uint hi, uint off)
++{
++   uint2 a = nir_uadd64_32(lo, hi, off);
++   return nir_dma_ld_pco(1, a);
++}
++
++static inline void
++rev_st32(uint lo, uint hi, uint off, uint v)
++{
++   uint2 a = nir_uadd64_32(lo, hi, off);
++   nir_dma_st_pco(false, a, v);
++}
++
++KERNEL(32)
++cs_reverse_indirect_common(void)
++{
++   uint draw_count = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_DRAW_COUNT, 0);
++   uint ind_lo = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_IND_LO, 0);
++   uint ind_hi = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_IND_HI, 0);
++   uint ind_stride = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_IND_STRIDE, 0);
++   uint indexed = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_INDEXED, 0);
++   uint kind = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_KIND, 0);
++   uint ocmd_lo = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_OUT_CMD_LO, 0);
++   uint ocmd_hi = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_OUT_CMD_HI, 0);
++   uint oidx_lo = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_OUT_IDX_LO, 0);
++   uint oidx_hi = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_OUT_IDX_HI, 0);
++   uint in_lo = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_IN_LO, 0);
++   uint in_hi = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_IN_HI, 0);
++   uint index_size = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_INDEX_SIZE, 0);
++   uint region = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_REGION_TRIS, 0);
++   uint threads = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_THREADS, 0);
++   uint restart = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_RESTART, 0);
++   uint tri_begin = nir_load_preamble(1, PVR_REVERSE_INDIRECT_DATA_TRI_BEGIN, 0);
++
++   uint t = query_calc_global_id();
++
++   for (uint d = 0; d < draw_count; ++d) {
++      uint c = d * ind_stride;
++      uint n = rev_ld32(ind_lo, ind_hi, c);
++      uint inst = rev_ld32(ind_lo, ind_hi, c + 4);
++      uint fi = 0, vo, fin;
++
++      if (indexed) {
++         fi = rev_ld32(ind_lo, ind_hi, c + 8);
++         vo = rev_ld32(ind_lo, ind_hi, c + 12);
++         fin = rev_ld32(ind_lo, ind_hi, c + 16);
++      } else {
++         vo = rev_ld32(ind_lo, ind_hi, c + 8);
++         fin = rev_ld32(ind_lo, ind_hi, c + 12);
++      }
++
++      uint tris = (kind == 0) ? n / 3 : ((n >= 3) ? n - 2 : 0);
++      if (indexed) {
++         /* This pass writes the window [tri_begin, tri_begin + region). */
++         tris = tris > tri_begin ? tris - tri_begin : 0;
++         if (tris > region)
++            tris = region;
++      }
++
++      if (t == 0 && !indexed) {
++         /* Non indexed: a VkDrawIndirectCommand for the reversed list; the
++          * vertex index is remapped by the vertex PDS program.
++          */
++         uint o = d * 16;
++         rev_st32(ocmd_lo, ocmd_hi, o, tris * 3);
++         rev_st32(ocmd_lo, ocmd_hi, o + 4, inst);
++         rev_st32(ocmd_lo, ocmd_hi, o + 8, vo);
++         rev_st32(ocmd_lo, ocmd_hi, o + 12, fin);
++      }
++
++      if (t == 0 && indexed && !restart) {
++         uint o = d * 20;
++         rev_st32(ocmd_lo, ocmd_hi, o, tris * 3);
++         rev_st32(ocmd_lo, ocmd_hi, o + 4, inst);
++         rev_st32(ocmd_lo, ocmd_hi, o + 8, d * region * 3);
++         rev_st32(ocmd_lo, ocmd_hi, o + 12, vo);
++         rev_st32(ocmd_lo, ocmd_hi, o + 16, fin);
++      }
++
++      if (indexed && restart) {
++         /* Primitive restart: the segments are only known from the data, so
++          * one invocation walks the indices and emits the valid triangles
++          * compactly; the command is written afterwards.
++          */
++         if (t == 0) {
++            uint rv = index_size == 4 ? 0xffffffffu : (index_size == 2 ? 0xffffu : 0xffu);
++            uint len = 0, a = 0, b = 0, first = 0, count = 0, seen = 0;
++            uint base = d * region * 3;
++
++            for (uint p = 0; p < n && seen < tri_begin + region; ++p) {
++               uint v = reverse_index_load(in_lo, in_hi, index_size, fi + p);
++
++               if (v == rv) {
++                  len = 0;
++                  continue;
++               }
++
++               if (len == 0) {
++                  first = v;
++               } else if (len >= 2) {
++                  uint o0, o1, o2;
++                  if (kind == 1) {
++                     /* Strip triangle (x0, x1, x2) = (a, b, v). */
++                     uint j = len - 2;
++                     o0 = a;
++                     o1 = (j & 1) ? b : v;
++                     o2 = (j & 1) ? v : b;
++                  } else {
++                     /* Fan triangle (b, v) around the first vertex. */
++                     o0 = b; o1 = first; o2 = v;
++                  }
++                  if (seen >= tri_begin) {
++                     uint o = (base + count * 3) * 4;
++                     rev_st32(oidx_lo, oidx_hi, o, o0);
++                     rev_st32(oidx_lo, oidx_hi, o + 4, o1);
++                     rev_st32(oidx_lo, oidx_hi, o + 8, o2);
++                     count++;
++                  }
++                  seen++;
++               }
++
++               a = b;
++               b = v;
++               len++;
++            }
++
++            uint o = d * 20;
++            rev_st32(ocmd_lo, ocmd_hi, o, count * 3);
++            rev_st32(ocmd_lo, ocmd_hi, o + 4, inst);
++            rev_st32(ocmd_lo, ocmd_hi, o + 8, base);
++            rev_st32(ocmd_lo, ocmd_hi, o + 12, vo);
++            rev_st32(ocmd_lo, ocmd_hi, o + 16, fin);
++         }
++         continue;
++      }
++
++      if (indexed) {
++         for (uint k = t; k < tris; k += threads) {
++            uint p0, p1, p2;
++            uint ka = tri_begin + k;
++            if (kind == 0) {
++               p0 = 3 * ka; p1 = 3 * ka + 2; p2 = 3 * ka + 1;
++            } else if (kind == 1) {
++               p0 = ka;
++               p1 = (ka & 1) ? ka + 1 : ka + 2;
++               p2 = (ka & 1) ? ka + 2 : ka + 1;
++            } else {
++               p0 = ka + 1; p1 = 0; p2 = ka + 2;
++            }
++
++            uint v0 = reverse_index_load(in_lo, in_hi, index_size, fi + p0);
++            uint v1 = reverse_index_load(in_lo, in_hi, index_size, fi + p1);
++            uint v2 = reverse_index_load(in_lo, in_hi, index_size, fi + p2);
++
++            uint o = (d * region + k) * 12;
++            rev_st32(oidx_lo, oidx_hi, o, v0);
++            rev_st32(oidx_lo, oidx_hi, o + 4, v1);
++            rev_st32(oidx_lo, oidx_hi, o + 8, v2);
++         }
++      }
++   }
++}
++
+ static inline void
+ load_store_sr(uint block_size_dw,
+                      bool store,
+diff --git a/src/imagination/vulkan/pds/pvr_pds.h b/src/imagination/vulkan/pds/pvr_pds.h
+index f9952cee9a6..64adc743187 100644
+--- a/src/imagination/vulkan/pds/pvr_pds.h
++++ b/src/imagination/vulkan/pds/pvr_pds.h
+@@ -95,6 +95,12 @@ enum pvr_pds_vertex_attrib_program_type {
+    PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASIC,
+    PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASE_INSTANCE,
+    PVR_PDS_VERTEX_ATTRIB_PROGRAM_DRAW_INDIRECT,
++   /* Draw indirect with the winding of every triangle reversed by remapping
++    * the vertex index (see PVR_PDS_VERTEX_FLAGS_REVERSE_*).
++    */
++   PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_LIST,
++   PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_STRIP,
++   PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_FAN,
+    PVR_PDS_VERTEX_ATTRIB_PROGRAM_COUNT
+ };
+ 
+@@ -1011,6 +1017,19 @@ struct pvr_pds_descriptor_program_input {
+ #define PVR_PDS_VERTEX_FLAGS_DRAW_INDEX_REQUIRED BITFIELD_BIT(6U)
+ #define PVR_PDS_VERTEX_FLAGS_VIEW_INDEX_REQUIRED BITFIELD_BIT(7U)
+ 
++/* Draw indirect variants that draw the triangles of a non indexed draw with
++ * the winding reversed: the vertex index of the VDM is mapped to the vertex
++ * of the reversed triangle list that is generated from the application's
++ * topology (the triangle count is rewritten by the caller):
++ *   list:  (3t, 3t+2, 3t+1)
++ *   strip: (t, t+2, t+1) for even t, (t, t+1, t+2) for odd t
++ *   fan:   (t+1, 0, t+2)
++ * Only valid together with PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT.
++ */
++#define PVR_PDS_VERTEX_FLAGS_REVERSE_LIST BITFIELD_BIT(8U)
++#define PVR_PDS_VERTEX_FLAGS_REVERSE_STRIP BITFIELD_BIT(9U)
++#define PVR_PDS_VERTEX_FLAGS_REVERSE_FAN BITFIELD_BIT(10U)
++
+ #define PVR_PDS_VERTEX_DMA_FLAGS_INSTANCE_RATE BITFIELD_BIT(0U)
+ 
+ struct pvr_pds_vertex_dma {
+@@ -1072,6 +1091,10 @@ struct pvr_pds_vertex_primary_program_input {
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_BASE_WORKGROUP (14)
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_COND_RENDER (15)
+ #define PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_STRIDE (16)
++/* Draw index of the first draw of the indirect draw that is emitted (added to
++ * the running draw index of the PDS draw program).
++ */
++#define PVR_PDS_CONST_MAP_ENTRY_TYPE_DRAW_ID_BASE (17)
+ 
+ /* We pack all the following structs tightly into a buffer using += sizeof(x)
+  * offsets, this can lead to data that is not native aligned. Supplying the
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index 9f3d9407897..6d62d9efc74 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -667,6 +667,132 @@ void pvr_pds_generate_vertex_primary_program(
+       base_instance_entry->const_offset = base_instance;
+    }
+ 
++   if (input_program->flags & (PVR_PDS_VERTEX_FLAGS_REVERSE_LIST |
++                               PVR_PDS_VERTEX_FLAGS_REVERSE_STRIP |
++                               PVR_PDS_VERTEX_FLAGS_REVERSE_FAN)) {
++      /* Map the VDM index of the generated triangle list to the vertex of the
++       * application's topology whose winding is reversed (the index holds
++       * base vertex + position, the base vertex is in ptemp 0):
++       *    x = index - base, q = x / 3 (the triangle), m = x % 3,
++       *    list : x' = x + m - 3 * (m >> 1)
++       *    strip: x' = q + m + (1 - (q & 1)) * (m - 3 * (m >> 1))
++       *    fan  : x' = (q + 1 + (m >> 1)) * (1 - (m - 2 * (m >> 1)))
++       * and the index becomes base + x'.
++       */
++      const bool strip = input_program->flags & PVR_PDS_VERTEX_FLAGS_REVERSE_STRIP;
++      const bool fan = input_program->flags & PVR_PDS_VERTEX_FLAGS_REVERSE_FAN;
++      const uint32_t rx = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev x");
++      const uint32_t rq = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev q");
++      const uint32_t rm = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev m");
++      const uint32_t rh = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev h");
++      const uint32_t rk = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev k");
++      const uint32_t rt = pvr_get_temps(&temp_usage, RESERVE_32BIT, "rev t");
++      const uint32_t rp = pvr_get_temps(&temp_usage, RESERVE_64BIT, "rev mad");
++
++#define REV_ADD(sna, s0, s1, d)                                            \
++   PVR_PDS_MODE_TOGGLE(code,                                               \
++                       instruction,                                        \
++                       pvr_pds_inst_encode_add32(0, 0, (sna), (s0), (s1),  \
++                                                 R32TP_T(d)))
++#define REV_SHIFT(src, sh, d)                                              \
++   PVR_PDS_MODE_TOGGLE(code,                                               \
++                       instruction,                                        \
++                       pvr_pds_inst_encode_sftlp32(                        \
++                          1, 0, PVR_ROGUE_PDSINST_LOP_NONE, (src), 0,      \
++                          (uint32_t)(sh) & 0x3fU, R32TP_T(d)))
++#define REV_LIMM(d, v) \
++   PVR_PDS_MODE_TOGGLE(code, instruction, pvr_pds_inst_encode_limm(0, (d), (v), 0))
++#define REV_ZERO_PAIR()                                                    \
++   PVR_PDS_MODE_TOGGLE(code,                                               \
++                       instruction,                                        \
++                       pvr_pds_inst_encode_sftlp64(                        \
++                          0, PVR_ROGUE_PDSINST_LOP_XOR, 1,                 \
++                          R64TP_T(rp >> 1), R64TP_T(rp >> 1), 0,           \
++                          R64TP_T(rp >> 1)))
++#define REV_MUL(a, b)                                                      \
++   PVR_PDS_MODE_TOGGLE(code,                                               \
++                       instruction,                                        \
++                       pvr_rogue_inst_encode_mad(0, 0, 0, R32_T(a),        \
++                                                 R32_T(b),                 \
++                                                 R64_T(rp >> 1),           \
++                                                 R64TP_T(rp >> 1)))
++#define REV_RIGHT(n) (~(uint32_t)(n) + 1U)
++
++      assert(input_program->flags & PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT);
++
++      /* x = index - base. */
++      REV_ADD(1, R32_T(index_id_temp), R32_P(0), rx);
++
++      /* k = 0xAAAAAAAB, q = (x * k) >> 33. */
++      /* LIMM is a 16 bit immediate that may be sign extended: only use
++       * values with bit 15 clear for the low part.
++       */
++      REV_LIMM(rk, 0x2AABU);
++      REV_LIMM(rt, 1U);
++      REV_SHIFT(rt, 15, rt);
++      REV_ADD(0, R32_T(rk), R32_T(rt), rk);
++      REV_LIMM(rt, 0x2AAAU);
++      REV_SHIFT(rt, 16, rt);
++      REV_ADD(0, R32_T(rk), R32_T(rt), rk);
++      REV_LIMM(rt, 1U);
++      REV_SHIFT(rt, 31, rt);
++      REV_ADD(0, R32_T(rk), R32_T(rt), rk);
++      REV_ZERO_PAIR();
++      REV_MUL(rk, rx);
++      REV_SHIFT(rp + 1, REV_RIGHT(1), rq);
++
++      /* m = x - 3q, h = m >> 1. */
++      REV_SHIFT(rq, 1, rt);
++      REV_ADD(0, R32_T(rt), R32_T(rq), rt);
++      REV_ADD(1, R32_T(rx), R32_T(rt), rm);
++      REV_SHIFT(rm, REV_RIGHT(1), rh);
++
++      if (fan) {
++         /* v = q + 1 + h, k2 = 1 - (m - 2h), x' = v * k2. */
++         REV_LIMM(rk, 1U);
++         REV_ADD(0, R32_T(rq), R32_T(rk), rt);
++         REV_ADD(0, R32_T(rt), R32_T(rh), rt);
++         REV_SHIFT(rh, 1, rx);
++         REV_ADD(1, R32_T(rm), R32_T(rx), rx);
++         REV_ADD(1, R32_T(rk), R32_T(rx), rx);
++         REV_ZERO_PAIR();
++         REV_MUL(rt, rx);
++      } else if (strip) {
++         /* d = m - 3h. */
++         REV_SHIFT(rh, 1, rt);
++         REV_ADD(0, R32_T(rt), R32_T(rh), rt);
++         REV_ADD(1, R32_T(rm), R32_T(rt), rk);
++         /* u = 1 - (q & 1). */
++         REV_SHIFT(rq, REV_RIGHT(1), rt);
++         REV_SHIFT(rt, 1, rt);
++         REV_ADD(1, R32_T(rq), R32_T(rt), rt);
++         REV_LIMM(rh, 1U);
++         REV_ADD(1, R32_T(rh), R32_T(rt), rt);
++         REV_ZERO_PAIR();
++         REV_MUL(rt, rk);
++         /* x' = q + m + u * d. */
++         REV_ADD(0, R32_T(rq), R32_T(rm), rk);
++         REV_ADD(0, R32_T(rk), R32_T(rp), rx);
++      } else {
++         /* x' = x + m - 3h. */
++         REV_SHIFT(rh, 1, rt);
++         REV_ADD(0, R32_T(rt), R32_T(rh), rt);
++         REV_ADD(0, R32_T(rx), R32_T(rm), rk);
++         /* x was clobbered above only in the other variants. */
++         REV_ADD(1, R32_T(rk), R32_T(rt), rx);
++      }
++
++      /* index = base + x' (the fan result is the low word of the product). */
++      REV_ADD(0, R32_T(fan ? rp : rx), R32_P(0), index_id_temp);
++
++#undef REV_ADD
++#undef REV_SHIFT
++#undef REV_LIMM
++#undef REV_ZERO_PAIR
++#undef REV_MUL
++#undef REV_RIGHT
++   }
++
+    total_dma_count = ddmad_count;
+ 
+    total_dma_count += doutw_count;
+@@ -1429,7 +1555,25 @@ void pvr_pds_generate_vertex_primary_program(
+       bool last_dma = (++running_dma_count == total_dma_count);
+ 
+       if (input_program->flags & PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT) {
+-         /* Draw index comes from ptemp 3. */
++         /* Draw index comes from ptemp 3, plus the index of the first draw
++          * that the driver emits (an indirect draw can be split in several
++          * parts).
++          */
++         const uint32_t draw_id_temp =
++            pvr_get_temps(&temp_usage, RESERVE_64BIT, "draw id");
++         const uint32_t draw_id_base =
++            pvr_find_constant(const_usage, RESERVE_32BIT, "draw id base");
++         struct pvr_const_map_entry_base_instance *draw_id_entry =
++            pvr_prepare_next_pds_const_map_entry(&entry_write_state,
++                                                 sizeof(*draw_id_entry));
++         draw_id_entry->type = PVR_PDS_CONST_MAP_ENTRY_TYPE_DRAW_ID_BASE;
++         draw_id_entry->const_offset = draw_id_base;
++
++         PVR_PDS_MODE_TOGGLE(code,
++                             instruction,
++                             pvr_pds_inst_encode_add32(
++                                0, 0, 0, R32_P(3), R32_C(draw_id_base),
++                                R32TP_T(draw_id_temp + 1)));
+          PVR_PDS_MODE_TOGGLE(
+             code,
+             instruction,
+@@ -1438,7 +1582,7 @@ void pvr_pds_generate_vertex_primary_program(
+                last_dma,
+                false,
+                R64_C(pvr_write_draw_index_control),
+-               R64_P(1),
++               R64_T(draw_id_temp >> 1),
+                0x2,
+                input_program->draw_index_register,
+                PVR_ROGUE_PDSINST_DOUT_FIELDS_DOUTW_SRC1_DEST_UNIFIED_STORE,
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 9888422fa1b..c633d63e83d 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -28,6 +28,7 @@
+ #include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <vulkan/vulkan.h>
+ 
+@@ -5569,6 +5570,19 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+          break;
+       }
+ 
++      case PVR_PDS_CONST_MAP_ENTRY_TYPE_DRAW_ID_BASE: {
++         const struct pvr_const_map_entry_base_instance *const draw_id_base =
++            (struct pvr_const_map_entry_base_instance *)entries;
++
++         PVR_WRITE(dword_buffer,
++                   state->draw_state.draw_id_base,
++                   draw_id_base->const_offset,
++                   pds_info->data_size_in_dwords);
++
++         entries += sizeof(*draw_id_base);
++         break;
++      }
++
+       case PVR_PDS_CONST_MAP_ENTRY_TYPE_BASE_VERTEX: {
+          const struct pvr_const_map_entry_base_instance *const base_instance =
+             (struct pvr_const_map_entry_base_instance *)entries;
+@@ -6953,7 +6967,8 @@ pvr_update_draw_state(struct pvr_cmd_buffer_state *const state,
+        (state->draw_state.base_instance == 0 &&
+         draw_state->base_instance != 0)) {
+       state->dirty.draw_variant = true;
+-   } else if (state->draw_state.base_instance != draw_state->base_instance) {
++   } else if (state->draw_state.base_instance != draw_state->base_instance ||
++              state->draw_state.draw_id_base != draw_state->draw_id_base) {
+       state->dirty.draw_base_instance = true;
+    }
+ 
+@@ -9036,7 +9051,10 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
+       enum pvr_pds_vertex_attrib_program_type prog_type;
+       const struct pvr_pds_attrib_program *program;
+ 
+-      if (state->draw_state.draw_indirect)
++      if (state->reversed_index.pds_kind)
++         prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_LIST +
++                     (state->reversed_index.pds_kind - 1);
++      else if (state->draw_state.draw_indirect)
+          prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_DRAW_INDIRECT;
+       else if (state->draw_state.base_instance)
+          prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASE_INSTANCE;
+@@ -9204,6 +9222,8 @@ pvr_write_draw_indirect_vdm_stream(struct pvr_cmd_buffer *cmd_buffer,
+ 
+    pvr_cmd_pack(VDMCTRL_INDEX_LIST0)(&word0, list_hdr);
+ 
++   const bool use_elements = (&cmd_buffer->state)->draw_state.draw_indexed;
++
+    pds_prog.support_base_instance = true;
+    pds_prog.arg_buffer = buffer->dev_addr.addr + offset;
+    pds_prog.index_buffer = idx_buffer_addr.addr;
+@@ -9238,7 +9258,7 @@ pvr_write_draw_indirect_vdm_stream(struct pvr_cmd_buffer *cmd_buffer,
+       pds_prog.increment_draw_id = (i != 0);
+       pds_prog.index_list_addr_buffer = dummy_bo->dev_addr.addr;
+ 
+-      if (state->draw_state.draw_indexed) {
++      if (use_elements) {
+          pvr_pds_generate_draw_elements_indirect(&pds_prog,
+                                                  0,
+                                                  PDS_GENERATE_SIZES,
+@@ -9265,7 +9285,7 @@ pvr_write_draw_indirect_vdm_stream(struct pvr_cmd_buffer *cmd_buffer,
+              pds_prog.program.code,
+              PVR_DW_TO_BYTES(pds_prog.program.code_size_aligned));
+ 
+-      if (state->draw_state.draw_indexed) {
++      if (use_elements) {
+          pvr_pds_generate_draw_elements_indirect(
+             &pds_prog,
+             pds_base + pds_prog.program.code_size_aligned,
+@@ -9334,7 +9354,7 @@ pvr_write_draw_indirect_vdm_stream(struct pvr_cmd_buffer *cmd_buffer,
+        * based on the indirect args) and increment by the in-use size of each
+        * dummy block.
+        */
+-      if (!state->draw_state.draw_indexed) {
++      if (!use_elements) {
+          dummy_stream[0] = word0;
+          dummy_stream += 4;
+       } else {
+@@ -9408,7 +9428,14 @@ static void pvr_emit_vdm_index_list_pass(struct pvr_cmd_buffer *cmd_buffer,
+    if (index_offset)
+       list_hdr.index_offset_present = true;
+ 
+-   if (state->draw_state.draw_indexed) {
++   if (state->reversed_index.active) {
++      list_hdr.index_size = pvr_vdmctrl_index_size_from_type(VK_INDEX_TYPE_UINT32);
++      index_buffer_addr = state->reversed_index.addr;
++      if (state->reversed_index.indexed_cmd)
++         index_stride = sizeof(uint32_t);
++      list_hdr.index_addr_present = true;
++      list_hdr.index_base_addrmsb = index_buffer_addr;
++   } else if (state->draw_state.draw_indexed) {
+       list_hdr.index_size =
+          pvr_vdmctrl_index_size_from_type(state->index_buffer_binding.type);
+       index_stride = vk_index_type_to_bytes(state->index_buffer_binding.type);
+@@ -9478,6 +9505,250 @@ static void pvr_emit_vdm_index_list_pass(struct pvr_cmd_buffer *cmd_buffer,
+    pvr_csb_clear_relocation_mark(csb);
+ }
+ 
++/* Bound of the scratch memory used to remap the indices of one draw group. */
++#define PVR_REVERSE_SCRATCH_CAP ((uint64_t)256 << 20)
++
++/* In polygon mode LINE or POINT with the kept face clockwise, the ISP draws the
++ * line/point object of the front word without the PPP being able to cull it,
++ * so culled counter clockwise triangles can leak pixels (see
++ * docs/gpu-polygon-mode-culling.md). The exact path is the one used when the
++ * kept face is counter clockwise. A non-indexed triangle draw is therefore
++ * drawn from a generated index list with every triangle reversed, with the
++ * front face flipped: the visible result is identical (measured pixel for
++ * pixel) and the leaking path is not used. Indirect draws are rewritten by a
++ * compute pass (non indexed lists by the vertex PDS program), indexed draws
++ * are remapped by a compute pass.
++ */
++static bool
++pvr_emit_reversed_winding_draw(struct pvr_cmd_buffer *cmd_buffer,
++                               VkPrimitiveTopology topology,
++                               uint32_t index_offset,
++                               uint32_t first_index,
++                               uint32_t vertex_count,
++                               uint32_t instance_count,
++                               struct pvr_buffer *indirect_buffer,
++                               VkDeviceSize indirect_offset,
++                               uint32_t indirect_count,
++                               uint32_t indirect_stride)
++{
++   struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
++   struct vk_dynamic_graphics_state *const dynamic_state =
++      &cmd_buffer->vk.dynamic_graphics_state;
++
++   if (dynamic_state->rs.rasterizer_discard_enable ||
++       dynamic_state->rs.polygon_mode == VK_POLYGON_MODE_FILL ||
++       state->reversed_index.active)
++      return false;
++
++   if (state->current_sub_cmd->type != PVR_SUB_CMD_TYPE_GRAPHICS ||
++       (state->draw_state.draw_indexed &&
++        !state->index_buffer_binding.buffer))
++      return false;
++
++   if (dynamic_state->rs.cull_mode != VK_CULL_MODE_BACK_BIT &&
++       dynamic_state->rs.cull_mode != VK_CULL_MODE_FRONT_BIT)
++      return false;
++
++   const bool kept_is_front = dynamic_state->rs.cull_mode == VK_CULL_MODE_BACK_BIT;
++   const bool front_is_ccw =
++      dynamic_state->rs.front_face == VK_FRONT_FACE_COUNTER_CLOCKWISE;
++
++   if (kept_is_front == front_is_ccw)
++      return false; /* Kept face is counter clockwise: exact path already. */
++
++   const bool is_indirect = state->draw_state.draw_indirect;
++   const bool indexed = state->draw_state.draw_indexed;
++   const bool restart = indexed && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
++                        dynamic_state->ia.primitive_restart_enable;
++   uint32_t kind;
++
++   switch (topology) {
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
++      kind = 0;
++      break;
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
++      kind = 1;
++      break;
++   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
++      kind = 2;
++      break;
++   default:
++      return false;
++   }
++
++   struct pvr_buffer cmd_source = { 0 };
++   pvr_dev_addr_t src_cmds;
++   uint32_t src_stride, draws;
++
++   if (is_indirect) {
++      src_cmds = PVR_DEV_ADDR_OFFSET(indirect_buffer->dev_addr, indirect_offset);
++      src_stride = indirect_stride;
++      draws = indirect_count;
++   } else {
++      /* The parameters of a direct draw are put in a command so that every
++       * draw takes the same path.
++       */
++      struct pvr_suballoc_bo *cmd_bo;
++      const uint32_t tris = kind == 0 ? vertex_count / 3
++                                      : (vertex_count >= 3 ? vertex_count - 2 : 0);
++      uint32_t cmd[5];
++
++      if (!tris)
++         return false;
++
++      if (indexed) {
++         cmd[0] = vertex_count;
++         cmd[1] = instance_count;
++         cmd[2] = first_index;
++         cmd[3] = index_offset;
++         cmd[4] = state->draw_state.base_instance;
++         src_stride = 20;
++      } else {
++         /* Final command: the vertex PDS program maps the vertices. */
++         cmd[0] = tris * 3;
++         cmd[1] = instance_count;
++         cmd[2] = index_offset;
++         cmd[3] = state->draw_state.base_instance;
++         src_stride = 16;
++      }
++
++      if (pvr_arch_cmd_buffer_upload_general(cmd_buffer, cmd, sizeof(cmd),
++                                             &cmd_bo) != VK_SUCCESS)
++         return false;
++      src_cmds = cmd_bo->dev_addr;
++      draws = 1;
++   }
++
++   const VkFrontFace saved_front_face = dynamic_state->rs.front_face;
++   const struct pvr_cmd_buffer_draw_state saved_draw = state->draw_state;
++
++   /* Emits `count` draws, whose commands are at `cmds`, with the winding
++    * reversed. For indexed draws `idx` holds the remapped indices.
++    */
++#define PVR_EMIT_REVERSED(cmds_addr, cmd_stride, count, idx_addr, id_base)    \
++   do {                                                                       \
++      struct pvr_cmd_buffer_draw_state rewritten_draw = saved_draw;           \
++      cmd_source.dev_addr = (cmds_addr);                                      \
++      rewritten_draw.draw_indirect = true;                                    \
++      rewritten_draw.draw_indexed = indexed;                                  \
++      rewritten_draw.draw_id_base = (id_base);                                \
++      pvr_update_draw_state(state, &rewritten_draw);                          \
++      dynamic_state->rs.front_face = front_is_ccw                             \
++                                        ? VK_FRONT_FACE_CLOCKWISE             \
++                                        : VK_FRONT_FACE_COUNTER_CLOCKWISE;    \
++      BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE);        \
++      if (indexed) {                                                          \
++         state->reversed_index.active = true;                                 \
++         state->reversed_index.indexed_cmd = true;                            \
++         state->reversed_index.addr = (idx_addr);                             \
++      } else {                                                                \
++         state->reversed_index.pds_kind = kind + 1;                           \
++      }                                                                       \
++      state->dirty.draw_variant = true;                                       \
++      if (pvr_validate_draw_state(cmd_buffer) == VK_SUCCESS) {                \
++         pvr_emit_vdm_index_list_pass(cmd_buffer,                             \
++                                      &state->current_sub_cmd->gfx,           \
++                                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,    \
++                                      index_offset, 0, vertex_count,          \
++                                      instance_count, &cmd_source, 0,         \
++                                      (count), (cmd_stride));                 \
++      }                                                                       \
++      pvr_update_draw_state(state, &saved_draw);                              \
++      state->reversed_index.pds_kind = 0;                                     \
++      state->reversed_index.indexed_cmd = false;                              \
++      state->reversed_index.active = false;                                   \
++      state->dirty.draw_variant = true;                                       \
++      dynamic_state->rs.front_face = saved_front_face;                        \
++      BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE);        \
++   } while (0)
++
++   if (!indexed) {
++      pvr_dev_addr_t cmds = src_cmds;
++      uint32_t stride = src_stride;
++
++      /* Strips and fans need the vertex count of the reversed list. */
++      if (is_indirect && kind != 0) {
++         if (pvr_arch_add_reverse_indirect_pass(cmd_buffer, src_cmds,
++                                                src_stride, draws, false,
++                                                kind, (pvr_dev_addr_t){ 0 },
++                                                0, 0, 0, false,
++                                                (pvr_dev_addr_t){ 0 },
++                                                &cmds) != VK_SUCCESS)
++            return false;
++         stride = 16;
++      }
++
++      PVR_EMIT_REVERSED(cmds, stride, draws, ((pvr_dev_addr_t){ 0 }), 0);
++      return true;
++   }
++
++   /* Indexed draws: the GPU writes the remapped indices to scratch memory.
++    * The scratch is bounded: a draw is rewritten in windows of triangles, and
++    * the draws in groups. Every window is drawn by its own render, so the
++    * scratch is reused by the next one.
++    */
++   const struct pvr_buffer *ib = state->index_buffer_binding.buffer;
++   const uint32_t index_size =
++      vk_index_type_to_bytes(state->index_buffer_binding.type);
++   const uint64_t avail =
++      (ib->vk.size - state->index_buffer_binding.offset) / index_size;
++   uint64_t max_tris;
++
++   if (is_indirect) {
++      max_tris = kind == 0 ? avail / 3 : avail;
++   } else {
++      max_tris = kind == 0 ? vertex_count / 3 : vertex_count - 2;
++   }
++
++   if (!max_tris)
++      return false;
++
++   const uint64_t cap = PVR_REVERSE_SCRATCH_CAP;
++   const uint64_t region = MIN2(max_tris, MAX2(cap / 12, 1));
++   const uint64_t windows = DIV_ROUND_UP(max_tris, region);
++   const uint64_t group = MIN2(draws, MAX2(cap / (region * 12), 1));
++   struct pvr_suballoc_bo *scratch_bo;
++
++   if (pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
++                                     cmd_buffer->device->heaps.general_heap,
++                                     group * region * 12,
++                                     &scratch_bo) != VK_SUCCESS)
++      return false;
++
++   const pvr_dev_addr_t in_addr =
++      PVR_DEV_ADDR_OFFSET(ib->dev_addr, state->index_buffer_binding.offset);
++   bool first = true;
++
++   for (uint64_t ds = 0; ds < draws; ds += group) {
++      const uint32_t nd = MIN2(group, draws - ds);
++
++      for (uint64_t w = 0; w < windows; w++) {
++         pvr_dev_addr_t cmds;
++
++         if (!first) {
++            if (pvr_cmd_buffer_insert_mid_frag_barrier_event(
++                   cmd_buffer,
++                   PVR_PIPELINE_STAGE_GEOM_BIT,
++                   PVR_PIPELINE_STAGE_GEOM_BIT) != VK_SUCCESS)
++               return true;
++         }
++         first = false;
++
++         if (pvr_arch_add_reverse_indirect_pass(
++                cmd_buffer,
++                PVR_DEV_ADDR_OFFSET(src_cmds, ds * src_stride),
++                src_stride, nd, true, kind, in_addr, index_size, region,
++                w * region, restart, scratch_bo->dev_addr, &cmds) != VK_SUCCESS)
++            return true;
++
++         PVR_EMIT_REVERSED(cmds, 20, nd, scratch_bo->dev_addr, ds);
++      }
++   }
++#undef PVR_EMIT_REVERSED
++
++   return true;
++}
++
+ /* In polygon mode LINE or POINT the ISP draws the triangles of one winding
+  * with the state that is set up for the draw (see
+  * pvr_setup_isp_faces_and_control), and the triangles of the other winding
+@@ -9501,6 +9772,11 @@ static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
+    struct vk_dynamic_graphics_state *const dynamic_state =
+       &cmd_buffer->vk.dynamic_graphics_state;
+ 
++   if (pvr_emit_reversed_winding_draw(cmd_buffer, topology, index_offset,
++                                      first_index, index_count, instance_count,
++                                      buffer, offset, count, stride))
++      return;
++
+    pvr_emit_vdm_index_list_pass(cmd_buffer, sub_cmd, topology, index_offset,
+                                 first_index, index_count, instance_count,
+                                 buffer, offset, count, stride);
+@@ -10137,8 +10413,16 @@ pvr_execute_graphics_cmd_buffer(struct pvr_cmd_buffer *cmd_buffer,
+    if (list_is_empty(&sec_cmd_buffer->sub_cmds))
+       return VK_SUCCESS;
+ 
+-   first_sec_cmd =
+-      list_first_entry(&sec_cmd_buffer->sub_cmds, struct pvr_sub_cmd, link);
++   first_sec_cmd = NULL;
++   list_for_each_entry (struct pvr_sub_cmd, c, &sec_cmd_buffer->sub_cmds, link) {
++      if (c->type == PVR_SUB_CMD_TYPE_GRAPHICS) {
++         first_sec_cmd = c;
++         break;
++      }
++   }
++
++   if (!first_sec_cmd)
++      return VK_SUCCESS;
+ 
+    /* Kick a render if we have a new base address. */
+    if (primary_sub_cmd->gfx.query_pool && first_sec_cmd->gfx.query_pool &&
+@@ -10167,7 +10451,33 @@ pvr_execute_graphics_cmd_buffer(struct pvr_cmd_buffer *cmd_buffer,
+                         sec_sub_cmd,
+                         &sec_cmd_buffer->sub_cmds,
+                         link) {
+-      /* Only graphics secondary execution supported within a renderpass. */
++      /* Compute passes that prepare the draws of the secondary (reversed
++       * winding index remap) run before the render of the primary.
++       */
++      if (sec_sub_cmd->type == PVR_SUB_CMD_TYPE_COMPUTE ||
++          sec_sub_cmd->type == PVR_SUB_CMD_TYPE_EVENT) {
++         struct pvr_sub_cmd *copy = vk_zalloc(&cmd_buffer->vk.pool->alloc,
++                                              sizeof(*copy),
++                                              8,
++                                              VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
++         if (!copy) {
++            return vk_command_buffer_set_error(&cmd_buffer->vk,
++                                               VK_ERROR_OUT_OF_HOST_MEMORY);
++         }
++
++         copy->type = sec_sub_cmd->type;
++         copy->owned = false;
++         if (sec_sub_cmd->type == PVR_SUB_CMD_TYPE_COMPUTE) {
++            copy->compute = sec_sub_cmd->compute;
++            primary_sub_cmd->gfx.wait_on_index_remap = true;
++         } else {
++            /* Barrier between the renders of a split draw. */
++            copy->event = sec_sub_cmd->event;
++         }
++         list_addtail(&copy->link, &primary_sub_cmd->link);
++         continue;
++      }
++
+       assert(sec_sub_cmd->type == PVR_SUB_CMD_TYPE_GRAPHICS);
+ 
+       if (!sec_sub_cmd->gfx.empty_cmd)
+@@ -10250,6 +10560,12 @@ pvr_execute_graphics_cmd_buffer(struct pvr_cmd_buffer *cmd_buffer,
+          struct pvr_sub_cmd *sec_next =
+             list_entry(sec_sub_cmd->link.next, struct pvr_sub_cmd, link);
+ 
++         /* Events and compute passes of a split draw come in between. */
++         while (sec_next->type != PVR_SUB_CMD_TYPE_GRAPHICS) {
++            sec_next =
++               list_entry(sec_next->link.next, struct pvr_sub_cmd, link);
++         }
++
+          /* This shouldn't be the last sub cmd. There should be a barrier load
+           * subsequent to the barrier store.
+           */
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 0c5ff0665d2..d95cae6a8b8 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -447,6 +447,21 @@ static VkResult pvr_pds_vertex_attrib_programs_create_and_upload(
+          extra_flags = PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT;
+          break;
+ 
++      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_LIST:
++         extra_flags = PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT |
++                       PVR_PDS_VERTEX_FLAGS_REVERSE_LIST;
++         break;
++
++      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_STRIP:
++         extra_flags = PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT |
++                       PVR_PDS_VERTEX_FLAGS_REVERSE_STRIP;
++         break;
++
++      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_REVERSE_FAN:
++         extra_flags = PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT |
++                       PVR_PDS_VERTEX_FLAGS_REVERSE_FAN;
++         break;
++
+       default:
+          UNREACHABLE("Invalid vertex attrib program type.");
+       }
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 64a50a0691e..2ec8d5e3273 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -390,8 +390,20 @@ pvr_arch_device_create_compute_query_programs(struct pvr_device *device)
+    if (result != VK_SUCCESS)
+       goto err_destroy_reset_query_program;
+ 
++   result = pvr_create_compute_query_precomp_program(
++      device,
++      CS_REVERSE_INDIRECT_COMMON,
++      _PVR_REVERSE_INDIRECT_DATA_COUNT,
++      &device->reverse_indirect_shader);
++
++   if (result != VK_SUCCESS)
++      goto err_destroy_copy_timestamp_program;
++
+    return VK_SUCCESS;
+ 
++err_destroy_copy_timestamp_program:
++   pvr_destroy_compute_query_program(device, &device->copy_timestamp_shader);
++
+ err_destroy_reset_query_program:
+    pvr_destroy_compute_query_program(device, &device->reset_queries_shader);
+ 
+@@ -410,6 +422,7 @@ void pvr_arch_device_destroy_compute_query_programs(struct pvr_device *device)
+    pvr_destroy_compute_query_program(device, &device->copy_results_shader);
+    pvr_destroy_compute_query_program(device, &device->reset_queries_shader);
+    pvr_destroy_compute_query_program(device, &device->copy_timestamp_shader);
++   pvr_destroy_compute_query_program(device, &device->reverse_indirect_shader);
+ }
+ 
+ /* TODO: Split this function into per program type functions. */
+@@ -671,3 +684,144 @@ VkResult pvr_arch_add_query_program(struct pvr_cmd_buffer *cmd_buffer,
+ 
+    return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
+ }
++
++/* Run a private compute program as a sub command placed before the graphics
++ * sub command being recorded; the geometry job waits for it.
++ */
++static VkResult
++pvr_add_precompute_pass(struct pvr_cmd_buffer *cmd_buffer,
++                        const struct pvr_compute_query_shader *prog,
++                        const uint32_t *const_buffer,
++                        uint32_t const_dwords,
++                        uint32_t workgroups)
++{
++   struct pvr_device *device = cmd_buffer->device;
++   struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++   struct pvr_sub_cmd *gfx_sub_cmd = state->current_sub_cmd;
++   struct pvr_private_compute_pipeline pipeline = { 0 };
++   struct pvr_suballoc_bo *const_bo;
++   struct pvr_sub_cmd *compute;
++   VkResult result;
++
++   assert(gfx_sub_cmd && gfx_sub_cmd->type == PVR_SUB_CMD_TYPE_GRAPHICS);
++
++   result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
++                                               const_buffer,
++                                               PVR_DW_TO_BYTES(const_dwords),
++                                               &const_bo);
++   if (result != VK_SUCCESS)
++      return result;
++
++   pipeline.const_shared_regs_count = const_dwords;
++   pipeline.const_buffer_addr = const_bo->dev_addr;
++   pipeline.pds_code_offset = prog->pds_prim_code.code_offset;
++   pipeline.pds_data_offset = prog->pds_prim_code.data_offset;
++   pipeline.pds_shared_update_code_offset = prog->pds_sec_code.code_offset;
++   pipeline.pds_data_size_dw = prog->primary_data_size_dw;
++   pipeline.pds_temps_used = prog->primary_num_temps;
++   pipeline.coeff_regs_count = 3;
++   pipeline.unified_store_regs_count = 8;
++   pipeline.workgroup_size.width = ROGUE_MAX_INSTANCES_PER_TASK;
++   pipeline.workgroup_size.height = 1;
++   pipeline.workgroup_size.depth = 1;
++
++   result = pvr_write_compute_query_pds_data_section(cmd_buffer, prog, &pipeline);
++   if (result != VK_SUCCESS)
++      return result;
++
++   compute = vk_zalloc(&cmd_buffer->vk.pool->alloc,
++                       sizeof(*compute),
++                       8,
++                       VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
++   if (!compute)
++      return vk_command_buffer_set_error(&cmd_buffer->vk,
++                                         VK_ERROR_OUT_OF_HOST_MEMORY);
++
++   compute->type = PVR_SUB_CMD_TYPE_COMPUTE;
++   compute->owned = true;
++   pvr_csb_init(device, PVR_CMD_STREAM_TYPE_COMPUTE, &compute->compute.control_stream);
++
++   state->current_sub_cmd = compute;
++   {
++      const uint32_t wg[PVR_WORKGROUP_DIMENSIONS] = { workgroups, 1, 1 };
++      pvr_arch_compute_update_shared_private(cmd_buffer, &compute->compute, &pipeline);
++      pvr_arch_compute_update_kernel_private(cmd_buffer, &compute->compute, &pipeline, wg);
++      pvr_arch_compute_generate_fence(cmd_buffer, &compute->compute, false);
++   }
++   result = pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
++   state->current_sub_cmd = gfx_sub_cmd;
++   if (result != VK_SUCCESS)
++      return result;
++
++   list_addtail(&compute->link, &gfx_sub_cmd->link);
++
++   compute->compute.wait_on_all_previous = true;
++   gfx_sub_cmd->gfx.wait_on_index_remap = true;
++
++   return VK_SUCCESS;
++}
++
++/* Rewrite an array of application indirect draws (see cs_reverse_indirect).
++ * Returns the generated VkDrawIndexedIndirectCommand array and, for indexed
++ * draws, the generated index buffer (one region of region_tris triangles per
++ * draw).
++ */
++VkResult
++pvr_arch_add_reverse_indirect_pass(struct pvr_cmd_buffer *cmd_buffer,
++                                   pvr_dev_addr_t ind_addr,
++                                   uint32_t ind_stride,
++                                   uint32_t draw_count,
++                                   bool indexed,
++                                   uint32_t kind,
++                                   pvr_dev_addr_t in_addr,
++                                   uint32_t index_size,
++                                   uint32_t region_tris,
++                                   uint32_t tri_begin,
++                                   bool restart,
++                                   pvr_dev_addr_t idx_scratch,
++                                   pvr_dev_addr_t *out_cmds)
++{
++   struct pvr_suballoc_bo *cmds_bo;
++   uint32_t cb[_PVR_REVERSE_INDIRECT_DATA_COUNT];
++   VkResult result;
++
++   result = pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
++                                          cmd_buffer->device->heaps.general_heap,
++                                          (uint64_t)draw_count * (indexed ? 20 : 16),
++                                          &cmds_bo);
++   if (result != VK_SUCCESS)
++      return result;
++
++   /* Enough invocations to cover the largest window, bounded. */
++   const uint32_t want = indexed ? MIN2(MAX2(region_tris, 1), 16384) : 1;
++   const uint32_t wgs = DIV_ROUND_UP(want, 32);
++
++   cb[PVR_REVERSE_INDIRECT_DATA_DRAW_COUNT] = draw_count;
++   cb[PVR_REVERSE_INDIRECT_DATA_IND_LO] = ind_addr.addr & 0xffffffff;
++   cb[PVR_REVERSE_INDIRECT_DATA_IND_HI] = ind_addr.addr >> 32;
++   cb[PVR_REVERSE_INDIRECT_DATA_IND_STRIDE] = ind_stride;
++   cb[PVR_REVERSE_INDIRECT_DATA_INDEXED] = indexed;
++   cb[PVR_REVERSE_INDIRECT_DATA_KIND] = kind;
++   cb[PVR_REVERSE_INDIRECT_DATA_OUT_CMD_LO] = cmds_bo->dev_addr.addr & 0xffffffff;
++   cb[PVR_REVERSE_INDIRECT_DATA_OUT_CMD_HI] = cmds_bo->dev_addr.addr >> 32;
++   cb[PVR_REVERSE_INDIRECT_DATA_OUT_IDX_LO] = idx_scratch.addr & 0xffffffff;
++   cb[PVR_REVERSE_INDIRECT_DATA_OUT_IDX_HI] = idx_scratch.addr >> 32;
++   cb[PVR_REVERSE_INDIRECT_DATA_IN_LO] = in_addr.addr & 0xffffffff;
++   cb[PVR_REVERSE_INDIRECT_DATA_IN_HI] = in_addr.addr >> 32;
++   cb[PVR_REVERSE_INDIRECT_DATA_INDEX_SIZE] = index_size;
++   cb[PVR_REVERSE_INDIRECT_DATA_REGION_TRIS] = region_tris;
++   cb[PVR_REVERSE_INDIRECT_DATA_THREADS] = wgs * 32;
++   cb[PVR_REVERSE_INDIRECT_DATA_RESTART] = restart;
++   cb[PVR_REVERSE_INDIRECT_DATA_TRI_BEGIN] = tri_begin;
++
++   result = pvr_add_precompute_pass(cmd_buffer,
++                                    &cmd_buffer->device->reverse_indirect_shader,
++                                    cb,
++                                    _PVR_REVERSE_INDIRECT_DATA_COUNT,
++                                    wgs);
++   if (result != VK_SUCCESS)
++      return result;
++
++   *out_cmds = cmds_bo->dev_addr;
++   return VK_SUCCESS;
++}
+diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
+index f70802977c4..52eb934d85e 100644
+--- a/src/imagination/vulkan/pvr_arch_queue.c
++++ b/src/imagination/vulkan/pvr_arch_queue.c
+@@ -854,6 +854,17 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
+                break;
+          }
+ 
++         if (sub_cmd->gfx.wait_on_index_remap) {
++            struct pvr_sub_cmd_event_barrier barrier = {
++               .wait_for_stage_mask = PVR_PIPELINE_STAGE_COMPUTE_BIT,
++               .wait_at_stage_mask = PVR_PIPELINE_STAGE_GEOM_BIT,
++            };
++
++            result = pvr_process_event_cmd_barrier(device, queue, &barrier);
++            if (result != VK_SUCCESS)
++               break;
++         }
++
+          if (sub_cmd->gfx.wait_on_previous_transfer) {
+             struct pvr_sub_cmd_event_barrier barrier = {
+                .wait_for_stage_mask = PVR_PIPELINE_STAGE_TRANSFER_BIT,
+@@ -904,6 +915,18 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
+       }
+ 
+       case PVR_SUB_CMD_TYPE_COMPUTE:
++         if (sub_cmd->compute.wait_on_all_previous) {
++            struct pvr_sub_cmd_event_barrier barrier = {
++               .wait_for_stage_mask = PVR_PIPELINE_STAGE_ALL_BITS |
++                                      PVR_PIPELINE_STAGE_QUERY_BIT,
++               .wait_at_stage_mask = PVR_PIPELINE_STAGE_COMPUTE_BIT,
++            };
++
++            result = pvr_process_event_cmd_barrier(device, queue, &barrier);
++            if (result != VK_SUCCESS)
++               break;
++         }
++
+          result = pvr_process_compute_cmd(device, queue, &sub_cmd->compute);
+          break;
+ 
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 52c22deae5c..4852f93d9e4 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -220,6 +220,11 @@ struct pvr_sub_cmd_gfx {
+ 
+    bool wait_on_previous_transfer;
+ 
++   /* A compute pass that remaps the index buffer of a draw (reversed winding)
++    * runs before this sub command: the geometry job waits for it.
++    */
++   bool wait_on_index_remap;
++
+    bool has_depth_feedback;
+ 
+    uint32_t view_mask;
+@@ -246,6 +251,9 @@ struct pvr_sub_cmd_compute {
+    bool uses_barrier;
+ 
+    bool pds_sw_barrier_requires_clearing;
++
++   /* Wait for every earlier job before this one (index remap pass). */
++   bool wait_on_all_previous;
+ };
+ 
+ struct pvr_sub_cmd_transfer {
+@@ -427,6 +435,7 @@ struct pvr_deferred_cs_command {
+ struct pvr_cmd_buffer_draw_state {
+    uint32_t base_instance;
+    uint32_t base_vertex;
++   uint32_t draw_id_base;
+    bool draw_indirect;
+    bool draw_indexed;
+ };
+@@ -500,6 +509,24 @@ struct pvr_cmd_buffer_state {
+       VkIndexType type;
+    } index_buffer_binding;
+ 
++   /* State of a triangle draw that is drawn with the winding reversed (see
++    * pvr_emit_reversed_winding_draw): either from a generated index list
++    * (indexed draws) or through the vertex PDS program that maps the vertices.
++    */
++   struct {
++      bool active;
++      pvr_dev_addr_t addr;
++      /* The indirect commands are VkDrawIndexedIndirectCommand with 32-bit
++       * indices read from addr.
++       */
++      bool indexed_cmd;
++
++      /* 1 + kind (list, strip, fan) when a non indexed draw is drawn with the
++       * vertex PDS program that reverses the winding, else 0.
++       */
++      uint32_t pds_kind;
++   } reversed_index;
++
+    /* Array size of barriers_needed is based on number of sync pipeline
+     * stages.
+     */
+@@ -773,6 +800,24 @@ VkResult
+ 
+ #   define pvr_arch_add_query_program PVR_PER_ARCH(add_query_program)
+ 
++VkResult
++   PVR_PER_ARCH(add_reverse_indirect_pass)(struct pvr_cmd_buffer *cmd_buffer,
++                                           pvr_dev_addr_t ind_addr,
++                                           uint32_t ind_stride,
++                                           uint32_t draw_count,
++                                           bool indexed,
++                                           uint32_t kind,
++                                           pvr_dev_addr_t in_addr,
++                                           uint32_t index_size,
++                                           uint32_t region_tris,
++                                           uint32_t tri_begin,
++                                           bool restart,
++                                           pvr_dev_addr_t idx_scratch,
++                                           pvr_dev_addr_t *out_cmds);
++
++#   define pvr_arch_add_reverse_indirect_pass \
++      PVR_PER_ARCH(add_reverse_indirect_pass)
++
+ void PVR_PER_ARCH(reset_graphics_dirty_state)(
+    struct pvr_cmd_buffer *const cmd_buffer,
+    bool start_geom);
+@@ -819,6 +864,24 @@ VkResult
+ 
+ #   define pvr_arch_add_query_program PVR_PER_ARCH(add_query_program)
+ 
++VkResult
++   PVR_PER_ARCH(add_reverse_indirect_pass)(struct pvr_cmd_buffer *cmd_buffer,
++                                           pvr_dev_addr_t ind_addr,
++                                           uint32_t ind_stride,
++                                           uint32_t draw_count,
++                                           bool indexed,
++                                           uint32_t kind,
++                                           pvr_dev_addr_t in_addr,
++                                           uint32_t index_size,
++                                           uint32_t region_tris,
++                                           uint32_t tri_begin,
++                                           bool restart,
++                                           pvr_dev_addr_t idx_scratch,
++                                           pvr_dev_addr_t *out_cmds);
++
++#   define pvr_arch_add_reverse_indirect_pass \
++      PVR_PER_ARCH(add_reverse_indirect_pass)
++
+ void PVR_PER_ARCH(reset_graphics_dirty_state)(
+    struct pvr_cmd_buffer *const cmd_buffer,
+    bool start_geom);
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index b5e7d5c2beb..d9861347857 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -85,6 +85,7 @@ struct pvr_device {
+    struct pvr_compute_query_shader reset_queries_shader;
+    struct pvr_compute_query_shader copy_results_shader;
+    struct pvr_compute_query_shader copy_timestamp_shader;
++   struct pvr_compute_query_shader reverse_indirect_shader;
+ 
+    /* Timestamp buffer shared by all timestamp query pools: the firmware writes
+     * CLOCK_MONOTONIC nanoseconds into 64-bit slots; a slot is 0 until written.
+-- 
+2.55.0
+

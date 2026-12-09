@@ -6,6 +6,8 @@ Labels: **FACT** = measured on the board or read in a file; **INFERENCE** = deri
 
 Related: [gpu-open-driver.md](gpu-open-driver.md) (driver status), [testing.md](testing.md) (CTS results).
 
+Need to Check: The Navigation Rendering Techniques Whitepaper document contains an explanation about vertices and triangles. Check at /srv/OrangePi4Pro/ref/powervr-sdk/powervr-graphics.github.io/Documentation/Whitepapers/ Points 3.1.1 and 3.1.2
+
 ## 1. The defect
 
 `fillModeNonSolid` is implemented (series patch 0022). Four CTS cases fail:
@@ -116,3 +118,112 @@ Not found anywhere (UNKNOWN):
 - Open: analyse `s20_B_cw`; find a documented or measurable way to make the TA cull these object types; ask the
   Imagination developer forum a question built only from the facts above (not posted yet).
 - Not part of this page: diagnostic `PVR_*` environment hooks in the working tree must never be packaged.
+
+## 8. CR_PPP_CTRL sweep (2026-12-09)
+
+Method: temporary env hook in `pvr_arch_job_render.c` (`PVR_PPPCTRL_OR/ANDN/PRINT`, never to be committed or packaged)
+that modifies the `CR_PPP_CTRL` word (base value 0x202) before it is written to the firmware stream. Board run with
+the rebuilt library through a private ICD JSON, `poly8`, W=64, triangle sizes s=6/10/14 (kit geometry).
+
+- FACT (positive control): `OR 0xC0` (`bfcull1_disable` + `bfcull2_disable`) makes a fill triangle that must be culled
+  appear (676 px). The register write reaches the hardware, and both back-face cull blocks must be off together to
+  change fill culling (each alone changes nothing).
+- FACT: the leak reproduces (case B, cw, back, line: 28/35/26 px for s=6/10/14). `bfcull_restrict_clip`, `opengl`,
+  `fccull_disable`, `oscull_disable`, `socull_disable`, `bfcull2_disable` and clearing `flush_mode` do not change it.
+- FACT: `bfcull1_disable` alone removes the leak (0 px), but it also removes the correctly kept CW triangle in line
+  mode (A cw line: 28 -> 0 and 68 -> 0). Fill modes and the ccw configuration are unchanged. So it is not a fix.
+- INFERENCE (untested): in the cw configuration the first back-face block participates in how LINE_FILLED objects are
+  presented to the ISP (all line primitives vanish without it), i.e. the leak path depends on that block's output.
+- Also FACT: the full Native_SDK history (254 commits, all tags) has no example using polygon mode LINE/POINT.
+
+Matrix (2026-12-09, same session): case cw/line/back, s=14, A = kept CW triangle (expected 68 px), B = culled CCW
+triangle (expected 0). Second temporary hook `PVR_CULLMODE_OVR` overrides the PPP `cullmode`.
+
+- FACT: with `bfcull1` enabled, A=68 and B=26 for every `cullmode` (NO_CULLING, CULL_CW, CULL_CCW). The PPP cull mode
+  has no effect on LINE_FILLED objects in the front word, in either direction. This confirms the code comment that the
+  PPP does not cull these objects, and means no PPP knob removes the leak.
+- FACT: with `bfcull1` disabled, A=0 and B=0 for every `cullmode`, including NO_CULLING. So `bfcull1` is not acting as
+  a cull for these objects; the front-word line path needs it. `bfcull2` has no effect. The ccw configuration (line
+  object in the back word) is unaffected by `bfcull1_disable`.
+- INFERENCE (untested): leaked pixels are not removed by any PPP stage; the only exact path is the one the driver
+  already uses for CCW-kept (line object in the back word, solid front word culled by the PPP).
+
+Winding-reversal experiment (2026-12-09, `poly8`, W=64, triangle sizes 6/10/14/20):
+- FACT: the kept-CW case drawn with reversed vertex order and the opposite `frontFace` (so it takes the exact
+  kept-CCW path: line object in the back word) produces a pixel-identical image (`cmp` on the PGM) to the current
+  kept-CW path (28/48/68/97 px), and the culled triangle in that form gives 0 px (earlier measurements:
+  `A ccw line` = 0, `B ccw line` = 28/68). So reversing the winding removes the leak without changing correct output.
+- FACT: `ppp.xml`, `ipf.xml`, `cr.xml` and `vdm.xml` have no winding-reverse bit. The VDM topology enum has no
+  reversed variants; the only control found is `flatshade_control` (provoking vertex).
+- UNKNOWN: how to reverse the winding of every primitive type in the driver (list, strip, fan, indexed,
+  indirect). The viewport mirror does not work because the HW computes the winding in screen space.
+
+Winding reversal in the driver (2026-12-09):
+- First step (non-indexed, non-indirect TRIANGLE_LIST/STRIP/FAN draws in polygon mode LINE/POINT with front/back
+  culling and the kept face clockwise, drawn from a generated TRI_LIST index list with every triangle reversed and
+  the front face flipped, `pvr_emit_reversed_winding_draw`); all draw types are covered below.
+- FACT: the 16 quad cases (strip/fan x cull x frontFace): culled = 0 px, kept = 254 px for line (4 for point), same as
+  the kept-CCW path. CTS `dEQP-VK.rasterization.*` plus `*front_face*` (15267 cases) on the test library versus the
+  installed library: the only differences are the 4 `rasterization.culling.{back_triangle_fan_reverse,
+  back_triangle_strip_reverse,front_triangle_fan,front_triangle_strip}_line` cases, Fail -> Pass. No regressions.
+- FACT: facing follows the sign of the viewport. With a negative viewport height and unchanged vertices, the kept and
+  culled triangles swap (A: 247+33 px -> 0, B: 0 -> 247+33), and the driver does not compensate. Facing is a function
+  of window-space positions, so no coordinate transform that keeps the image can reverse the winding; the vertex
+  order of each triangle has to change.
+- FACT: the generated list needs the vertex count, which direct non-indexed draws have at record time. Indexed draws
+  take their indices from a buffer whose content only exists on the GPU (it can be written by an earlier transfer or
+  compute command in the same submission), so remapping it needs a GPU pass; indirect draws also take the count
+  from a GPU buffer. These two paths are covered by the GPU passes described below.
+
+Reversed winding for every draw type (2026-12-09, working tree). All paths use the same rule: reverse the vertex order
+of each triangle (the first vertex is kept, so flat shading is unchanged) and flip the front face, so the kept-CW
+case takes the exact kept-CCW path. Reversed order per triangle t: list `(3t, 3t+2, 3t+1)`; strip `(t, t+2, t+1)`
+for even t and `(t, t+1, t+2)` for odd t; fan `(t+1, 0, t+2)`.
+- Non-indexed draws (direct and indirect, list/strip/fan) are drawn as a reversed triangle list as an indirect draw,
+  and the vertex index is mapped by the vertex PDS program (`PVR_PDS_VERTEX_FLAGS_REVERSE_LIST/STRIP/FAN`,
+  `pvr_pds_generate_vertex_primary_program`): with `x = index - base`, `q = x / 3` computed as
+  `(x * 0xAAAAAAAB) >> 33`, `m = x - 3q`, the mapped index is `base + x'` with `x' = x + m - 3(m>>1)` (list),
+  `q + m + (1 - (q&1)) * (m - 3(m>>1))` (strip) or `(q + 1 + (m>>1)) * (1 - (m - 2(m>>1)))` (fan). No memory is
+  needed, so there is no size limit. A triangle list keeps the application's commands; strips and fans need a
+  16-byte command with `3 * (n - 2)` vertices, written by the GPU kernel for indirect draws and on the CPU for direct
+  draws.
+- Indexed draws (direct and indirect) and primitive restart: the indices of the application live in a buffer whose
+  content only exists on the GPU, and a PDS program cannot chain a fetched index into the attribute DMAs (DMA results
+  go to the USC, not to PDS registers), so a compute kernel (`cs_reverse_indirect_common`, `pco/usclib/common.cl`)
+  reads the application's commands and writes a `VkDrawIndexedIndirectCommand` array plus a scratch index buffer
+  with the reversed triangles. With primitive restart on a strip or fan, one invocation walks the indices of the
+  draw (the segments are only known from the data) and writes the valid triangles compactly with the new count.
+- The kernel is a compute sub-command inserted before the graphics sub-command (`pvr_add_precompute_pass`,
+  `pvr_arch_query_compute.c`); the queue makes it wait for all earlier jobs and the geometry job wait for it
+  (`pvr_arch_queue.c`, `wait_on_index_remap`, `wait_on_all_previous`). In a secondary command buffer inside a render
+  pass the compute passes and the barrier events are carried to the primary and linked before the primary's
+  graphics sub-command (`pvr_execute_graphics_cmd_buffer`).
+- Bounded memory: the scratch is `min(draws * region, cap)` with a 256 MiB cap (`PVR_REVERSE_SCRATCH_CAP`; during
+  the tests it was lowered to 0 through a temporary environment variable, since removed). When the draws need more, a draw is rewritten in windows of triangles and the draws in groups.
+  Every window is drawn by its own render (the existing mid-render split with a store/load of the render,
+  `pvr_cmd_buffer_insert_mid_frag_barrier_event`), and the kernel of the next window waits for all earlier jobs, so
+  the scratch is reused. The draw index (`gl_DrawID`) of the first draw of a group is added by the vertex PDS
+  program (`PVR_PDS_CONST_MAP_ENTRY_TYPE_DRAW_ID_BASE`, `draw_state.draw_id_base`). Restart windows skip the
+  triangles before the window while walking.
+- A buffer written by an earlier subpass of the same render pass is seen: a dependency between subpasses that is not
+  framebuffer-local (any dependency whose destination is `DRAW_INDIRECT` or `VERTEX_INPUT`) sets `flush_on_dep`
+  (`pvr_arch_pass.c`) and `pvr_arch_hw_pass.c` does not merge those subpasses into one render, so the kernel of the
+  later subpass runs after the earlier one. Writes to such a buffer inside one render do not reach the draws of the
+  same render in any case, because the geometry of the whole render runs before its fragments.
+- FACT (board): culled triangle B 26 px -> 0 and kept A 52+16 px in all paths (direct, indexed, indirect, indexed
+  indirect, secondary command buffer). Direct versus rewritten comparisons on the test harness (`poly.c` in the kit):
+  192 indexed-indirect triangle cases (u16/u32, firstIndex 0/2/5, firstVertex 0/3, instances 1/2, drawCount 1/2),
+  the strip/fan quads, 144 non-indexed cases (list/strip/fan, cull x frontFace, firstVertex 0/3, instances 1/2,
+  drawCount 1/3), primitive restart (strip and fan, cull x frontFace x viewport sign, direct and indirect, primary
+  and secondary), no difference. The same set with the scratch cap at 0 (temporary knob) (one triangle per window, one draw per
+  group, so every draw is split into its own renders), no difference; `gl_DrawID` with two draws split into separate
+  groups: draw 1 reads id 1 (a single draw reads id 0). An indirect draw of 1.5 M triangles (4.5 M vertices, above
+  the former 1 M cap) equals the direct draw; 4 M identical triangles time out in the same way with the direct and
+  the indirect path (workload, not the remap).
+- FACT (CTS, final library, no knob): `rasterization.*` plus the indirect, primitive restart and secondary draw groups,
+  22 602 cases on the test library versus the installed one: 2957 Pass / 19 645 NotSupported against 2953 Pass / 4 Fail /
+  19 645 NotSupported; the only differences are the 4 culling cases, Fail -> Pass. Committed as Mesa `8783ec9cc6f`, series
+  patch 0026.
+- The first attempt of the mapping failed for strips and fans only from the second triangle on: `LIMM` is a 16-bit
+  immediate that is sign extended, so `0xAAAAAAAB` built as `0xAAAB | 0xAAAA << 16` was wrong and `q` was 0 for
+  x >= 3. The constant is now built from 16-bit immediates with bit 15 clear.

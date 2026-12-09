@@ -68,8 +68,15 @@ limits of the hardware.
   keeps the state unchanged when culling keeps the clockwise face. CTS `rasterization.culling.*`,
   `line_continuity.*` and `polygon_as_*`: 55 cases, 40 pass, 11 not supported (polygon-as-large-points with mesh,
   geometry or tessellation shaders, and `culling.primitive_id`), 4 fail: `culling.{front,back}_triangle_{strip,fan}`
-  `[_reverse]_line`. **Open, cause not found:** when culling keeps the clockwise face, a culled counter clockwise
-  triangle in line mode is drawn in part. Measured on the board with a stand-alone program (not the CTS; 64, 96 and 128
+  `[_reverse]_line`. **Fixed on 2026-12-09 (series patch 0026):** the cause inside the ISP/Tiler is still unknown
+  (measurements below), but the leak is avoided completely: when culling keeps the clockwise face, the driver reverses
+  the vertex order of every triangle and flips the front face, so the draw takes the exact counter clockwise path.
+  This covers direct, indirect and indexed draws, primitive restart and secondary command buffers (the vertex PDS
+  program maps the vertices of non-indexed draws, a compute pass remaps indexed ones, with bounded memory). CTS
+  `rasterization.*` and the indirect, restart and secondary draw groups (22 602 cases): the 4 cases pass, no
+  regressions. Earlier measurements on the leak, kept for the record:
+  when culling keeps the clockwise face, a culled counter clockwise
+  triangle in line mode was drawn in part. Measured on the board with a stand-alone program (not the CTS; 64, 96 and 128
   pixel images, `cull=back`, `frontFace=clockwise`, 20 triangles): some triangles are culled completely (0 pixels), others
   leave 17 to 100 pixels. The leaked pixels are always on the true outline of the triangle, never outside it, and
   always form the part of the outline inside an axis aligned rectangle; where the set is cut on the side of larger x,

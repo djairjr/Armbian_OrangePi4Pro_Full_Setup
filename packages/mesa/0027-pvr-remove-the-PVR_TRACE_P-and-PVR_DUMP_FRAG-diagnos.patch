@@ -1,0 +1,56 @@
+From be3fcea11127f06f9356460dcd6eac342a837ee7 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 11:38:50 -0300
+Subject: [PATCH] pvr: remove the PVR_TRACE_P and PVR_DUMP_FRAG diagnostic
+ hooks
+
+Diagnostic output used during the descriptor and render submit investigations;
+not meant for the packaged driver.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c           |  6 ------
+ .../vulkan/winsys/powervr/pvr_drm_job_render.c         | 10 ----------
+ 2 files changed, 16 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index c633d63e83d..60286fe5fe7 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -6368,12 +6368,6 @@ static VkResult pvr_setup_descriptor_mappings(
+                pvr_binding_desc_offset(bl_binding, index) +
+                use->extra * sizeof(uint32_t);
+ 
+-            if (getenv("PVR_TRACE_P"))
+-               fprintf(stderr,
+-                       "PTRACE draw stage=%d use=%u set=%u bind=%u idx=%u/%u addr=%llx\n",
+-                       stage, special_buff_entry->buffer_index, use->desc_set,
+-                       use->binding, index, bl_binding->descriptor_count,
+-                       (unsigned long long)state_addr);
+ 
+             PVR_WRITE(qword_buffer,
+                       state_addr,
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
+index 18a294c6c13..65acf249f77 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
+@@ -585,16 +585,6 @@ VkResult pvr_drm_winsys_render_submit(
+    /* Frag job */
+ 
+    if (submit_info->has_fragment_job) {
+-      if (getenv("PVR_DUMP_FRAG")) {
+-         static int dumped;
+-         if (dumped++ == (int)strtol(getenv("PVR_DUMP_FRAG"), NULL, 0)) {
+-            const uint32_t *w = (const uint32_t *)&frag_state->fw_stream[0];
+-            fprintf(stderr, "FRAGSTREAM len=%u\n", (unsigned)frag_state->fw_stream_len);
+-            for (unsigned i = 0; i < frag_state->fw_stream_len / 4; i++)
+-               fprintf(stderr, "FS %03x: %08x\n", i * 4, w[i]);
+-            fprintf(stderr, "FRAGSTREAM-END\n");
+-         }
+-      }
+       jobs_args[args.jobs.count++] = (struct drm_pvr_job) {
+          .type = DRM_PVR_JOB_TYPE_FRAGMENT,
+          .cmd_stream = (__u64)&frag_state->fw_stream[0],
+-- 
+2.55.0
+
