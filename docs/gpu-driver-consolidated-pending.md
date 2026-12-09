@@ -80,6 +80,43 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 | P13 | Reproducible Cedar image (no files copied from a running board) | n/a | PENDING | `vendor/` and `tools/` dependencies |
 | P14 | Port the patches to official Mesa (`mesa-official`, `a733-on-official`) | n/a | PENDING, after P1 | PDS programs moved to `pdsc`, `args.buffer[...]`; the new PDS entries and draw-indirect variants of P15 must be ported too |
 
+### 2.2.1 P17 tessellation (and P9-E geometry shader): analysis of 2026-12-09
+
+- Current state (FACT): `tessellationShader = false` (`pvr_physical_device.c:262`); the pipeline creation hits `UNREACHABLE("Unsupported stage.")` for
+  tessellation and geometry stages (`pvr_arch_pipeline.c:4592`). 7 188 of the 18 228 NotSupported cases of the small-types CTS sample are tessellation.
+- Contract: VS -> TCS (per output control point, with barriers) -> fixed tessellator (isolines, triangles, quads; spacing, ordering, level up to 64)
+  -> TES per generated vertex -> rasterization of the generated primitives; `patch_list` input of up to 32 control points.
+- Hardware (FACT, DDK 1.18): `RGX_FEATURE_TESSELLATION` is defined only in Volcanic configs (27, 30, 35); none of the 33 Rogue configs defines it, and
+  `rgxconfig_km_36.V.104.183.h` lists `COMPUTE`, `COMPUTE_OVERLAP`, 1 cluster. The VDM does take patches as input: `PATCH_LIST` topology and a 5-bit
+  `patch_count` (1..32 indices) in `csbgen/rogue/vdm.xml`, which matches `maxTessellationPatchSize` 32. So the feature is not a hardware block of this
+  BVNC; it must be implemented by lowering to compute. That is a design, not a hardware limit.
+- Reference (FACT, in the local tree): `src/poly` is a generic compute lowering library: `cl/tessellator.h` (the tessellator), `cl/tessellation.cl`,
+  `nir/poly_nir_lower_tess.c` (TCS to compute, TES to vertex shader), `nir/poly_nir_lower_gs.c` and `cl/geometry.cl` (geometry shader), `cl/restart.h`,
+  `prim.h`. Asahi (`src/asahi/libagx`) uses it. The same library covers the geometry shader (P9-E), so P17 and P9-E share one framework.
+- What the driver already has that this needs (FACT, from the culling work): the compute pass inserted before a render (`pvr_add_precompute_pass`),
+  indirect indexed draw rewriting, bounded scratch memory in windows, a mid-render split with a barrier, an OpenCL kernel path in `pco/usclib`.
+- `libpoly` is hardware neutral: besides Asahi it is used by KosmicKrisp (Vulkan on Metal). It is built only when `with_poly` is true
+  (`meson.build:1047`: Asahi, `with_asahi_vk`, KosmicKrisp); `with_imagination_vk` is not in that list, so the first change is one line there.
+  PCO already builds an OpenCL library through `mesa_clc` (`pco/usclib/meson.build`); the NIR lowerings of `libpoly_nir` call `libpoly` functions
+  (`poly_tcs_out_address`, `poly_load_tess_coord`, ...) that some drivers must provide for their own addressing.
+- Milestones: M0 build `poly` for Imagination and compile `tessellator.h` through the PCO OpenCL path; M1 one triangle patch (level 4) as a compute dispatch
+  on the board against a CPU reference; M2 TCS and VS as compute; M3 TES as vertex shader with the generated index buffer as an indirect indexed draw
+  (reusing the culling infrastructure); M4 pipeline and command buffer plumbing for five stages and `patch_list`; M5 CTS `tessellation.*` and advertise.
+- M0 result (FACT, 2026-12-09): with `with_poly` enabled and `usclib/tess.cl` added, `pco_clc` does not finish (killed at 120 s) and prints
+  `Unsupported alu instruction: b2i8` in a loop. The tessellator keeps `bool` values in structs and arrays, which NIR lowers to 8-bit. The 8-bit
+  lowering is the P1 work, which is still uncommitted in the development tree and absent from the clean `mesa-tess` worktree. So **P17 depends on P1**:
+  finish and commit P1 (8-bit ALU/`b2i8`), bring it into `mesa-tess`, then repeat M0. Also: building with `ninja -j6` in the container was killed by the
+  OOM killer (28 GB resident in `ninja`); use `-j1` for the link steps.
+- Image evidence rule (owner, 2026-12-09): every vertex/triangle/tessellation change must be shown as an image, compared with an independent reference
+  (lavapipe on the development machine; Intel/NVIDIA hardware tessellation for P17), not only as pixel counts or the gate `glxgears`. Done for culling and
+  polygon mode: `docs/images/culling-reference-lavapipe.png` and `docs/images/culling-board-a733.18.png`, 18 cases, 0 differing pixels
+  (board library md5 f64954d8..., the packaged one). Still to be done as images: strip/fan winding, primitive restart, indexed and indirect draws, and the
+  tessellation scenes (quad to circle by level, triangle by barycentric colour, isolines, three partitionings).
+- Open (UNKNOWN until tested): whether PCO compiles `poly` OpenCL (`tessellator.h` uses float math, loops, structs) and the NIR lowerings; how the five
+  pipeline stages and their inter-stage buffers map onto the PVR pipeline objects and descriptors.
+- First experiment: compile `tessellator.h` through the PCO OpenCL path and run one triangle patch (level 4) as a compute dispatch on the board, comparing
+  the generated indices and barycentric coordinates against a CPU reference.
+
 ### 2.3 Gaps found in the documents that CLAUDE.md does not list
 
 Owner decision (2026-12-09): nothing is out of scope. These items are part of the work, with the same method and
@@ -95,6 +132,18 @@ P16-P22. Sizes are from the 476/1 350-case samples, so they are lower bounds.
 | P20 | `conditional_rendering`, `pipelineStatisticsQuery`, `inheritedQueries`, `sampler minmax`, `protectedMemory`, `shaderFloat64`, sparse features, most `extendedDynamicState3*` members | false/absent |
 | P21 | Formats: blending on some formats (179 cases), `D16_UNORM_S8_UINT` (32), 3-component 16-bit vertex formats (17) | check against the documents before any hardware claim |
 | P22 | Runtime defects: first pipeline compile is synchronous; `rmmod powervr` hangs; timestamps in secondary command buffers use the CPU clock and transfer jobs carry no slots; depth bias is not applied in line/point mode, `polygonModePointSize` and `FRONT_AND_BACK` are open | inventory section 5, culling doc |
+
+Found on 2026-12-09 in the NotSupported reasons of the small-types CTS groups (27 k cases; reasons recorded by the runner,
+counted per unique case), not listed in `CLAUDE.md`:
+
+| ID | Item | Cases in that sample |
+|---|---|---|
+| P23 | `longVector` (shader long vector extension) | 2 286 |
+| P24 | `VK_KHR_shader_untyped_pointers` | 66 |
+| P25 | `VK_KHR_variable_pointers` | 1 |
+
+Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStoresAndAtomics` 2 813, `maintenance9` 2 024,
+`shaderFloat16` 160, `shaderFloat64` 96. With the small types gate on, Int8/Int16/storage groups gave Pass and 0 Fail.
 
 ### 2.4 Administrative and board items (not driver work)
 
