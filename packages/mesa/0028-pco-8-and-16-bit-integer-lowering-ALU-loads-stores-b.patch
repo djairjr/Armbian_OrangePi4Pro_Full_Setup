@@ -1,0 +1,677 @@
+From 0e0dd871d13edfd70bfeca2c4af637e4f587d4c5 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 16:53:20 -0300
+Subject: [PATCH 28/30] pco: 8 and 16-bit integer lowering (ALU, loads, stores,
+ b2i8/b2i16)
+
+Compiler support only. The Vulkan features stay off; the test gate in
+pvr_physical_device.c is not part of this commit.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_map.py      |  36 ++++++
+ src/imagination/pco/pco_nir.c       | 183 +++++++++++++++++++++++++++-
+ src/imagination/pco/pco_nir_io.c    |  27 ++++
+ src/imagination/pco/pco_ops.py      |   3 +
+ src/imagination/pco/pco_schedule.c  |   2 +
+ src/imagination/pco/pco_trans_nir.c | 171 ++++++++++++++++++++++++--
+ 6 files changed, 410 insertions(+), 12 deletions(-)
+
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index 68c451d4e28..42102e6873f 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -2888,6 +2888,42 @@ group_map(O_ST32,
+    ]
+ )
+ 
++group_map(O_ST16,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'be'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', False),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', 1)
++   ]),
++   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_16BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
++   srcs=[
++      ('s[0]', ('backend', SRC(0)), 's0'),
++      ('s[3]', ('backend', SRC(4)), 's3')
++   ]
++)
++
++group_map(O_ST8,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'be'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', False),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', 1)
++   ]),
++   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_8BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
++   srcs=[
++      ('s[0]', ('backend', SRC(0)), 's0'),
++      ('s[3]', ('backend', SRC(4)), 's3')
++   ]
++)
++
+ group_map(O_ST32_REGBL,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'be'),
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index e9177b78a12..eb9ec5e2966 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -461,6 +461,65 @@ static inline bool is_inline_ubo(unsigned desc_set,
+    return binding_data->is_inline_ubo;
+ }
+ 
++/**
++ * 8- and 16-bit integer ALU operations are performed in 32 bits (the backend
++ * keeps these values in 32-bit registers and only knows 32-bit arithmetic).
++ * Conversions, moves, packs and field extractions are left alone: the
++ * translation handles them.
++ */
++static unsigned pco_lower_bit_size_cb(const nir_instr *instr,
++                                      UNUSED void *data)
++{
++   if (instr->type != nir_instr_type_alu)
++      return 0;
++
++   const nir_alu_instr *alu = nir_instr_as_alu(instr);
++
++   switch (alu->op) {
++   case nir_op_mov:
++   case nir_op_vec2:
++   case nir_op_vec3:
++   case nir_op_vec4:
++   case nir_op_vec5:
++   case nir_op_vec8:
++   case nir_op_vec16:
++   case nir_op_i2i8:
++   case nir_op_i2i16:
++   case nir_op_i2i32:
++   case nir_op_u2u8:
++   case nir_op_u2u16:
++   case nir_op_u2u32:
++   case nir_op_extract_u8:
++   case nir_op_extract_i8:
++   case nir_op_extract_u16:
++   case nir_op_extract_i16:
++   case nir_op_unpack_32_2x16_split_x:
++   case nir_op_unpack_32_2x16_split_y:
++   case nir_op_pack_32_2x16_split:
++      return 0;
++
++   default:
++      break;
++   }
++
++   bool small = alu->def.bit_size == 8 || alu->def.bit_size == 16;
++   const nir_op_info *info = &nir_op_infos[alu->op];
++   for (unsigned i = 0; i < info->num_inputs; i++) {
++      unsigned bits = nir_src_bit_size(alu->src[i].src);
++      small |= bits == 8 || bits == 16;
++   }
++
++   /* Only integer (and boolean-producing) operations: float16 is separate. */
++   if (!small || nir_alu_type_get_base_type(info->output_type) == nir_type_float)
++      return 0;
++
++   for (unsigned i = 0; i < info->num_inputs; i++)
++      if (nir_alu_type_get_base_type(info->input_types[i]) == nir_type_float)
++         return 0;
++
++   return 32;
++}
++
+ /**
+  * Splits 64-bit global loads and stores into 32-bit ones. The translation to PCO
+  * only handles 32-bit data (the asserts that said so are compiled out in release
+@@ -488,6 +547,40 @@ static bool lower_global_64bit_cb(nir_builder *b,
+    }
+ 
+    nir_def *val = is_load ? &intr->def : intr->src[0].ssa;
++
++   /* 8- and 16-bit accesses, one component at a time: a load reads the
++    * containing word and extracts the field, a store is a scalar store. */
++   if (val->bit_size == 8 || val->bit_size == 16) {
++      const unsigned bits = val->bit_size;
++      const unsigned bytes = bits / 8;
++      const unsigned num = val->num_components;
++      const enum gl_access_qualifier acc = nir_intrinsic_access(intr);
++
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *base = nir_pack_64_2x32(b, is_load ? intr->src[0].ssa : intr->src[1].ssa);
++      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
++
++      for (unsigned i = 0; i < num; i++) {
++         nir_def *a = nir_iadd_imm(b, base, i * bytes);
++         if (is_load) {
++            nir_def *word_addr = nir_unpack_64_2x32(b, nir_iand_imm(b, a, ~3ull));
++            nir_def *word = nir_load_global_2x32(b, 1, 32, word_addr, .access = acc, .align_mul = 4, .align_offset = 0);
++            nir_def *shift = nir_ishl_imm(b, nir_iand_imm(b, nir_u2u32(b, a), 3), 3);
++            comps[i] = nir_u2uN(b, nir_iand_imm(b, nir_ushr(b, word, shift), BITFIELD_MASK(bits)), bits);
++         } else {
++            if (!(nir_intrinsic_write_mask(intr) & BITFIELD_BIT(i)))
++               continue;
++            nir_store_global_2x32(b, nir_channel(b, val, i), nir_unpack_64_2x32(b, a), .write_mask = 0x1, .access = acc, .align_mul = bytes, .align_offset = 0);
++         }
++      }
++
++      if (is_load)
++         nir_def_replace(&intr->def, nir_vec(b, comps, num));
++      else
++         nir_instr_remove(&intr->instr);
++      return true;
++   }
++
+    if (val->bit_size != 64)
+       return false;
+ 
+@@ -560,12 +653,18 @@ pco_mem_access_size_align_cb(nir_intrinsic_op intrin,
+ {
+    const uint32_t align = nir_combined_align(align_mul, align_offset);
+ 
+-   if ((bytes & 1) || align == 1)
+-      bit_size = 8;
+-   else if ((bytes & 2) || align == 2)
+-      bit_size = 16;
+-   else
++   /* 32-bit words whenever the chunk is a whole number of aligned words;
++    * otherwise 16- or 8-bit accesses one component at a time (vectors of
++    * 8- and 16-bit components, such as a u8vec3, are not stored correctly). */
++   if (bytes >= 4 && align >= 4) {
+       bit_size = 32;
++   } else if (bytes >= 2 && align >= 2) {
++      bit_size = 16;
++      bytes = 2;
++   } else {
++      bit_size = 8;
++      bytes = 1;
++   }
+ 
+    return (nir_mem_access_size_align){
+       .num_components = MIN2(bytes / (bit_size / 8), 4),
+@@ -574,6 +673,56 @@ pco_mem_access_size_align_cb(nir_intrinsic_op intrin,
+    };
+ }
+ 
++/**
++ * Shared memory is made of 32-bit words. 8- and 16-bit accesses read the
++ * containing word and extract the field; writes clear the field and or the new
++ * value in with two atomics, so that neighbouring fields written by other
++ * invocations are not lost.
++ */
++static bool lower_small_shared_cb(nir_builder *b,
++                                  nir_intrinsic_instr *intr,
++                                  UNUSED void *cb_data)
++{
++   bool is_load = intr->intrinsic == nir_intrinsic_load_shared;
++   bool is_store = intr->intrinsic == nir_intrinsic_store_shared;
++   if (!is_load && !is_store)
++      return false;
++
++   unsigned bits = is_load ? intr->def.bit_size : nir_src_bit_size(intr->src[0]);
++   if (bits != 8 && bits != 16)
++      return false;
++
++   unsigned ncomps = is_load ? intr->def.num_components
++                             : nir_src_num_components(intr->src[0]);
++   nir_src *offset_src = is_load ? &intr->src[0] : &intr->src[1];
++
++   b->cursor = nir_before_instr(&intr->instr);
++
++   nir_def *comps[NIR_MAX_VEC_COMPONENTS];
++   for (unsigned c = 0; c < ncomps; c++) {
++      nir_def *off = nir_iadd_imm(b, offset_src->ssa, c * (bits / 8));
++      nir_def *word_off = nir_iand_imm(b, off, ~3u);
++      nir_def *shift = nir_ishl_imm(b, nir_iand_imm(b, off, 3), 3);
++
++      if (is_load) {
++         nir_def *word = nir_load_shared(b, 1, 32, word_off, .base = 0, .align_mul = 4, .align_offset = 0);
++         nir_def *val = nir_iand_imm(b, nir_ushr(b, word, shift), BITFIELD_MASK(bits));
++         comps[c] = nir_u2uN(b, val, bits);
++      } else {
++         nir_def *v = nir_channel(b, intr->src[0].ssa, c);
++         nir_def *v32 = nir_iand_imm(b, nir_u2u32(b, v), BITFIELD_MASK(bits));
++         nir_def *mask = nir_ishl(b, nir_imm_int(b, BITFIELD_MASK(bits)), shift);
++         nir_shared_atomic(b, 32, word_off, nir_inot(b, mask), .base = 0, .atomic_op = nir_atomic_op_iand);
++         nir_shared_atomic(b, 32, word_off, nir_ishl(b, v32, shift), .base = 0, .atomic_op = nir_atomic_op_ior);
++      }
++   }
++
++   if (is_load)
++      nir_def_rewrite_uses(&intr->def, nir_vec(b, comps, ncomps));
++   nir_instr_remove(&intr->instr);
++   return true;
++}
++
+ static bool should_vectorize_mem_cb(unsigned align_mul,
+                                     unsigned align_offset,
+                                     unsigned bit_size,
+@@ -606,6 +755,17 @@ static bool should_vectorize_mem_cb(unsigned align_mul,
+    if (!nir_num_components_valid(num_components))
+       return false;
+ 
++   /* 8- and 16-bit accesses are emitted one component at a time (see
++    * pco_mem_access_size_align_cb): a merged vector of them would be stored
++    * wrongly. */
++   if (bit_size < 32)
++      return false;
++
++   /* The vectorizer may widen two small neighbours into one 32-bit access:
++    * it must still start on a word boundary. */
++   if (nir_combined_align(align_mul, align_offset) < 4)
++      return false;
++
+    if (low->intrinsic == nir_intrinsic_load_ubo) {
+       const pco_common_data *common = data;
+       unsigned desc_set;
+@@ -690,6 +850,16 @@ static bool should_vectorize_mem_early_cb(unsigned align_mul,
+    if (!nir_num_components_valid(num_components))
+       return false;
+ 
++   /* 8- and 16-bit accesses are done one component at a time or as a single
++    * naturally aligned word: do not merge them into vectors that are wider
++    * than a word or that are not aligned to their own size. */
++   if (bit_size < 32) {
++      unsigned bytes = num_components * (bit_size / 8);
++      if (bytes > 4 || bytes == 3 ||
++          nir_combined_align(align_mul, align_offset) < bytes)
++         return false;
++   }
++
+    if (low->intrinsic == nir_intrinsic_load_ubo) {
+       const pco_common_data *common = data;
+ 
+@@ -751,6 +921,7 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
+       NIR_PASS(progress, nir, nir_opt_peephole_select, &peep_opts);
+ 
+       NIR_PASS(progress, nir, nir_opt_phi_precision);
++      NIR_PASS(progress, nir, nir_lower_bit_size, pco_lower_bit_size_cb, NULL);
+       NIR_PASS(progress, nir, nir_lower_alu);
+       NIR_PASS(progress, nir, pco_nir_lower_alu);
+       NIR_PASS(progress, nir, nir_lower_pack);
+@@ -1227,6 +1398,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+                .callback = pco_mem_access_size_align_cb,
+             });
+ 
++   NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_small_shared_cb, nir_metadata_control_flow, NULL);
++
+    NIR_PASS(_,
+             nir,
+             nir_lower_io_to_scalar,
+diff --git a/src/imagination/pco/pco_nir_io.c b/src/imagination/pco/pco_nir_io.c
+index 66d4a7a6971..ec14ea13e74 100644
+--- a/src/imagination/pco/pco_nir_io.c
++++ b/src/imagination/pco/pco_nir_io.c
+@@ -114,6 +114,33 @@ lower_io(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+       return true;
+    }
+ 
++   /* 8- and 16-bit push constants: load the containing 32-bit word and
++    * extract the field. */
++   if (intr->intrinsic == nir_intrinsic_load_push_constant &&
++       (intr->def.bit_size == 8 || intr->def.bit_size == 16)) {
++      unsigned bits = intr->def.bit_size;
++      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
++      for (unsigned c = 0; c < intr->def.num_components; ++c) {
++         nir_def *byte_off = nir_iadd_imm(b, offset_src->ssa, c * (bits / 8));
++         nir_def *word = nir_load_push_constant(b,
++                                                1,
++                                                32,
++                                                nir_ushr_imm(b, byte_off, 2),
++                                                .base = 0,
++                                                .range = nir_intrinsic_range(intr),
++                                                .align_mul = 4,
++                                                .align_offset = 0);
++         nir_def *shift = nir_ishl_imm(b, nir_iand_imm(b, byte_off, 3), 3);
++         nir_def *val = nir_ushr(b, word, shift);
++         comps[c] = nir_u2uN(b, nir_iand_imm(b, val, BITFIELD_MASK(bits)), bits);
++      }
++
++      nir_def_rewrite_uses(&intr->def,
++                           nir_vec(b, comps, intr->def.num_components));
++      nir_instr_remove(&intr->instr);
++      return true;
++   }
++
+    /* Byte offset to DWORD offset. */
+    nir_src_rewrite(offset_src, nir_ushr_imm(b, offset_src->ssa, 2));
+ 
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index 5cf735359f0..cd7e869d744 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -510,6 +510,9 @@ O_UADD_SAT = hw_op('uadd_sat', OM_ALU, 1, 3)
+ O_TSTZ = hw_op('tstz', OM_ALU + [OM_TST_TYPE_MAIN], 2, 1, [], [[RM_ELEM]])
+ O_ST32 = hw_op('st32', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+ O_ST32_REGBL = hw_op('st32.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
++# Sub-word stores: same encoding as st32 with the data size field set to 8 or 16 bits.
++O_ST16 = hw_op('st16', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
++O_ST8 = hw_op('st8', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+ 
+ # [vec3 for store], [data, offset, base_addr_lo, base_addr_hi]
+ O_SPILL = hw_op('spill', OM_ALU_RPT1, 1, 4)
+diff --git a/src/imagination/pco/pco_schedule.c b/src/imagination/pco/pco_schedule.c
+index ecd54be672c..379cd0d2d88 100644
+--- a/src/imagination/pco/pco_schedule.c
++++ b/src/imagination/pco/pco_schedule.c
+@@ -102,6 +102,8 @@ bool pco_schedule(pco_shader *shader)
+                b = pco_builder_create(func, pco_cursor_after_instr(instr));
+ 
+                if ((instr->op == PCO_OP_ST32 ||
++                    instr->op == PCO_OP_ST16 ||
++                    instr->op == PCO_OP_ST8 ||
+                     instr->op == PCO_OP_ST32_REGBL) &&
+                    pco_instr_get_idf(instr)) {
+                   pco_ref addr = pco_ref_chans(instr->src[3], 2);
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 72a849c3197..2420a6b5b1e 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -34,6 +34,7 @@ typedef struct _trans_ctx {
+    mesa_shader_stage stage; /** Shader stage. */
+    enum pco_cf_node_flag flag; /** Implementation-defined control-flow flag. */
+    bool ftz32b;
++   bool rtz16; /** Shader requests round-to-zero for fp16 conversions. */
+    bool olchk;
+ 
+    BITSET_WORD *float_types; /** NIR SSA float vars. */
+@@ -88,7 +89,12 @@ static void split_dest_comps(trans_ctx *tctx, pco_instr *instr, pco_ref dest)
+  */
+ static inline pco_ref pco_ref_nir_def(const nir_def *def)
+ {
+-   return pco_ref_ssa(def->index, def->bit_size, def->num_components);
++   /* 8- and 16-bit values live in 32-bit registers (the register allocator
++    * only knows 32-bit values); the access size is taken from the NIR
++    * intrinsic when the value is stored.
++    */
++   unsigned bits = (def->bit_size == 8 || def->bit_size == 16) ? 32 : def->bit_size;
++   return pco_ref_ssa(def->index, bits, def->num_components);
+ }
+ 
+ /**
+@@ -1468,7 +1474,7 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
+                                      pco_ref addr_src)
+ {
+    unsigned chans = pco_ref_get_chans(data_src);
+-   unsigned bits = pco_ref_get_bits(data_src);
++   unsigned bits = nir_src_bit_size(intr->src[0]);
+ 
+    pco_ref addr_data_comps[3] = {
+       [2] = data_src,
+@@ -1481,7 +1487,7 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
+    pco_ref addr_data = pco_ref_new_ssa_addr_data(tctx->func, chans);
+    pco_vec(&tctx->b, addr_data, ARRAY_SIZE(addr_data_comps), addr_data_comps);
+ 
+-   pco_ref data_comp = pco_ref_new_ssa(tctx->func, bits, chans);
++   pco_ref data_comp = pco_ref_new_ssa(tctx->func, pco_ref_get_bits(data_src), chans);
+    pco_comp(&tctx->b, data_comp, addr_data, pco_ref_val16(2));
+ 
+    switch (bits) {
+@@ -1494,6 +1500,24 @@ static pco_instr *trans_store_global(trans_ctx *tctx,
+                       pco_ref_null(),
+                       .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
+ 
++   case 16:
++      return pco_st16(&tctx->b,
++                      data_comp,
++                      pco_ref_drc(PCO_DRC_0),
++                      pco_ref_imm8(chans),
++                      addr_data,
++                      pco_ref_null(),
++                      .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
++
++   case 8:
++      return pco_st8(&tctx->b,
++                      data_comp,
++                      pco_ref_drc(PCO_DRC_0),
++                      pco_ref_imm8(chans),
++                      addr_data,
++                      pco_ref_null(),
++                      .mcu_cache_mode_st = get_st_cache_mode(intr, tctx));
++
+    default:
+       break;
+    }
+@@ -1579,7 +1603,7 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
+    const pco_common_data *common = &tctx->shader->data.common;
+ 
+    unsigned chans = pco_ref_get_chans(data_src);
+-   unsigned bits = pco_ref_get_bits(data_src);
++   unsigned bits = nir_src_bit_size(intr->src[0]);
+ 
+    bool is_dynidx = !nir_src_is_const(intr->src[1]);
+    uint32_t packed_desc;
+@@ -1704,6 +1728,26 @@ static pco_instr *trans_store_buffer(trans_ctx *tctx,
+                       .mcu_cache_mode_st = get_st_cache_mode(intr, tctx)
+                   );
+ 
++   case 16:
++      return pco_st16(&tctx->b,
++                      data_comp,
++                      pco_ref_drc(PCO_DRC_0),
++                      pco_ref_imm8(chans),
++                      addr_data,
++                      pco_ref_null(),
++                      .mcu_cache_mode_st = get_st_cache_mode(intr, tctx)
++                  );
++
++   case 8:
++      return pco_st8(&tctx->b,
++                      data_comp,
++                      pco_ref_drc(PCO_DRC_0),
++                      pco_ref_imm8(chans),
++                      addr_data,
++                      pco_ref_null(),
++                      .mcu_cache_mode_st = get_st_cache_mode(intr, tctx)
++                  );
++
+    default:
+       break;
+    }
+@@ -3879,7 +3923,10 @@ trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
+    switch (op) {
+    /* b2* ops are just sels. */
+    case nir_op_b2f32:
++   case nir_op_b2i8:
++   case nir_op_b2i16:
+    case nir_op_b2i32:
++      dest = pco_ref_bits(dest, 32);
+       return pco_bcsel(&tctx->b,
+                        dest,
+                        src,
+@@ -3891,7 +3938,9 @@ trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
+    case nir_op_f2f16_rtz:
+       assert(pco_ref_get_bits(src) == 32);
+ 
+-      roundzero = (op != nir_op_f2f16_rtne);
++      /* A plain f2f16 follows the shader's rounding mode; the default is RTE,
++       * as advertised in shaderRoundingModeRTEFloat16. */
++      roundzero = op == nir_op_f2f16_rtz || (op == nir_op_f2f16 && tctx->rtz16);
+       pck_fmt = PCO_PCK_FMT_F16F16;
+       unpck = false;
+ 
+@@ -3910,18 +3959,29 @@ trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
+       src = pco_ref_bits(src, 32);
+       break;
+ 
++   /* 8- and 16-bit results live in the low bits of a 32-bit register. */
++   case nir_op_f2i8:
++   case nir_op_f2i16:
++   case nir_op_f2u8:
++   case nir_op_f2u16:
+    case nir_op_f2i32:
+    case nir_op_f2i32_rtne:
+    case nir_op_f2u32:
+       roundzero = (op != nir_op_f2i32_rtne);
+-      pck_fmt = (op == nir_op_f2u32) ? PCO_PCK_FMT_U32 : PCO_PCK_FMT_S32;
++      pck_fmt = (op == nir_op_f2u32 || op == nir_op_f2u8 ||
++                 op == nir_op_f2u16)
++                   ? PCO_PCK_FMT_U32
++                   : PCO_PCK_FMT_S32;
+       unpck = false;
++      dest = pco_ref_bits(dest, 32);
+       break;
+ 
+    /* Just consume/treat as 32-bit for now. */
+    /* TODO: support non-32 bit vars. */
++   case nir_op_i2i8:
+    case nir_op_i2i16:
+    case nir_op_i2i32:
++   case nir_op_u2u8:
+    case nir_op_u2u16:
+    case nir_op_u2u32:
+       dest = pco_ref_bits(dest, 32);
+@@ -3951,6 +4011,34 @@ trans_conv(trans_ctx *tctx, nir_op op, pco_ref dest, pco_ref src)
+                           .roundzero = roundzero);
+ }
+ 
++
++/**
++ * \brief Extracts a field of an 8- or 16-bit value held in a 32-bit register.
++ *
++ * 8- and 16-bit values live in the low bits of 32-bit registers and the upper
++ * bits are undefined, so widening conversions must extract the field.
++ */
++static pco_instr *trans_small_extract(trans_ctx *tctx,
++                                      bool is_signed,
++                                      pco_ref dest,
++                                      pco_ref src,
++                                      unsigned offset,
++                                      unsigned width)
++{
++   pco_ref off = pco_ref_new_ssa32(tctx->func);
++   pco_ref wid = pco_ref_new_ssa32(tctx->func);
++   pco_movi32(&tctx->b, off, pco_ref_imm(offset, PCO_BITS_32, PCO_DTYPE_UNSIGNED));
++   pco_movi32(&tctx->b, wid, pco_ref_imm(width, PCO_BITS_32, PCO_DTYPE_UNSIGNED));
++
++   pco_ref bfe = pco_ref_new_ssa32(tctx->func);
++   if (is_signed)
++      pco_ibfe(&tctx->b, bfe, src, off, wid);
++   else
++      pco_ubfe(&tctx->b, bfe, src, off, wid);
++
++   return pco_bcsel(&tctx->b, dest, wid, bfe, pco_zero);
++}
++
+ /**
+  * \brief Translates a NIR alu instruction into PCO.
+  *
+@@ -4242,6 +4330,43 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+       instr = pco_ftb(&tctx->b, dest, src[0]);
+       break;
+ 
++   case nir_op_extract_u8:
++   case nir_op_extract_i8:
++   case nir_op_extract_u16:
++   case nir_op_extract_i16: {
++      /* Field index is constant for the extractions NIR generates when it
++       * lowers memory accesses. */
++      assert(nir_src_is_const(alu->src[1].src));
++      unsigned width = (alu->op == nir_op_extract_u8 ||
++                        alu->op == nir_op_extract_i8) ? 8 : 16;
++      bool is_signed = alu->op == nir_op_extract_i8 ||
++                       alu->op == nir_op_extract_i16;
++      unsigned idx = nir_src_as_uint(alu->src[1].src);
++      instr = trans_small_extract(tctx, is_signed, dest, src[0], idx * width, width);
++      break;
++   }
++
++   case nir_op_pack_32_2x16_split: {
++      /* Insert y at bit 16 of x; the upper bits of x are undefined and get
++       * overwritten. */
++      pco_ref off = pco_ref_new_ssa32(tctx->func);
++      pco_ref wid = pco_ref_new_ssa32(tctx->func);
++      pco_movi32(&tctx->b, off, pco_ref_imm(16, PCO_BITS_32, PCO_DTYPE_UNSIGNED));
++      pco_movi32(&tctx->b, wid, pco_ref_imm(16, PCO_BITS_32, PCO_DTYPE_UNSIGNED));
++      pco_ref bfi = pco_ref_new_ssa32(tctx->func);
++      pco_bfi(&tctx->b, bfi, src[0], src[1], off, wid);
++      instr = pco_bcsel(&tctx->b, dest, wid, bfi, src[0]);
++      break;
++   }
++
++   case nir_op_unpack_32_2x16_split_x:
++      instr = pco_mov(&tctx->b, dest, src[0]);
++      break;
++
++   case nir_op_unpack_32_2x16_split_y:
++      instr = trans_small_extract(tctx, false, dest, src[0], 16, 16);
++      break;
++
+    case nir_op_ibitfield_extract: {
+       pco_ref bfe = pco_ref_new_ssa32(tctx->func);
+       pco_ibfe(&tctx->b, bfe, src[0], src[1], src[2]);
+@@ -4272,7 +4397,13 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+       break;
+ 
+    case nir_op_b2f32:
++   case nir_op_b2i8:
++   case nir_op_b2i16:
+    case nir_op_b2i32:
++   case nir_op_f2i8:
++   case nir_op_f2i16:
++   case nir_op_f2u8:
++   case nir_op_f2u16:
+    case nir_op_f2f16:
+    case nir_op_f2f16_rtne:
+    case nir_op_f2f16_rtz:
+@@ -4281,13 +4412,37 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+    case nir_op_f2i32_rtne:
+    case nir_op_f2u32:
+    case nir_op_i2f32:
++   case nir_op_i2i8:
+    case nir_op_i2i16:
+    case nir_op_i2i32:
+    case nir_op_u2f32:
++   case nir_op_u2u8:
+    case nir_op_u2u16:
+-   case nir_op_u2u32:
++   case nir_op_u2u32: {
++      unsigned src_bits = nir_src_bit_size(alu->src[0].src);
++      unsigned dst_bits = alu->def.bit_size;
++      bool widen_int = alu->op == nir_op_i2i16 || alu->op == nir_op_u2u16 ||
++                       alu->op == nir_op_i2i32 || alu->op == nir_op_u2u32;
++      if (widen_int && (src_bits == 8 || src_bits == 16) &&
++          dst_bits > src_bits) {
++         instr = trans_small_extract(tctx,
++                                     alu->op == nir_op_i2i16 ||
++                                        alu->op == nir_op_i2i32,
++                                     dest,
++                                     src[0],
++                                     0,
++                                     src_bits);
++         break;
++      }
++      if ((alu->op == nir_op_i2f32 || alu->op == nir_op_u2f32) &&
++          (src_bits == 8 || src_bits == 16)) {
++         pco_ref ext = pco_ref_new_ssa32(tctx->func);
++         trans_small_extract(tctx, alu->op == nir_op_i2f32, ext, src[0], 0, src_bits);
++         src[0] = ext;
++      }
+       instr = trans_conv(tctx, alu->op, dest, src[0]);
+       break;
++   }
+ 
+    case nir_op_fmin:
+    case nir_op_fmax:
+@@ -4789,6 +4944,8 @@ pco_trans_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data, void *mem_ctx)
+       .stage = shader->stage,
+       .ftz32b =
+          nir_is_rounding_mode_rtz(nir->info.float_controls_execution_mode, 32),
++      .rtz16 =
++         nir_is_rounding_mode_rtz(nir->info.float_controls_execution_mode, 16),
+    };
+ 
+    if (shader->stage == MESA_SHADER_FRAGMENT)
+-- 
+2.55.0
+

@@ -1,0 +1,139 @@
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -26,6 +26,9 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <string.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <math.h>
+ #include <vulkan/vulkan.h>
+ 
+ #include "common/pvr_iface.h"
+@@ -435,8 +438,48 @@
+    return result;
+ }
+ 
++static struct pvr_bo *tess_st_bo;
++
+ void pvr_arch_device_destroy_compute_query_programs(struct pvr_device *device)
+ {
++   if (tess_st_bo) {
++      const uint32_t *w = tess_st_bo->bo->map;
++      const uint32_t bottom = w[(256 + 8) / 4];
++      const uint32_t *pts = (const uint32_t *)((const uint8_t *)w + 4096);
++      const uint32_t *idx = (const uint32_t *)((const uint8_t *)w + 24576);
++      const uint32_t npts = bottom >= 16 ? (bottom - 16) / 8 : 0;
++      uint32_t n = 0;
++      for (uint32_t i = 0; i + 2 < 2048; i += 3) {
++         if (!idx[i] && !idx[i + 1] && !idx[i + 2])
++            break;
++         n = i + 3;
++      }
++      double area = 0.0;
++      bool valid = npts > 0 && npts <= 1024;
++      for (uint32_t i = 0; valid && i < n; i += 3) {
++         if (idx[i] >= npts || idx[i + 1] >= npts || idx[i + 2] >= npts) {
++            valid = false;
++            break;
++         }
++         const double x1 = pts[idx[i] * 2], y1 = pts[idx[i] * 2 + 1];
++         const double x2 = pts[idx[i + 1] * 2], y2 = pts[idx[i + 1] * 2 + 1];
++         const double x3 = pts[idx[i + 2] * 2], y3 = pts[idx[i + 2] * 2 + 1];
++         area += fabs((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)) / 2.0;
++      }
++      fprintf(stderr, "TESS_M1 points=%u indices=%u triangles=%u indices_valid=%d area_ratio=%.6f (expect 19 72 24 1 1.000000)\n", npts, n, n / 3, valid, area / (0.5 * 65536.0 * 65536.0));
++      if (getenv("PVR_TESS_DUMP") && valid) {
++         FILE *df = fopen(getenv("PVR_TESS_DUMP"), "w");
++         if (df) {
++            for (uint32_t i = 0; i < npts; i++)
++               fprintf(df, "P %u %u\n", pts[i * 2], pts[i * 2 + 1]);
++            for (uint32_t i = 0; i < n; i += 3)
++               fprintf(df, "I %u %u %u\n", idx[i], idx[i + 1], idx[i + 2]);
++            fclose(df);
++         }
++      }
++      pvr_bo_free(device, tess_st_bo);
++      tess_st_bo = NULL;
++   }
+    pvr_destroy_compute_query_program(device, &device->tess_tri_shader);
+    pvr_destroy_compute_query_program(device, &device->availability_shader);
+    pvr_destroy_compute_query_program(device, &device->copy_results_shader);
+@@ -874,3 +917,49 @@
+    *out_cmds = cmds_bo->dev_addr;
+    return VK_SUCCESS;
+ }
++
++/* TEMP self test (patch kept outside the tree): one triangle patch, integer level 4. */
++VkResult pvr_arch_tess_selftest(struct pvr_cmd_buffer *cmd_buffer)
++{
++   struct pvr_device *device = cmd_buffer->device;
++   VkResult result;
++
++   if (tess_st_bo)
++      return VK_SUCCESS;
++
++   result = pvr_bo_alloc(device, device->heaps.general_heap, 65536, 64,
++                         PVR_BO_ALLOC_FLAG_CPU_MAPPED, &tess_st_bo);
++   if (result != VK_SUCCESS)
++      return result;
++
++   uint8_t *m = tess_st_bo->bo->map;
++   memset(m, 0, 65536);
++   const uint64_t base = tess_st_bo->vma->dev_addr.addr;
++
++   struct poly_tess_params *p = (struct poly_tess_params *)m;
++   p->heap = base + 256;
++   p->patch_coord_buffer = base + 4096;
++   p->coord_allocs = base + 640;
++   p->out_draws = base + 1024;
++   p->tcs_buffer = base + 768;
++   p->counts = base + 512;
++   p->index_buffer = base + 24576;
++   p->input_patch_size = 3;
++   p->output_patch_size = 3;
++   p->patches_per_instance = 1;
++   p->tcs_stride_el = 8;
++   p->nr_patches = 1;
++   p->partitioning = POLY_TESS_PARTITIONING_INTEGER;
++
++   uint32_t *heap = (uint32_t *)(m + 256);
++   heap[0] = (uint32_t)((base + 4096) & 0xffffffff);
++   heap[1] = (uint32_t)((base + 4096) >> 32);
++   heap[3] = 16384;
++
++   float *f = (float *)(m + 768);
++   f[0] = f[1] = f[2] = 4.0f;
++   f[4] = 4.0f;
++
++   uint32_t cb[2] = { (uint32_t)(base & 0xffffffff), (uint32_t)(base >> 32) };
++   return pvr_add_precompute_pass(cmd_buffer, &device->tess_tri_shader, cb, 2, 1);
++}
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -9836,6 +9836,12 @@
+    if (result != VK_SUCCESS)
+       goto end_cmd_draw;
+ 
++   if (getenv("PVR_TESS_SELFTEST")) {
++      result = pvr_arch_tess_selftest(cmd_buffer);
++      if (result != VK_SUCCESS)
++         goto end_cmd_draw;
++   }
++
+    /* Write the VDM control stream for the primitive. */
+    pvr_emit_vdm_index_list(cmd_buffer,
+                            &state->current_sub_cmd->gfx,
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -926,4 +926,10 @@
+ 
+ #endif /* PVR_PER_ARCH */
+ 
++
++#if defined(PVR_PER_ARCH)
++VkResult PVR_PER_ARCH(tess_selftest)(struct pvr_cmd_buffer *cmd_buffer);
++#define pvr_arch_tess_selftest PVR_PER_ARCH(tess_selftest)
++#endif
++
+ #endif /* PVR_CMD_BUFFER_H */

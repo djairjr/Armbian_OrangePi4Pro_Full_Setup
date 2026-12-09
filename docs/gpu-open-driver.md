@@ -18,8 +18,8 @@ kernel and the Mesa `powervr` Vulkan driver, with OpenGL on top through Zink.
 |---|---|---|
 | Kernel module | `drm/imagination` (`powervr.ko`) ported from Linux 6.18.64 to the 6.6.98 vendor kernel, with the A733 platform glue (power domain, clocks, resets) and GPU timestamp support, plus the helper modules `drm_exec`, `gpu-sched`, `drm_shmem_helper` | `packages/powervr-kernel-module/` |
 | Firmware | `rogue_36.56.104.183_v1.fw`, the file from the upstream `linux-firmware` repository, copied to `/lib/firmware/powervr/`. No Debian package owns it on the board. | `a733-powervr-modules` package |
-| Mesa | 25 patches (the installed package a733.17 has 0001-0023; 0024-0025 are not packaged yet) on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
-| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.17`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` (project repository; the Mesa patches are in `packages/mesa/`, base commit in `packages/mesa/BASE-COMMIT.txt`) |
+| Mesa | 30 patches (the installed package a733.18 has 0001-0027; 0028-0030 are not packaged yet) on commit `e737139f66e` of the Mesa fork https://gitlab.freedesktop.org/mojyack/mesa (Mesa 27.0.0-devel) | `packages/mesa/` (`BASE-COMMIT.txt`) |
+| Packages | `a733-powervr-modules` (modules, firmware, blacklist of the closed driver) and `a733-mesa-open` (Mesa under `/opt/a733-mesa`; the board runs `27.0.0~git202610251245.e737139f66+a733.18`) | `packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`, `packages/build-scripts/` (project repository; the Mesa patches are in `packages/mesa/`, base commit in `packages/mesa/BASE-COMMIT.txt`) |
 | Tools | Driver switch, health check, inventory, isolated Xorg and Zink test, Vulkan CTS runner | `packages/gpu-tools/` |
 
 The switch from the closed to the open driver is done by `/etc/modprobe.d/a733-open-gpu.conf`
@@ -31,6 +31,13 @@ Compiler fixes (64-bit accesses, register allocation for asynchronous requests);
 `dualSrcBlend`; `depthClamp`; GPU timestamp queries and calibrated timestamps; multiview occlusion queries; compiled
 shader pipeline cache; `VK_EXT_vertex_input_dynamic_state`; lower CPU cost per draw (20 000 draws: 1621 ms to 46 ms in a
 synthetic test).
+
+Not packaged yet (series 0028-0030, development tree): 8 and 16-bit integer lowering in the compiler; the generic tessellator of Mesa's `poly`
+library compiled by PCO as compute kernels (`pco/usclib/tess.cl`); and private memory for precompiled kernels. The BXM-4-64 has no tessellation
+unit, so tessellation will be done as a compute dispatch before the draw (the same approach as Asahi). A precompiled kernel gets its scratch and
+register-spill memory through six shared registers after its arguments (24..26 and 27..29), filled by the driver; `pco_clc` must always declare them,
+because the PCO otherwise takes registers 0..2 (the kernel arguments) as the memory base. `tessellationShader` stays off until the pipeline plumbing
+and the CTS are done; the first result, a triangle patch tessellated on the board and drawn, is in `gpu-tessellation-kit/`.
 
 ## Pending implementation (Vulkan 1.3 core features)
 

@@ -1,0 +1,195 @@
+From 823670a01bc021e077c26c4e4634dc1060235fca Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 17:04:20 -0300
+Subject: [PATCH 29/30] pco: compile the generic tessellator (src/poly) as a
+ usclib compute kernel
+
+- build libpoly for the imagination driver (with_poly)
+- usclib/tess.cl: isoline, triangle and quad tessellator entry points
+- lower 64-bit-address load/store/atomic global (precompiled OpenCL path) to the
+  2x32 forms the translation knows; drop printf_abort
+- do not ask nir_lower_bit_size to lower b2i8/b2i16: the optimizer folded the
+  conversion back every iteration and the opt loop never converged
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ meson.build                            |  2 +-
+ src/imagination/pco/pco_nir.c          | 79 ++++++++++++++++++++++++++
+ src/imagination/pco/usclib/meson.build |  1 +
+ src/imagination/pco/usclib/tess.cl     | 35 ++++++++++++
+ 4 files changed, 116 insertions(+), 1 deletion(-)
+ create mode 100644 src/imagination/pco/usclib/tess.cl
+
+diff --git a/meson.build b/meson.build
+index f725f833a52..96bba720fa3 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1046,7 +1046,7 @@ with_llvm = with_llvm \
+ 
+ with_poly = [
+   with_gallium_asahi, with_asahi_vk, with_tools.contains('asahi'),
+-  with_kosmickrisp_vk,
++  with_kosmickrisp_vk, with_imagination_vk,
+ ].contains(true)
+ 
+ dep_clc = null_dep
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index eb9ec5e2966..fb14fa0007c 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -483,6 +483,8 @@ static unsigned pco_lower_bit_size_cb(const nir_instr *instr,
+    case nir_op_vec5:
+    case nir_op_vec8:
+    case nir_op_vec16:
++   case nir_op_b2i8:
++   case nir_op_b2i16:
+    case nir_op_i2i8:
+    case nir_op_i2i16:
+    case nir_op_i2i32:
+@@ -520,6 +522,82 @@ static unsigned pco_lower_bit_size_cb(const nir_instr *instr,
+    return 32;
+ }
+ 
++/**
++ * Precompiled (OpenCL) kernels reach PCO with global accesses already lowered
++ * to load_global/store_global on a 64-bit address, while the translation only
++ * knows the *_2x32 forms the Vulkan path produces. Convert the former into the
++ * latter so kernels written with ordinary C pointers (the generic tessellator
++ * and geometry code in src/poly) compile.
++ */
++static bool lower_global_64addr_cb(nir_builder *b,
++                                   nir_intrinsic_instr *intr,
++                                   UNUSED void *cb_data)
++{
++   if (intr->intrinsic == nir_intrinsic_load_global ||
++       intr->intrinsic == nir_intrinsic_load_global_constant) {
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *addr = nir_unpack_64_2x32(b, intr->src[0].ssa);
++      nir_def *val = nir_load_global_2x32(b,
++                                          intr->def.num_components,
++                                          intr->def.bit_size,
++                                          addr,
++                                          .access = nir_intrinsic_access(intr),
++                                          .align_mul = nir_intrinsic_align_mul(intr),
++                                          .align_offset = nir_intrinsic_align_offset(intr));
++      nir_def_replace(&intr->def, val);
++      return true;
++   }
++
++   if (intr->intrinsic == nir_intrinsic_store_global) {
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *addr = nir_unpack_64_2x32(b, intr->src[1].ssa);
++      nir_store_global_2x32(b,
++                            intr->src[0].ssa,
++                            addr,
++                            .write_mask = nir_intrinsic_write_mask(intr),
++                            .access = nir_intrinsic_access(intr),
++                            .align_mul = nir_intrinsic_align_mul(intr),
++                            .align_offset = nir_intrinsic_align_offset(intr));
++      nir_instr_remove(&intr->instr);
++      return true;
++   }
++
++   if (intr->intrinsic == nir_intrinsic_global_atomic) {
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *addr = nir_unpack_64_2x32(b, intr->src[0].ssa);
++      nir_def *repl = nir_global_atomic_2x32(b,
++                                             intr->def.bit_size,
++                                             addr,
++                                             intr->src[1].ssa,
++                                             .atomic_op = nir_intrinsic_atomic_op(intr),
++                                             .access = nir_intrinsic_access(intr));
++      nir_def_replace(&intr->def, repl);
++      return true;
++   }
++
++   if (intr->intrinsic == nir_intrinsic_global_atomic_swap) {
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *addr = nir_unpack_64_2x32(b, intr->src[0].ssa);
++      nir_def *repl = nir_global_atomic_swap_2x32(b,
++                                                  intr->def.bit_size,
++                                                  addr,
++                                                  intr->src[1].ssa,
++                                                  intr->src[2].ssa,
++                                                  .atomic_op = nir_intrinsic_atomic_op(intr),
++                                                  .access = nir_intrinsic_access(intr));
++      nir_def_replace(&intr->def, repl);
++      return true;
++   }
++
++   /* Debug aid of the shared OpenCL code (assert/UNREACHABLE); nothing to do on the GPU. */
++   if (intr->intrinsic == nir_intrinsic_printf_abort) {
++      nir_instr_remove(&intr->instr);
++      return true;
++   }
++
++   return false;
++}
++
+ /**
+  * Splits 64-bit global loads and stores into 32-bit ones. The translation to PCO
+  * only handles 32-bit data (the asserts that said so are compiled out in release
+@@ -1356,6 +1434,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+             nir_var_mem_global,
+             nir_address_format_2x32bit_global);
+ 
++   NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_global_64addr_cb, nir_metadata_control_flow, NULL);
+    NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_global_64bit_cb, nir_metadata_control_flow, NULL);
+ 
+    NIR_PASS(_,
+diff --git a/src/imagination/pco/usclib/meson.build b/src/imagination/pco/usclib/meson.build
+index 63a9484ff66..b95d976f840 100644
+--- a/src/imagination/pco/usclib/meson.build
++++ b/src/imagination/pco/usclib/meson.build
+@@ -5,6 +5,7 @@ pco_usclib_shader_files = files(
+   'common.cl',
+   'sync.cl',
+   'tex.cl',
++  'tess.cl',
+ )
+ 
+ pco_usclib_spv = custom_target(
+diff --git a/src/imagination/pco/usclib/tess.cl b/src/imagination/pco/usclib/tess.cl
+new file mode 100644
+index 00000000000..f3c1ccdd45b
+--- /dev/null
++++ b/src/imagination/pco/usclib/tess.cl
+@@ -0,0 +1,35 @@
++/*
++ * Copyright © 2026 Djair Guilherme da Silva Junior
++ * SPDX-License-Identifier: MIT
++ */
++
++/* Compute entry points of the generic tessellator (src/poly) for the PowerVR
++ * driver: the BXM-4-64 has no tessellation unit, so the fixed function stage
++ * runs as a compute dispatch, one work item per patch.
++ */
++
++#include "poly/cl/tessellator.h"
++
++KERNEL(64)
++cs_tess_isoline_common(constant struct poly_tess_params *p,
++                       enum poly_tess_mode mode__2)
++{
++   uint patch = cl_global_id.x;
++   poly_tess_isoline_process(p, patch, mode__2);
++}
++
++KERNEL(64)
++cs_tess_tri_common(constant struct poly_tess_params *p,
++                   enum poly_tess_mode mode__2)
++{
++   uint patch = cl_global_id.x;
++   poly_tess_tri_process(p, patch, mode__2);
++}
++
++KERNEL(64)
++cs_tess_quad_common(constant struct poly_tess_params *p,
++                    enum poly_tess_mode mode__2)
++{
++   uint patch = cl_global_id.x;
++   poly_tess_quad_process(p, patch, mode__2);
++}
+-- 
+2.55.0
+

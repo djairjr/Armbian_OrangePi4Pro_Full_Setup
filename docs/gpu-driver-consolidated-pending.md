@@ -24,7 +24,10 @@ FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
   source blend, depth clamp, timestamps, occlusion with multiview, pipeline cache, vertex input dynamic state, the
   image group (9 471 cases), memory/`maintenance6` (2 645), `robustImageAccess`, `ssbo.phys.layout` (27/27). The rest
   of each group is NotSupported, that is, features not implemented yet.
-- Repository series: 0001-0025. 0024 and 0025 (register allocator fixes) are committed but not packaged.
+- Repository series: 0001-0030. The installed package a733.18 contains 0001-0027. Not packaged yet: 0028 (8/16-bit integer lowering, P1 compiler part),
+  0029 (the generic tessellator compiled as a `usclib` kernel) and 0030 (private memory for precompiled kernels). The development tree
+  (`mesa`, branch `a733-on-fork`) is identical to the series (checked by applying the 30 patches on the base commit: empty diff) except the
+  local, uncommitted gate `PVR_TEST_SMALL_TYPES` in `pvr_physical_device.c`, which must never be committed or packaged.
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays.
 
 ## 1.1 Installed on the board (2026-12-09, FACT)
@@ -65,7 +68,7 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 
 | ID | Item | Size (CTS cases) | State | Notes |
 |---|---|---|---|---|
-| P1 | Small types: `shaderInt8/16`, `storageBuffer8/16BitAccess`, `shaderFloat16` | 4 643 (float16 group) | PARTIAL | stores/loads and 16-bit ALU lowering work in the working tree behind the TEMP gate `PVR_TEST_SMALL_TYPES` (never commit, never package); run `spirv_assembly` 8/16-bit, `shader_int16/int8`, `storage_buffer`, `shader_float16`, `zero_initialize_workgroup_memory`; then remove the gate and advertise. PDS `LIMM` is a 16-bit sign-extended immediate (found on 2026-12-09) |
+| P1 | Small types: `shaderInt8/16`, `storageBuffer8/16BitAccess`, `shaderFloat16` | 4 643 (float16 group) | PARTIAL | stores/loads and 16-bit ALU lowering work in the working tree behind the TEMP gate `PVR_TEST_SMALL_TYPES` (never commit, never package); run `spirv_assembly` 8/16-bit, `shader_int16/int8`, `storage_buffer`, `shader_float16`, `zero_initialize_workgroup_memory`; then remove the gate and advertise. PDS `LIMM` is a 16-bit sign-extended immediate (found on 2026-12-09). The compiler part (8/16-bit ALU, loads, stores, `b2i8`/`b2i16`) is committed as series patch 0028; only the feature gate is local and uncommitted |
 | P2 | `VK_EXT_legacy_vertex_attributes` | about 4 080 | PENDING | extend the existing vertex input path (variants compile formats into the shader); compare RADV and ANV |
 | P3 | `vertexPipelineStoresAndAtomics` | about 1 622 | PENDING | first find why it is false; all stages the feature covers, not only compute |
 | P4 | Compute-only queue family | about 1 332 | PENDING | DDK has an independent compute context (`RGXFWIF_FWCOMPUTECTX`, DM_CDM); check the winsys and the kernel |
@@ -108,20 +111,43 @@ VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a
 - Milestones: M0 build `poly` for Imagination and compile `tessellator.h` through the PCO OpenCL path; M1 one triangle patch (level 4) as a compute dispatch
   on the board against a CPU reference; M2 TCS and VS as compute; M3 TES as vertex shader with the generated index buffer as an indirect indexed draw
   (reusing the culling infrastructure); M4 pipeline and command buffer plumbing for five stages and `patch_list`; M5 CTS `tessellation.*` and advertise.
-- M0 result (FACT, 2026-12-09): with `with_poly` enabled and `usclib/tess.cl` added, `pco_clc` does not finish (killed at 120 s) and prints
-  `Unsupported alu instruction: b2i8` in a loop. The tessellator keeps `bool` values in structs and arrays, which NIR lowers to 8-bit. The 8-bit
-  lowering is the P1 work, which is still uncommitted in the development tree and absent from the clean `mesa-tess` worktree. So **P17 depends on P1**:
-  finish and commit P1 (8-bit ALU/`b2i8`), bring it into `mesa-tess`, then repeat M0. Also: building with `ninja -j6` in the container was killed by the
-  OOM killer (28 GB resident in `ninja`); use `-j1` for the link steps.
+- M0 result (FACT, 2026-12-09): `with_poly` now includes `with_imagination_vk` (`meson.build`), `usclib/tess.cl` has the three kernels
+  (`cs_tess_isoline_common`, `cs_tess_tri_common`, `cs_tess_quad_common`, each with a `WITH_COUNTS` variant) and `pco_clc` compiles them in about a second.
+  Reaching that needed three compiler changes (patch 0029): `nir_lower_bit_size` must not lower `b2i8`/`b2i16` (the optimiser folded the conversion
+  back on every iteration, the loop never converged and `pco_clc` ran until the OOM killer: that was the earlier "28 GB in ninja"); 64-bit global
+  loads, stores and atomics from the OpenCL path are lowered to the `2x32` forms the translation knows; `printf_abort` is dropped.
+- M1 result (FACT, 2026-12-09, board BXM-4-64, one triangle patch, outer and inner level 4, integer partitioning): the compute dispatch generates
+  **19 points and 72 indices (24 triangles)**, every index below 19, every point used, and the triangles cover exactly 1.000000 of the patch area.
+  The expected "15 points, 48 indices" written earlier was wrong: the D3D11 tessellator builds rings of 12, 6 and 1 points. 8 repeated runs gave the
+  same result with 0 `FW context reset` in the kernel log. Image evidence: the generated geometry, drawn by the board's GPU with an indexed draw,
+  against real Vulkan tessellation of the same patch on lavapipe, Intel and NVIDIA: `docs/images/tessellation-m1-board-vs-reference.png`; filled
+  triangle 6 of 65 536 pixels differ from each reference (edges), the wireframe is within 32 pixels of Intel (the references differ from each other
+  by up to 194). Reproduction: `docs/gpu-tessellation-kit/`.
+- Private memory for precompiled kernels (FACT, patch 0030). The cause of every M1 failure was one line: `pco_clc` set `scratch_info` only when
+  `data->common.scratch` was already non-zero, but the size is gathered later in `pco_postprocess_nir`. `scratch_info` stayed `{0,0}`, so the PCO took
+  the scratch base and block size from shared registers 0..2, which hold the kernel arguments (the pointer `p`). A zero-initialised private struct
+  then overwrote the parameters and the pointers. Found by a marker written through scratch: it landed at `p+4`, and the scratch buffer had none.
+  Now `scratch_info` (registers 24..26) and `spill_info` (27..29) are always set; `pco_precomp_data` carries scratch qwords and spill dwords per
+  instance (the struct grew from 8 to 12 bytes); the driver allocates one buffer for both (scratch first) and passes address and block size in the
+  constant buffer. Also in 0029/0030: 64-bit `load_preamble` is split into two 32-bit loads (the translation only handles 32-bit preamble registers;
+  before, the high word came back equal to the low one), and 8/16/64-bit scratch accesses become 32-bit read-modify-write.
+- Refuted hypotheses (FACT, so they are not tried again): CPU/GPU cache coherency of the parameter buffer (uncached flag and `no_dma_cache` changed
+  nothing, and the small kernel read the same buffer correctly); lanes other than 0 running logic (only lane 0 active: same result); register spill
+  (`spill_dwords` is 0 for the triangle kernel). `usc_unified_size` was changed once on the hypothesis that shared registers live there; the
+  hardware definition (`csbgen/rogue/cdm.xml`) says it is the Unified Store of temporaries (shared registers are the Common Store,
+  `usc_common_size`, already computed from `const_shared_regs_count`), and the M1 result is identical with the original value 8. Reverted.
+- Open (UNKNOWN): one `FW context reset` (`dm=4`, `fault_addr=0`) was seen once, in an instrumented build with extra probes, right after the first
+  working run. It did not reproduce in 8 runs of the clean self-test or in the two draw runs. Cause not found; watch the kernel log in every M2+ test.
+- Not done yet for P17: M2 (VS and TCS as compute), M3 (TES as vertex shader, indirect indexed draw), M4 (pipeline and command buffer, five stages,
+  `patch_list`), M5 (CTS `tessellation.*`, then advertise `tessellationShader`). The M1 self-test is a temporary patch, not part of the driver.
 - Image evidence rule (owner, 2026-12-09): every vertex/triangle/tessellation change must be shown as an image, compared with an independent reference
   (lavapipe on the development machine; Intel/NVIDIA hardware tessellation for P17), not only as pixel counts or the gate `glxgears`. Done for culling and
   polygon mode: `docs/images/culling-reference-lavapipe.png` and `docs/images/culling-board-a733.18.png`, 18 cases, 0 differing pixels
-  (board library md5 f64954d8..., the packaged one). Still to be done as images: strip/fan winding, primitive restart, indexed and indirect draws, and the
-  tessellation scenes (quad to circle by level, triangle by barycentric colour, isolines, three partitionings).
+  (board library md5 f64954d8..., the packaged one). Done as an image since: the triangle patch of M1 (an indexed draw of 72 indices, also drawn in line polygon mode).
+  Still to be done as images: strip/fan winding, primitive restart, indirect draws, and the other tessellation scenes (quad to circle by level, isolines,
+  the three partitionings; the reference images of 14 scenes exist in `reference/` of the kit and in the lavapipe, Intel and NVIDIA runs).
 - Open (UNKNOWN until tested): whether PCO compiles `poly` OpenCL (`tessellator.h` uses float math, loops, structs) and the NIR lowerings; how the five
   pipeline stages and their inter-stage buffers map onto the PVR pipeline objects and descriptors.
-- First experiment: compile `tessellator.h` through the PCO OpenCL path and run one triangle patch (level 4) as a compute dispatch on the board, comparing
-  the generated indices and barycentric coordinates against a CPU reference.
 
 ### 2.3 Gaps found in the documents that CLAUDE.md does not list
 
@@ -182,3 +208,10 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
   compute pass placed before a render sees the writes of an earlier subpass.
 - A test needs a case that can fail: the first indirect strip/fan tests passed on triangles with `x < 3` and hid a
   wrong constant; the 4-vertex quad with two triangles exposed it.
+- An unbounded analysis script froze the 32 GB laptop (2026-12-09): it used `index_count` read from GPU memory as a loop bound, the value was the
+  fill pattern `0xCAFE8000`, and the script tried to build a list of 1.1 billion triangles (26.5 GB; `journalctl -k -b -1` showed the `python3` process,
+  not docker or ninja). Cap every size by the data really read and run ad-hoc analysis under `ulimit -v`.
+- A hypothesis that did not show an effect alone is not a change to keep: the `usc_unified_size` edit stayed in the tree "because the result was
+  validated with it". It was isolated afterwards from the primary source and by a test with the original value, and removed.
+- When a precompiled kernel misbehaves, put a marker through the suspect path (scratch, spill) and look for it in every buffer: it located the scratch
+  base bug in one run after eight runs of reasoning had not.

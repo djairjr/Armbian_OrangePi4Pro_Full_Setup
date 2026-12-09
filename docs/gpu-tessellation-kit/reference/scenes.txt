@@ -1,0 +1,14 @@
+TRI equal fill 4 4 4 4 4 0 tri_equal4_fill
+TRI equal line 4 4 4 4 4 0 tri_equal4_line
+TRI odd line 3.5 3.5 3.5 3.5 3.5 0 tri_odd3.5_line
+TRI even line 3.5 3.5 3.5 3.5 3.5 0 tri_even3.5_line
+TRI equal line 2 4 6 4 5 0 tri_edges246_line
+QUAD equal line 4 4 4 4 4 4 quad_4_line
+QUAD equal line 2 4 3 5 6 3 quad_mixed_line
+QUAD odd line 3.5 3.5 3.5 3.5 3.5 3.5 quad_odd_line
+QUAD even line 3.5 3.5 3.5 3.5 3.5 3.5 quad_even_line
+DISK equal line 3 3 3 3 3 3 disk_3_line
+DISK equal line 8 8 8 8 8 8 disk_8_line
+DISK equal fill 24 24 24 24 24 24 disk_24_fill
+ISO equal line 8 6 0 0 0 0 iso_8x6
+ISO equal line 24 2 0 0 0 0 iso_24x2
