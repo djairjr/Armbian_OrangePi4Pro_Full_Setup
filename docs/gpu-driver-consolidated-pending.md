@@ -80,6 +80,12 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 | P13 | Reproducible Cedar image (no files copied from a running board) | n/a | PENDING | `vendor/` and `tools/` dependencies |
 | P14 | Port the patches to official Mesa (`mesa-official`, `a733-on-official`) | n/a | PENDING, after P1 | PDS programs moved to `pdsc`, `args.buffer[...]`; the new PDS entries and draw-indirect variants of P15 must be ported too |
 
+### 2.2.0 Small-types CTS sample, final result (2026-12-09, gate PVR_TEST_SMALL_TYPES on)
+
+26 994 unique cases: **4 075 Pass, 0 Fail, 5 HANG (i64/u64, see P10-A/H), 22 914 NotSupported**. NotSupported by reason: Tessellation 8 946, Geometry 4 473,
+vertexPipelineStoresAndAtomics 3 307, longVector 3 429 (2 310 + 1 119), maintenance9 2 436 (1 236 + 1 200), shaderFloat16 (80+80+48+48 = 256),
+VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a small-types failure; the only P1 item left in this list is shaderFloat16.
+
 ### 2.2.1 P17 tessellation (and P9-E geometry shader): analysis of 2026-12-09
 
 - Current state (FACT): `tessellationShader = false` (`pvr_physical_device.c:262`); the pipeline creation hits `UNREACHABLE("Unsupported stage.")` for
