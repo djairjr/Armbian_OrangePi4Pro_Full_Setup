@@ -35,7 +35,7 @@ Reviews: iav (technical), igorpecovnik and EvilOlaf (scope). The pull requests w
 | Pull request | State |
 |---|---|
 | [armbian/build#11730](https://github.com/armbian/build/pull/11730) | Merged 2026-12-07 (HDMI PLL, approved by iav). |
-| [armbian/build#11729](https://github.com/armbian/build/pull/11729) | Open, 1 commit (the PCIe reset patch 0014). Its text no longer links to the documentation that left the fork. State 2026-12-09: approved by iav, checks green, no open threads; waiting for a maintainer to merge. |
+| [armbian/build#11729](https://github.com/armbian/build/pull/11729) | Merged 2026-12-09 (the PCIe reset patch 0014, approved by iav). |
 | [armbian/build#11732](https://github.com/armbian/build/pull/11732) | Closed 2026-12-07 as a duplicate: 13 commits; the same content is in #11740 in 3 commits. |
 | [armbian/build#11750](https://github.com/armbian/build/pull/11750) | Merged 2026-12-07 (`format-patch` header on the merged U-Boot patch, approved by EvilOlaf). |
 | [armbian/build#11731](https://github.com/armbian/build/pull/11731) | Merged 2026-12-07 (controller options only, approved by iav). |
