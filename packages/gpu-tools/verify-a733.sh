@@ -5,7 +5,8 @@
 set -u
 U=${A733_USER:?set A733_USER to the desktop user}
 EXPECT_KERNEL=${EXPECT_KERNEL:-6.6.98-vendor-sun60iw2}
-EXPECT_MESA_STAMP=${EXPECT_MESA_STAMP:-git-5420edaf70}
+# The version stamp inside the library lags by one commit (it is only refreshed when meson reconfigures): identify the build by md5.
+EXPECT_MESA_MD5=${EXPECT_MESA_MD5:-f64954d8b9773b9b79410849212fc4f2}   # a733-mesa-open a733.18 (patches 0001-0027)
 # SPI NOR boot chain: boot_package with the calculated HDMI PHY PLL (series 0012), flashed 2026-12-05 (docs/boot-and-storage.md)
 EXPECT_SPI_BOOT0=${EXPECT_SPI_BOOT0:-7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07}
 EXPECT_SPI_BOOT_PACKAGE=${EXPECT_SPI_BOOT_PACKAGE:-66f1fd7a12b3c72ccc408518e8221eee7deb9b1b00c8c0d4b186ab06a396ec22}
@@ -16,9 +17,10 @@ chk()  { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
 
 echo "== kernel and modules"
 KV=$(uname -r)
-[ "$KV" = "$EXPECT_KERNEL" ] && ok "kernel $KV" || bad "kernel is $KV, expected $EXPECT_KERNEL (modules in extra/ are built per kernel version: see RECOVERY.md section 3)"
-chk "powervr.ko present for running kernel"      "[ -f /lib/modules/$KV/extra/powervr.ko ]"
-chk "powervr.ko vermagic matches running kernel" "modinfo -F vermagic /lib/modules/$KV/extra/powervr.ko 2>/dev/null | grep -q \"^$KV \""
+[ "$KV" = "$EXPECT_KERNEL" ] && ok "kernel $KV" || bad "kernel is $KV, expected $EXPECT_KERNEL (modules are built per kernel build: see RECOVERY.md section 3)"
+PKO=/lib/modules/$KV/updates/a733-powervr/powervr.ko; [ -f "$PKO" ] || PKO=/lib/modules/$KV/extra/powervr.ko   # package a733-powervr-modules installs in updates/
+chk "powervr.ko present for running kernel"      "[ -f $PKO ]"
+chk "powervr.ko vermagic matches running kernel" "strings -a $PKO 2>/dev/null | grep -q \"^vermagic=$KV \""
 chk "powervr module loaded"                      "lsmod | grep -q '^powervr '"
 chk "closed pvrsrvkm not loaded"                 "! lsmod | grep -q '^pvrsrvkm '"
 chk "/dev/dri/renderD128 (GPU) exists"           "[ -c /dev/dri/renderD128 ]"
@@ -51,7 +53,7 @@ done
 
 echo "== GPU userspace (open Mesa in /opt/a733-mesa)"
 chk "ICD file present"                           "[ -f /opt/a733-mesa/share/vulkan/icd.d/powervr_mesa_icd.aarch64.json ]"
-chk "ICD stamp $EXPECT_MESA_STAMP"               "strings /opt/a733-mesa/lib/libvulkan_powervr_mesa.so | grep -q '$EXPECT_MESA_STAMP'"
+chk "Vulkan library md5 $EXPECT_MESA_MD5"       "[ \"\$(md5sum /opt/a733-mesa/lib/libvulkan_powervr_mesa.so | cut -d' ' -f1)\" = $EXPECT_MESA_MD5 ]"
 chk "session env file ~/.config/environment.d/10-a733-open-gpu.conf" "[ -f /home/$U/.config/environment.d/10-a733-open-gpu.conf ]"
 GS=$(pgrep -x gnome-shell | head -1)
 if [ -n "$GS" ]; then

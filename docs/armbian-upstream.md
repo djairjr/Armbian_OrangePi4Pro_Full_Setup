@@ -35,11 +35,11 @@ Reviews: iav (technical), igorpecovnik and EvilOlaf (scope). The pull requests w
 | Pull request | State |
 |---|---|
 | [armbian/build#11730](https://github.com/armbian/build/pull/11730) | Merged 2026-12-07 (HDMI PLL, approved by iav). |
-| [armbian/build#11729](https://github.com/armbian/build/pull/11729) | Open, 1 commit (the PCIe reset patch 0014). Its text no longer links to the documentation that left the fork. The same patch is also the first commit of #11740. |
+| [armbian/build#11729](https://github.com/armbian/build/pull/11729) | Open, 1 commit (the PCIe reset patch 0014). Its text no longer links to the documentation that left the fork. State 2026-12-09: approved by iav, checks green, no open threads; waiting for a maintainer to merge. |
 | [armbian/build#11732](https://github.com/armbian/build/pull/11732) | Closed 2026-12-07 as a duplicate: 13 commits; the same content is in #11740 in 3 commits. |
-| [armbian/build#11750](https://github.com/armbian/build/pull/11750) | New: follow-up that adds the `format-patch` header to the merged U-Boot patch (iav's nit; merged before the fix). |
-| [armbian/build#11731](https://github.com/armbian/build/pull/11731) | Open, 1 commit, controller options only. The logo commit and the `${logo}` boot script change were dropped after iav showed that `bootlogo=true` is the Plymouth switch, not `CONFIG_LOGO`. |
-| [armbian/build#11740](https://github.com/armbian/build/pull/11740) | Open, 3 commits and 5 files, no documentation (EvilOlaf and igorpecovnik asked for that; there was no section for a single board). The documentation stays in this repository. |
+| [armbian/build#11750](https://github.com/armbian/build/pull/11750) | Merged 2026-12-07 (`format-patch` header on the merged U-Boot patch, approved by EvilOlaf). |
+| [armbian/build#11731](https://github.com/armbian/build/pull/11731) | Merged 2026-12-07 (controller options only, approved by iav). |
+| [armbian/build#11740](https://github.com/armbian/build/pull/11740) | Open, 1 commit and 3 files (board defaults and the NVMe recovery script) since 2026-12-09: rebased on `main`, `verbosity=1` (EvilOlaf asked why 7; it was a debug value), the PCIe patch left to #11729 and the controller config already merged in #11731. All threads resolved; waiting for a new review (changes were requested before the reduction). |
 
 Verification of the rebuilt branch: clean-room Docker build on `main` `aa20496d0`, packages installed with `dpkg -i`, five
 warm reboots reach the NVMe root ([testing.md](testing.md)). The kernel `.deb` replaces `/lib/modules/6.6.98-vendor-sun60iw2/`:
