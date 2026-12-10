@@ -1,0 +1,74 @@
+From f43d3ec85a0f8d5b7cae4ecfbf7a71b439c43c6b Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 11:24:57 -0300
+Subject: [PATCH 40/41] pco: never merge robust SSBO stores, cap merged loads
+ at one vec4
+
+Replaces the 16 byte cap on merged accesses by the exact contract: under
+robustBufferAccess nir_lower_robust_access drops or zeroes an access as a
+whole, so the granularity must be the SPIR-V operand. Stores are not merged
+at all (widening scalar stores into a vector made a store that is partly out
+of bounds drop the scalars that were in bounds:
+robustness.buffer_access.through_pointers.*.writes.4B_in_memory_with_scalar_*);
+loads are merged up to one vec4, since a load that is partly out of bounds
+may read as zero.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index ce8eac9783d..625e7b38890 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -889,18 +889,23 @@ static bool lower_small_scratch_cb(nir_builder *b,
+    return true;
+ }
+ 
+-/* With robustBufferAccess an out-of-bounds access is discarded (or reads as zero) as a whole, so a merged access wider than
+- * one vec4 would lose the part of it that is in bounds. The contract is a granularity of a vec4 (16 bytes): do not merge
+- * UBO/SSBO accesses beyond that when robustness is on. */
+-static bool robust_merge_too_wide(const pco_common_data *common, nir_intrinsic_instr *low, unsigned bit_size, unsigned num_components)
++/* With robustBufferAccess an out-of-bounds access is discarded (or reads as zero) as a whole by
++ * nir_lower_robust_access, so merging accesses changes which parts survive. The contract (and the CTS) is the granularity of
++ * the SPIR-V operand:
++ * - stores are never merged: widening scalar stores into a vector made a store that is partly out of bounds drop the scalars
++ *   that were in bounds (robustness.buffer_access.through_pointers.*.writes.4B_in_memory_with_scalar_*);
++ * - loads are merged up to one vec4, since a load that is partly out of bounds may read as zero. */
++static bool robust_merge_blocked(const pco_common_data *common, nir_intrinsic_instr *low, unsigned bit_size, unsigned num_components)
+ {
+    if (!common->robust_buffer_access)
+       return false;
+ 
+    switch (low->intrinsic) {
++   case nir_intrinsic_store_ssbo:
++      return true;
++
+    case nir_intrinsic_load_ubo:
+    case nir_intrinsic_load_ssbo:
+-   case nir_intrinsic_store_ssbo:
+    case nir_intrinsic_ssbo_atomic:
+       return num_components * (bit_size / 8) > 16;
+ 
+@@ -938,7 +943,7 @@ static bool should_vectorize_mem_cb(unsigned align_mul,
+    if (bit_size > 32 || hole_size > 0)
+       return false;
+ 
+-   if (robust_merge_too_wide(data, low, bit_size, num_components))
++   if (robust_merge_blocked(data, low, bit_size, num_components))
+       return false;
+ 
+    if (!nir_num_components_valid(num_components))
+@@ -1036,7 +1041,7 @@ static bool should_vectorize_mem_early_cb(unsigned align_mul,
+    if (bit_size > 32 || hole_size > 0)
+       return false;
+ 
+-   if (robust_merge_too_wide(data, low, bit_size, num_components))
++   if (robust_merge_blocked(data, low, bit_size, num_components))
+       return false;
+ 
+    if (!nir_num_components_valid(num_components))
+-- 
+2.55.0
+
