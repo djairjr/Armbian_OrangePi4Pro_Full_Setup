@@ -111,6 +111,16 @@ VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a
   kernel message. The 1-viewport image is correct (bottom-right quadrant, 8-pixel scissor cut). UNKNOWN: why the render stops after two tile rows; not yet
   examined: the region clip (here the union of the rectangles), the state the PPP inserts when the viewport id changes, the parameter buffer.
 - The region clip of the whole draw cannot express per-viewport scissors; the closed driver's behaviour is the missing reference.
+- Further FACTs (2026-12-10, all with the PPP state split in two updates, 0 firmware resets):
+  - The 3D job runs (its clear colour appears, and follows the colour set for that run) but with 2 or more viewports it covers only the first 32 lines at
+    256x256 and 320x320 and nothing at 96, 128, 192 and 512; with 1 viewport every size is complete. No primitive is drawn at all, also with small
+    triangles that need no clipping.
+  - The same picture with: region clip from viewport 0 only; header count 0 in the main update; scissor table with 1 or N entries; `vpt_scissor` on; scissors
+    as large as the framebuffer; identical viewports (then nothing is drawn, not even the 32 lines). So none of these decides it.
+  - The split update itself is harmless: forcing it with 1 viewport gives the correct image.
+  - The decoded control stream (`PVR_DEBUG=cs`) shows the expected sequence (viewport update, state update, VDM state, `INDEX_LIST`, terminate).
+- UNKNOWN: what else the geometry hardware needs when `view_port_count` is above 0 (the TA seems to produce no primitive data). No public source found
+  (Mesa upstream keeps `PVR_MAX_VIEWPORTS` at 1; web search found nothing). Next reference to get: the closed driver's control stream for 2 viewports.
 
 ### 2.2.1 P17 tessellation (and P9-E geometry shader): analysis of 2026-12-09
 

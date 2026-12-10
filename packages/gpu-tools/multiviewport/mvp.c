@@ -5,8 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #define CK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { printf("FAIL %s = %d line %d\n", #x, r_, __LINE__); exit(1); } } while (0)
+#ifndef W
 #define W 256
+#endif
 static PFN_vkGetInstanceProcAddr gipa; static VkDevice dev; static PFN_vkGetDeviceProcAddr gdpa;
 static VkShaderModule mod(const char *dir, const char *name) {
   char p[512]; snprintf(p, sizeof p, "%s/%s.spv", dir, name); FILE *f = fopen(p, "rb"); if (!f) { printf("no %s\n", p); exit(1); }
@@ -60,7 +63,8 @@ int main(int argc, char **argv) {
   /* 2x2 grid; the viewports are listed in a scrambled order (index 0 = bottom right) and each viewport has a scissor that cuts 8 pixels off its right edge */
   const int NVP = getenv("NV") ? atoi(getenv("NV")) : 4; const int H = W / 2; VkViewport vp[4]; VkRect2D sc[4];
   const int vx[4] = {H, 0, H, 0}, vy[4] = {H, 0, 0, H};
-  for (int i = 0; i < 4; i++) { vp[i] = (VkViewport){vx[i], vy[i], H, H, 0, 1}; sc[i] = (VkRect2D){{vx[i], vy[i]}, {H - 8, H}}; }
+  for (int i = 0; i < 4; i++) { vp[i] = (VkViewport){vx[i], vy[i], H, H, 0, 1}; sc[i] = getenv("FULLSC") ? (VkRect2D){{0, 0}, {W, W}} : (VkRect2D){{vx[i], vy[i]}, {H - 8, H}}; }
+  if (getenv("SAMEVP")) for (int i = 1; i < 4; i++) { vp[i] = vp[0]; sc[i] = sc[0]; }
   VkPipelineViewportStateCreateInfo vps = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = NVP, .pViewports = vp, .scissorCount = NVP, .pScissors = sc};
   VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, .lineWidth = 1};
   VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
@@ -70,13 +74,14 @@ int main(int argc, char **argv) {
   VkCommandPoolCreateInfo cpi = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; VkCommandPool cp; CK(vkCreateCommandPool(dev, &cpi, NULL, &cp));
   VkCommandBufferAllocateInfo cbi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = cp, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1}; VkCommandBuffer cb; CK(vkAllocateCommandBuffers(dev, &cbi, &cb));
   VkCommandBufferBeginInfo bb = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; CK(vkBeginCommandBuffer(cb, &bb));
-  VkClearValue cv = {.color = {{0.05f, 0.05f, 0.08f, 1}}}; VkRenderPassBeginInfo rb2 = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, W}}, .clearValueCount = 1, .pClearValues = &cv};
+  float cl = getenv("CLR") ? atof(getenv("CLR")) : 0.05f; VkClearValue cv = {.color = {{cl, cl, 0.08f, 1}}}; VkRenderPassBeginInfo rb2 = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, W}}, .clearValueCount = 1, .pClearValues = &cv};
   vkCmdBeginRenderPass(cb, &rb2, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
   fprintf(stderr,"recording draw\n"); vkCmdDraw(cb, 3, 4, 0, 0); fprintf(stderr,"draw recorded\n"); vkCmdEndRenderPass(cb);
   { VkMemoryBarrier mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT}; vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL); }
   VkBufferImageCopy bic = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, W, 1}}; vkCmdCopyImageToBuffer(cb, im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rb, 1, &bic); CK(vkEndCommandBuffer(cb));
   VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkFence f; CK(vkCreateFence(dev, &fci, NULL, &f)); VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
   fprintf(stderr,"submitting\n"); CK(vkQueueSubmit(q, 1, &si, f)); fprintf(stderr,"submitted\n"); VkResult r = vkWaitForFences(dev, 1, &f, VK_TRUE, 10ull * 1000000000ull); if (r) { printf("wait=%d\n", r); return 2; }
+  if (getenv("DELAY")) { FILE *o0 = fopen("pre.ppm", "wb"); fprintf(o0, "P6 %d %d 255\n", W, W); for (int i = 0; i < W * W; i++) { fputc(px[i * 4], o0); fputc(px[i * 4 + 1], o0); fputc(px[i * 4 + 2], o0); } fclose(o0); sleep(atoi(getenv("DELAY"))); }
   FILE *o = fopen(out, "wb"); fprintf(o, "P6 %d %d 255\n", W, W); for (int i = 0; i < W * W; i++) { fputc(px[i * 4], o); fputc(px[i * 4 + 1], o); fputc(px[i * 4 + 2], o); } fclose(o);
   printf("ok %s\n", pr.deviceName); return 0;
 }
