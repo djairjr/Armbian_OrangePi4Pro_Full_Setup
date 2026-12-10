@@ -1,0 +1,46 @@
+From c1a91c8206fea667e32301c5b0b4dfea2ad44966 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 11:58:29 -0300
+Subject: [PATCH 42/45] pvr: build the descriptor data of a tessellation
+ evaluation shader
+
+The evaluation shader is compiled as the hardware vertex stage, but the
+descriptor sets it uses are those the application made visible to the
+tessellation evaluation stage. Without a descriptor stage mask for that
+stage the binding data of those sets was never built and lowering a buffer
+access in the shader crashed (tessellation.fractional_spacing.*,
+tessellation.invariance.*isolines*).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index da8316935df..539cb833a1f 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4135,6 +4135,7 @@ static void pvr_tess_merge_info(struct pvr_tess_pipeline *tess,
+                       : tcs->info.tess.spacing;
+    tess->ccw = tes->info.tess.ccw || tcs->info.tess.ccw;
+    tess->point_mode = tes->info.tess.point_mode || tcs->info.tess.point_mode;
++
+ }
+ 
+ /* Builds the stages of a tessellation pipeline. On return nir_shaders holds
+@@ -4275,6 +4276,12 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                               tes,
+                               pCreateInfo,
+                               device);
++   /* The evaluation shader runs as the hardware vertex stage but the
++    * descriptor sets it uses are those the application made visible to the
++    * tessellation evaluation stage; without this mask the descriptor binding
++    * data of those sets is never built (crash lowering its buffer accesses). */
++   shader_data[MESA_SHADER_VERTEX].common.desc_stage_mask =
++      VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
+    pco_preprocess_nir(pco_ctx, tes, &shader_data[MESA_SHADER_VERTEX]);
+ 
+    gfx_pipeline->is_tess = true;
+-- 
+2.55.0
+

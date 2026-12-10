@@ -1,0 +1,50 @@
+From 9b20ef71031b61fb5fbc49a6d475d1886bebdd02 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 11:58:29 -0300
+Subject: [PATCH 43/45] pvr: give both tessellation shaders the merged
+ tessellation mode
+
+Either shader may declare the primitive mode, spacing, winding and point
+mode. The lowerings read them from the shader they lower, so with the mode
+declared only in the control shader the evaluation shader lost the third
+barycentric coordinate (tessellation.tesscoord.triangles_*_execution_mode_in_tesc).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 539cb833a1f..f6e47027019 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4124,8 +4124,8 @@ pvr_tess_compute_pipeline_create(struct pvr_device *device,
+  * may declare them.
+  */
+ static void pvr_tess_merge_info(struct pvr_tess_pipeline *tess,
+-                                const nir_shader *tcs,
+-                                const nir_shader *tes)
++                                nir_shader *tcs,
++                                nir_shader *tes)
+ {
+    tess->mode = tes->info.tess._primitive_mode != TESS_PRIMITIVE_UNSPECIFIED
+                    ? tes->info.tess._primitive_mode
+@@ -4136,6 +4136,15 @@ static void pvr_tess_merge_info(struct pvr_tess_pipeline *tess,
+    tess->ccw = tes->info.tess.ccw || tcs->info.tess.ccw;
+    tess->point_mode = tes->info.tess.point_mode || tcs->info.tess.point_mode;
+ 
++   /* The lowerings of both shaders read the modes from their own info (for
++    * instance the third barycentric coordinate exists only for triangles), so
++    * give each shader the merged result.
++    */
++   tcs->info.tess._primitive_mode = tes->info.tess._primitive_mode =
++      tess->mode;
++   tcs->info.tess.spacing = tes->info.tess.spacing = tess->spacing;
++   tcs->info.tess.ccw = tes->info.tess.ccw = tess->ccw;
++   tcs->info.tess.point_mode = tes->info.tess.point_mode = tess->point_mode;
+ }
+ 
+ /* Builds the stages of a tessellation pipeline. On return nir_shaders holds
+-- 
+2.55.0
+

@@ -1,0 +1,62 @@
+From ca15b4728c61f3df0f021415d4144be9f6afbfe7 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 11:58:29 -0300
+Subject: [PATCH 44/45] pvr: reverse the front face of tessellated draws that
+ ask for the other winding
+
+The tessellator emits one winding and the poly index swap that applies
+ccw only exists for the tessellation plus geometry path. Reverse the front
+face the hardware uses when the evaluation shader asks for ccw, or the
+domain origin is lower left (the same rule as the Asahi driver). Fixes the
+24 tessellation.winding.* failures.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 24 ++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 2b553f4c4d3..1540b806ae6 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -9963,6 +9963,26 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+    const __typeof__(state->index_buffer_binding) saved_index =
+       state->index_buffer_binding;
+ 
++   /* The tessellator emits one winding. The evaluation shader asks for the
++    * other one (`ccw`, or the lower left domain origin, which mirrors the
++    * domain) by reversing the face the hardware treats as the front. Points
++    * and isolines have no winding. */
++   const struct pvr_tess_pipeline *tess = &state->gfx_pipeline->tess;
++   bool reverse_winding = false;
++   if (!tess->point_mode && tess->mode != TESS_PRIMITIVE_ISOLINES) {
++      reverse_winding = tess->ccw;
++      reverse_winding ^= dynamic_state->ts.domain_origin ==
++                         VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT;
++   }
++   const VkFrontFace saved_front_face = dynamic_state->rs.front_face;
++   if (reverse_winding) {
++      dynamic_state->rs.front_face =
++         saved_front_face == VK_FRONT_FACE_COUNTER_CLOCKWISE
++            ? VK_FRONT_FACE_CLOCKWISE
++            : VK_FRONT_FACE_COUNTER_CLOCKWISE;
++      BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE);
++   }
++
+    dynamic_state->ia.primitive_topology = draw.topology;
+    BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY);
+    state->index_buffer_binding.buffer = &heap_buffer;
+@@ -9991,6 +10011,10 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+                               5U * sizeof(uint32_t));
+    }
+ 
++   if (reverse_winding) {
++      dynamic_state->rs.front_face = saved_front_face;
++      BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE);
++   }
+    dynamic_state->ia.primitive_topology = saved_topology;
+    BITSET_SET(dynamic_state->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY);
+    state->index_buffer_binding = saved_index;
+-- 
+2.55.0
+
