@@ -1,0 +1,73 @@
+From ad9e47678f49549e96387a84fd6d683339234923 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 11:05:44 -0300
+Subject: [PATCH 39/39] pco: do not merge robust UBO/SSBO accesses beyond one
+ vec4
+
+nir_lower_robust_access treats a load or store as one unit: when the access
+is partly out of bounds the whole of it is discarded (or reads as zero). The
+early vectorizer merged four vec4 stores into one 64 byte store, so with a
+32 byte buffer range the two vec4 that are in bounds were dropped too. The
+CTS (robustness.buffer_access.*.vec4_copy.*.oob_storage_write.range_32_bytes)
+requires a granularity of one vec4. Cap merging of UBO/SSBO accesses at 16
+bytes when robustBufferAccess is on.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 9eeddb94f2f..ce8eac9783d 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -889,6 +889,26 @@ static bool lower_small_scratch_cb(nir_builder *b,
+    return true;
+ }
+ 
++/* With robustBufferAccess an out-of-bounds access is discarded (or reads as zero) as a whole, so a merged access wider than
++ * one vec4 would lose the part of it that is in bounds. The contract is a granularity of a vec4 (16 bytes): do not merge
++ * UBO/SSBO accesses beyond that when robustness is on. */
++static bool robust_merge_too_wide(const pco_common_data *common, nir_intrinsic_instr *low, unsigned bit_size, unsigned num_components)
++{
++   if (!common->robust_buffer_access)
++      return false;
++
++   switch (low->intrinsic) {
++   case nir_intrinsic_load_ubo:
++   case nir_intrinsic_load_ssbo:
++   case nir_intrinsic_store_ssbo:
++   case nir_intrinsic_ssbo_atomic:
++      return num_components * (bit_size / 8) > 16;
++
++   default:
++      return false;
++   }
++}
++
+ static bool should_vectorize_mem_cb(unsigned align_mul,
+                                     unsigned align_offset,
+                                     unsigned bit_size,
+@@ -918,6 +938,9 @@ static bool should_vectorize_mem_cb(unsigned align_mul,
+    if (bit_size > 32 || hole_size > 0)
+       return false;
+ 
++   if (robust_merge_too_wide(data, low, bit_size, num_components))
++      return false;
++
+    if (!nir_num_components_valid(num_components))
+       return false;
+ 
+@@ -1013,6 +1036,9 @@ static bool should_vectorize_mem_early_cb(unsigned align_mul,
+    if (bit_size > 32 || hole_size > 0)
+       return false;
+ 
++   if (robust_merge_too_wide(data, low, bit_size, num_components))
++      return false;
++
+    if (!nir_num_components_valid(num_components))
+       return false;
+ 
+-- 
+2.55.0
+

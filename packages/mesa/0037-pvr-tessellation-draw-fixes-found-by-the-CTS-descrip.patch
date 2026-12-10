@@ -1,0 +1,143 @@
+From 774a6cab685e33cada471490a32f04cf3f702e6f Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 09:57:07 -0300
+Subject: [PATCH 37/39] pvr: tessellation draw fixes found by the CTS
+ (descriptors of the TES, winding, base instance)
+
+- The evaluation shader runs as the hardware vertex stage, but its
+  descriptor sets are declared for the tessellation evaluation stage:
+  accept both in desc_stage_mask (a null binding table crashed the
+  compiler in pco_nir_lower_vk).
+- The hardware vertex path has no dynamic winding flip: swap two
+  vertices of each generated triangle in the tessellator when ccw.
+- gl_InstanceIndex of the software vertex shader includes the base
+  instance; lower system values before the ids come from the grid.
+
+dEQP-VK.tessellation.*: 131 Pass, 0 Fail, 967 NotSupported (the rest
+need features not yet implemented), indirect draws not yet done.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir_sw_vs.c        | 21 +++++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_pipeline.c |  7 +++++++
+ src/poly/cl/tessellator.h                  | 12 ++++++++++++
+ 3 files changed, 40 insertions(+)
+
+diff --git a/src/imagination/pco/pco_nir_sw_vs.c b/src/imagination/pco/pco_nir_sw_vs.c
+index 6aa3f4ed50e..383f7799466 100644
+--- a/src/imagination/pco/pco_nir_sw_vs.c
++++ b/src/imagination/pco/pco_nir_sw_vs.c
+@@ -61,6 +61,22 @@ static bool lower_sw_vs_ids(nir_builder *b, nir_intrinsic_instr *intr, void *dat
+    return true;
+ }
+ 
++/* The compiler's system values define the instance id as already including
++ * the base instance (gl_InstanceIndex); the compute grid has the bare index.
++ * Applied before the attribute fetch, which adds the base itself. */
++static bool lower_sw_vs_user_instance(nir_builder *b,
++                                      nir_intrinsic_instr *intr,
++                                      void *data)
++{
++   if (intr->intrinsic != nir_intrinsic_load_instance_id)
++      return false;
++
++   b->cursor = nir_after_instr(&intr->instr);
++   nir_def *with_base = nir_iadd(b, &intr->def, nir_load_base_instance(b));
++   nir_def_rewrite_uses_after(&intr->def, with_base);
++   return true;
++}
++
+ bool pco_lower_sw_vs(nir_shader *vs,
+                      pco_data *data,
+                      const struct pco_sw_vs_attrib *attribs,
+@@ -71,6 +87,11 @@ bool pco_lower_sw_vs(nir_shader *vs,
+    nir_shader_gather_info(vs, nir_shader_get_entrypoint(vs));
+    *outputs_written = vs->info.outputs_written;
+ 
++   nir_shader_intrinsics_pass(vs,
++                              lower_sw_vs_user_instance,
++                              nir_metadata_control_flow,
++                              NULL);
++
+    /* Attribute fetch from memory. */
+    pco_nir_pvi_mem(vs, &data->vs, attribs);
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index da8316935df..61d3479af42 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4197,6 +4197,9 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                nir_var_shader_in | nir_var_shader_out,
+                pvr_tess_glsl_type_size,
+                nir_lower_io_lower_64bit_to_32);
++      /* gl_InstanceIndex = instance id + base instance, before the ids are
++       * taken from the compute grid. */
++      NIR_PASS(_, vs, nir_lower_system_values);
+       pco_lower_sw_vs(vs, &vs_data, attribs, &tess->vs_outputs);
+ 
+       result = pvr_tess_compute_pipeline_create(device,
+@@ -4275,6 +4278,10 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                               tes,
+                               pCreateInfo,
+                               device);
++   /* The evaluation shader runs as the hardware vertex stage but its
++    * descriptors are declared for the tessellation evaluation stage. */
++   shader_data[MESA_SHADER_VERTEX].common.desc_stage_mask =
++      BITFIELD_BIT(MESA_SHADER_VERTEX) | BITFIELD_BIT(MESA_SHADER_TESS_EVAL);
+    pco_preprocess_nir(pco_ctx, tes, &shader_data[MESA_SHADER_VERTEX]);
+ 
+    gfx_pipeline->is_tess = true;
+diff --git a/src/poly/cl/tessellator.h b/src/poly/cl/tessellator.h
+index 06d03774e4e..e72cdb58dbe 100644
+--- a/src/poly/cl/tessellator.h
++++ b/src/poly/cl/tessellator.h
+@@ -90,6 +90,9 @@ struct INDEX_PATCH_CONTEXT2 {
+ struct CHWTessellator {
+    enum poly_tess_mode mode;
+    uint index_bias;
++   /* Swap two vertices of each triangle (the hardware vertex path has no
++    * dynamic winding flip). */
++   bool flip_winding;
+ 
+    // array where we will store u/v's for the points we generate
+    global struct poly_tess_point *Point;
+@@ -319,6 +322,12 @@ DefineTriangle(private struct CHWTessellator *ctx, int index0, int index1,
+    index1 = PatchIndexValue(ctx, index1);
+    index2 = PatchIndexValue(ctx, index2);
+ 
++   if (ctx->flip_winding) {
++      int t = index1;
++      index1 = index2;
++      index2 = t;
++   }
++
+    vstore3(ctx->index_bias + (uint3)(index0, index1, index2), 0,
+            (global uint *)ctx->Index + indexStorageBaseOffset);
+ }
+@@ -794,6 +803,7 @@ poly_tess_isoline_process(constant struct poly_tess_params *p, uint32_t patch,
+    struct CHWTessellator ctx = {
+       .mode = mode,
+       .index_bias = patch * POLY_TES_PATCH_ID_STRIDE,
++      .flip_winding = p->ccw != 0,
+    };
+ 
+    /* Connectivity */
+@@ -834,6 +844,7 @@ poly_tess_tri_process(constant struct poly_tess_params *p, uint32_t patch,
+    struct CHWTessellator ctx = {
+       .mode = mode,
+       .index_bias = patch * POLY_TES_PATCH_ID_STRIDE,
++      .flip_winding = p->ccw != 0,
+    };
+ 
+    // Is the patch culled? NaN will pass.
+@@ -1163,6 +1174,7 @@ poly_tess_quad_process(constant struct poly_tess_params *p, uint32_t patch,
+    struct CHWTessellator ctx = {
+       .mode = mode,
+       .index_bias = patch * POLY_TES_PATCH_ID_STRIDE,
++      .flip_winding = p->ccw != 0,
+    };
+ 
+    // Is the patch culled?
+-- 
+2.55.0
+
