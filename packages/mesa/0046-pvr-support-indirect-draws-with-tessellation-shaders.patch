@@ -1,0 +1,724 @@
+From c8a947780f8fbd5be4d691b4e048b9ee3e52e6a8 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 12:07:47 -0300
+Subject: [PATCH] pvr: support indirect draws with tessellation shaders
+
+A GPU kernel (cs_tess_indirect_prepare) reads the application's draw
+command and writes the vertex and tessellator parameters and the dispatch
+sizes of the vertex, control and tessellator passes, which now run as
+indirect dispatches. The buffers are sized for a draw of at most 64K
+vertices; a larger draw is dropped. Each draw of a multi-draw call gets its
+own chain of passes.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_tess_iface.h       |  55 +++++++
+ src/imagination/pco/usclib/tess.cl            |  69 +++++++++
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  58 +++++++-
+ .../vulkan/pvr_arch_query_compute.c           |  20 ++-
+ src/imagination/vulkan/pvr_arch_tess.c        | 136 +++++++++++++++---
+ src/imagination/vulkan/pvr_cmd_buffer.h       |  13 +-
+ src/imagination/vulkan/pvr_device.h           |   1 +
+ src/imagination/vulkan/pvr_tess.h             |   7 +
+ 8 files changed, 325 insertions(+), 34 deletions(-)
+ create mode 100644 src/imagination/common/pvr_tess_iface.h
+
+diff --git a/src/imagination/common/pvr_tess_iface.h b/src/imagination/common/pvr_tess_iface.h
+new file mode 100644
+index 00000000000..ca5224ab449
+--- /dev/null
++++ b/src/imagination/common/pvr_tess_iface.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright © 2026 Djair Guilherme da Silva Junior
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef PVR_TESS_IFACE_H
++#define PVR_TESS_IFACE_H
++
++/* Interface between the driver and cs_tess_indirect_prepare (usclib/tess.cl),
++ * the kernel that turns a VkDraw[Indexed]IndirectCommand into the parameters
++ * and the dispatch sizes of a tessellation draw. Include after the headers
++ * that define the fixed width integer types.
++ */
++
++/* Largest draw (vertices times instances) and patch count of an indirect
++ * tessellation draw: the buffers are sized for it before the draw is known. A
++ * larger draw is dropped. */
++#define PVR_TESS_INDIRECT_MAX_VERTICES (64u * 1024u)
++
++/* Dispatch sizes written by the kernel, one record per pass, each padded to
++ * four dwords (x, y, z, unused). */
++#define PVR_TESS_DISPATCH_VS 0u
++#define PVR_TESS_DISPATCH_TCS 1u
++#define PVR_TESS_DISPATCH_TESS 2u
++#define PVR_TESS_DISPATCH_RECORD_DWORDS 4u
++#define PVR_TESS_DISPATCH_COUNT 3u
++
++struct pvr_tess_indirect_args {
++   /* The application's draw command. */
++   uint64_t draw_cmd;
++
++   /* struct poly_vertex_params, followed by the first vertex and the base
++    * instance at PVR_SW_VS_FIRST_VERTEX_OFFSET and
++    * PVR_SW_VS_BASE_INSTANCE_OFFSET. */
++   uint64_t vertex_params;
++
++   /* struct poly_tess_params. */
++   uint64_t tess_params;
++
++   /* PVR_TESS_DISPATCH_COUNT records of PVR_TESS_DISPATCH_RECORD_DWORDS. */
++   uint64_t dispatch;
++
++   /* Bound index buffer address (with its offset), size of an index in bytes
++    * and the number of indices from the start; zero when not indexed. */
++   uint64_t index_base;
++   uint32_t index_size_B;
++   uint32_t index_buffer_size_el;
++
++   uint32_t patch_size;
++   uint32_t max_vertices;
++   uint32_t max_patches;
++   uint32_t indexed;
++};
++
++#endif /* PVR_TESS_IFACE_H */
+diff --git a/src/imagination/pco/usclib/tess.cl b/src/imagination/pco/usclib/tess.cl
+index 4220a8a566e..ce0afd8d47d 100644
+--- a/src/imagination/pco/usclib/tess.cl
++++ b/src/imagination/pco/usclib/tess.cl
+@@ -10,6 +10,7 @@
+ 
+ #include "libcl.h"
+ #include "poly/cl/tessellator.h"
++#include "common/pvr_tess_iface.h"
+ 
+ /* Same as POLY_TESS_INDEX_CAPACITY in common/pvr_iface.h. */
+ #define POLY_TESS_INDEX_CAPACITY (512u * 1024u)
+@@ -74,3 +75,71 @@ cs_tess_prefix_sum_common(global struct poly_tess_params *p)
+    desc[3] = 0;                  /* vertex offset */
+    desc[4] = 0;                  /* first instance */
+ }
++
++/* Sets up an indirect tessellation draw: reads the application's draw command
++ * and writes what a direct draw gets from the host (the vertex and tessellator
++ * parameters) and the dispatch sizes of the passes that follow. A draw that is
++ * empty or too large for the buffers the host sized is turned into an empty
++ * one; the passes still run with one workgroup and find nothing to do.
++ */
++KERNEL(1)
++cs_tess_indirect_prepare(constant struct pvr_tess_indirect_args *a)
++{
++   global uint32_t *cmd = (global uint32_t *)a->draw_cmd;
++   uint count = cmd[0];
++   uint instances = cmd[1];
++   uint first = cmd[2];
++   uint first_vertex = a->indexed ? cmd[3] : cmd[2];
++   uint base_instance = a->indexed ? cmd[4] : cmd[3];
++
++   uint patches = a->patch_size ? count / a->patch_size : 0;
++   ulong verts = (ulong)count * instances;
++   ulong unrolled = (ulong)patches * instances;
++
++   if (!patches || !instances || verts > a->max_vertices ||
++       unrolled > a->max_patches) {
++      count = 0;
++      patches = 0;
++      instances = 1;
++      unrolled = 0;
++   }
++
++   global struct poly_vertex_params *vp =
++      (global struct poly_vertex_params *)a->vertex_params;
++   vp->verts_per_instance = count;
++   vp->grid[0] = count;
++   vp->grid[1] = instances;
++   vp->grid[2] = 1;
++   *(global uint32_t *)((global uchar *)vp + PVR_SW_VS_FIRST_VERTEX_OFFSET) =
++      first_vertex;
++   *(global uint32_t *)((global uchar *)vp + PVR_SW_VS_BASE_INSTANCE_OFFSET) =
++      base_instance;
++
++   if (a->indexed) {
++      vp->index_buffer = a->index_base + (ulong)first * a->index_size_B;
++      vp->index_size_B = a->index_size_B;
++      vp->index_buffer_range_el =
++         first < a->index_buffer_size_el ? a->index_buffer_size_el - first : 0;
++   }
++
++   global struct poly_tess_params *tp =
++      (global struct poly_tess_params *)a->tess_params;
++   tp->nr_patches = (uint)unrolled;
++   tp->patches_per_instance = patches;
++
++   global uint32_t *d = (global uint32_t *)a->dispatch;
++   uint vs_groups = (count + 31) / 32;
++   uint tess_groups = ((uint)unrolled + 31) / 32;
++
++   d[PVR_TESS_DISPATCH_VS * PVR_TESS_DISPATCH_RECORD_DWORDS + 0] = max(vs_groups, 1u);
++   d[PVR_TESS_DISPATCH_VS * PVR_TESS_DISPATCH_RECORD_DWORDS + 1] = instances;
++   d[PVR_TESS_DISPATCH_VS * PVR_TESS_DISPATCH_RECORD_DWORDS + 2] = 1;
++
++   d[PVR_TESS_DISPATCH_TCS * PVR_TESS_DISPATCH_RECORD_DWORDS + 0] = max(patches, 1u);
++   d[PVR_TESS_DISPATCH_TCS * PVR_TESS_DISPATCH_RECORD_DWORDS + 1] = instances;
++   d[PVR_TESS_DISPATCH_TCS * PVR_TESS_DISPATCH_RECORD_DWORDS + 2] = 1;
++
++   d[PVR_TESS_DISPATCH_TESS * PVR_TESS_DISPATCH_RECORD_DWORDS + 0] = max(tess_groups, 1u);
++   d[PVR_TESS_DISPATCH_TESS * PVR_TESS_DISPATCH_RECORD_DWORDS + 1] = 1;
++   d[PVR_TESS_DISPATCH_TESS * PVR_TESS_DISPATCH_RECORD_DWORDS + 2] = 1;
++}
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 1540b806ae6..d3448b363a6 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -6661,13 +6661,14 @@ void pvr_arch_compute_update_kernel_private(
+    struct pvr_cmd_buffer *cmd_buffer,
+    struct pvr_sub_cmd_compute *const sub_cmd,
+    struct pvr_private_compute_pipeline *pipeline,
+-   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS])
++   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS],
++   pvr_dev_addr_t indirect)
+ {
+    const struct pvr_physical_device *pdevice = cmd_buffer->device->pdevice;
+    struct pvr_csb *csb = &sub_cmd->control_stream;
+ 
+    struct pvr_compute_kernel_info info = {
+-      .indirect_buffer_addr = PVR_DEV_ADDR_INVALID,
++      .indirect_buffer_addr = indirect,
+       .usc_target = ROGUE_CDMCTRL_USC_TARGET_ANY,
+       .pds_temp_size =
+          DIV_ROUND_UP(pipeline->pds_temps_used << 2U,
+@@ -6940,7 +6941,8 @@ end_cmd_dispatch:
+ VkResult PVR_PER_ARCH(add_precompute_pipeline_pass)(
+    struct pvr_cmd_buffer *cmd_buffer,
+    const struct pvr_compute_pipeline *pipeline,
+-   const uint32_t workgroups[3])
++   const uint32_t workgroups[3],
++   pvr_dev_addr_t indirect)
+ {
+    struct pvr_device *device = cmd_buffer->device;
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+@@ -6997,7 +6999,7 @@ VkResult PVR_PER_ARCH(add_precompute_pipeline_pass)(
+       pvr_compute_update_shared(cmd_buffer, &compute->compute);
+       pvr_compute_update_kernel(cmd_buffer,
+                                 &compute->compute,
+-                                PVR_DEV_ADDR_INVALID,
++                                indirect,
+                                 base_group,
+                                 workgroups);
+       pvr_arch_compute_generate_fence(cmd_buffer, &compute->compute, false);
+@@ -9930,7 +9932,8 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+                               uint32_t first,
+                               int32_t vertex_offset,
+                               uint32_t first_instance,
+-                              bool indexed)
++                              bool indexed,
++                              pvr_dev_addr_t indirect_cmd)
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+    struct vk_dynamic_graphics_state *const dynamic_state =
+@@ -9949,6 +9952,7 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+                                   vertex_offset,
+                                   first_instance,
+                                   indexed,
++                                  indirect_cmd,
+                                   &draw);
+    if (result != VK_SUCCESS || draw.empty)
+       return;
+@@ -10022,6 +10026,34 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+    state->dirty.gfx_desc_dirty = true;
+ }
+ 
++/* Indirect draws with tessellation shaders: one chain of passes per draw, the
++ * setup kernel reads each draw command on the GPU. */
++static void pvr_cmd_tess_indirect_draws(struct pvr_cmd_buffer *cmd_buffer,
++                                        struct pvr_buffer *buffer,
++                                        VkDeviceSize offset,
++                                        uint32_t draw_count,
++                                        uint32_t stride,
++                                        bool indexed)
++{
++   const uint32_t cmd_size = indexed ? sizeof(VkDrawIndexedIndirectCommand)
++                                     : sizeof(VkDrawIndirectCommand);
++
++   if (draw_count == 1 || stride == 0)
++      stride = cmd_size;
++
++   for (uint32_t i = 0; i < draw_count; i++) {
++      pvr_cmd_tess_draw(cmd_buffer,
++                        0,
++                        0,
++                        0,
++                        0,
++                        0,
++                        indexed,
++                        PVR_DEV_ADDR(buffer->dev_addr.addr + offset +
++                                     (uint64_t)i * stride));
++   }
++}
++
+ void PVR_PER_ARCH(CmdDraw)(VkCommandBuffer commandBuffer,
+                            uint32_t vertexCount,
+                            uint32_t instanceCount,
+@@ -10048,7 +10080,8 @@ void PVR_PER_ARCH(CmdDraw)(VkCommandBuffer commandBuffer,
+                         firstVertex,
+                         0,
+                         firstInstance,
+-                        false);
++                        false,
++                        PVR_DEV_ADDR_INVALID);
+       return;
+    }
+ 
+@@ -10105,7 +10138,8 @@ void PVR_PER_ARCH(CmdDrawIndexed)(VkCommandBuffer commandBuffer,
+                         firstIndex,
+                         vertexOffset,
+                         firstInstance,
+-                        true);
++                        true,
++                        PVR_DEV_ADDR_INVALID);
+       return;
+    }
+ 
+@@ -10156,6 +10190,11 @@ void PVR_PER_ARCH(CmdDrawIndexedIndirect)(VkCommandBuffer commandBuffer,
+ 
+    PVR_TRACE_BEGIN_DRAW(cmd_buffer, PVR_DRAW_INDEXED_INDIRECT);
+ 
++   if (state->gfx_pipeline && state->gfx_pipeline->is_tess) {
++      pvr_cmd_tess_indirect_draws(cmd_buffer, buffer, offset, drawCount, stride, true);
++      goto end_cmd_draw_indexed_indirect;
++   }
++
+    pvr_update_draw_state(state, &draw_state);
+ 
+    result = pvr_validate_draw_state(cmd_buffer);
+@@ -10200,6 +10239,11 @@ void PVR_PER_ARCH(CmdDrawIndirect)(VkCommandBuffer commandBuffer,
+ 
+    PVR_TRACE_BEGIN_DRAW(cmd_buffer, PVR_DRAW_INDIRECT);
+ 
++   if (state->gfx_pipeline && state->gfx_pipeline->is_tess) {
++      pvr_cmd_tess_indirect_draws(cmd_buffer, buffer, offset, drawCount, stride, false);
++      goto end_cmd_draw_indirect;
++   }
++
+    pvr_update_draw_state(state, &draw_state);
+ 
+    result = pvr_validate_draw_state(cmd_buffer);
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 66550f29611..3792ba7ee7d 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -345,7 +345,8 @@ static void pvr_write_private_compute_dispatch(
+    pvr_arch_compute_update_kernel_private(cmd_buffer,
+                                           &sub_cmd->compute,
+                                           pipeline,
+-                                          workgroup_size);
++                                          workgroup_size,
++                                          PVR_DEV_ADDR_INVALID);
+    pvr_arch_compute_generate_fence(cmd_buffer, &sub_cmd->compute, false);
+ }
+ 
+@@ -438,6 +439,13 @@ pvr_arch_device_create_compute_query_programs(struct pvr_device *device)
+    if (result != VK_SUCCESS)
+       goto err_destroy_tess_programs;
+ 
++   result = pvr_create_compute_query_precomp_program(device,
++                                                     CS_TESS_INDIRECT_PREPARE,
++                                                     2,
++                                                     &device->tess_indirect_prepare_shader);
++   if (result != VK_SUCCESS)
++      goto err_destroy_tess_programs;
++
+    return VK_SUCCESS;
+ 
+ err_destroy_tess_programs:
+@@ -446,6 +454,7 @@ err_destroy_tess_programs:
+          pvr_destroy_compute_query_program(device, &device->tess_shaders[prim][mode]);
+    }
+    pvr_destroy_compute_query_program(device, &device->tess_prefix_sum_shader);
++   pvr_destroy_compute_query_program(device, &device->tess_indirect_prepare_shader);
+ 
+    pvr_destroy_compute_query_program(device, &device->reverse_indirect_shader);
+ 
+@@ -471,6 +480,7 @@ void pvr_arch_device_destroy_compute_query_programs(struct pvr_device *device)
+          pvr_destroy_compute_query_program(device, &device->tess_shaders[prim][mode]);
+    }
+    pvr_destroy_compute_query_program(device, &device->tess_prefix_sum_shader);
++   pvr_destroy_compute_query_program(device, &device->tess_indirect_prepare_shader);
+    pvr_destroy_compute_query_program(device, &device->availability_shader);
+    pvr_destroy_compute_query_program(device, &device->copy_results_shader);
+    pvr_destroy_compute_query_program(device, &device->reset_queries_shader);
+@@ -746,7 +756,8 @@ PVR_PER_ARCH(add_precompute_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                         const struct pvr_compute_query_shader *prog,
+                         const uint32_t *const_buffer,
+                         uint32_t const_dwords,
+-                        uint32_t workgroups)
++                        uint32_t workgroups,
++                        pvr_dev_addr_t indirect)
+ {
+    struct pvr_device *device = cmd_buffer->device;
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+@@ -827,7 +838,7 @@ PVR_PER_ARCH(add_precompute_pass)(struct pvr_cmd_buffer *cmd_buffer,
+    {
+       const uint32_t wg[PVR_WORKGROUP_DIMENSIONS] = { workgroups, 1, 1 };
+       pvr_arch_compute_update_shared_private(cmd_buffer, &compute->compute, &pipeline);
+-      pvr_arch_compute_update_kernel_private(cmd_buffer, &compute->compute, &pipeline, wg);
++      pvr_arch_compute_update_kernel_private(cmd_buffer, &compute->compute, &pipeline, wg, indirect);
+       pvr_arch_compute_generate_fence(cmd_buffer, &compute->compute, false);
+    }
+    result = pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
+@@ -900,7 +911,8 @@ pvr_arch_add_reverse_indirect_pass(struct pvr_cmd_buffer *cmd_buffer,
+                                     &cmd_buffer->device->reverse_indirect_shader,
+                                     cb,
+                                     _PVR_REVERSE_INDIRECT_DATA_COUNT,
+-                                    wgs);
++                                    wgs,
++                                    PVR_DEV_ADDR_INVALID);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index e8a9d6b5689..c86f9b6feac 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -25,6 +25,7 @@
+ #include <vulkan/vulkan.h>
+ 
+ #include "common/pvr_iface.h"
++#include "common/pvr_tess_iface.h"
+ #include "pvr_bo.h"
+ #include "pvr_buffer.h"
+ #include "pvr_cmd_buffer.h"
+@@ -41,17 +42,30 @@
+ /* Size of the heap the tessellator allocates its output from, per draw. */
+ #define PVR_TESS_HEAP_SIZE (8u * 1024u * 1024u)
+ 
++static VkResult pvr_tess_alloc_uncleared(struct pvr_cmd_buffer *cmd_buffer,
++                                         uint64_t size,
++                                         struct pvr_suballoc_bo **bo_out,
++                                         void **map_out)
++{
++   VkResult result =
++      pvr_arch_cmd_buffer_upload_general(cmd_buffer, NULL, size, bo_out);
++   if (result != VK_SUCCESS)
++      return result;
++
++   *map_out = pvr_bo_suballoc_get_map_addr(*bo_out);
++   return VK_SUCCESS;
++}
++
+ static VkResult pvr_tess_alloc(struct pvr_cmd_buffer *cmd_buffer,
+                                uint64_t size,
+                                struct pvr_suballoc_bo **bo_out,
+                                void **map_out)
+ {
+    VkResult result =
+-      pvr_arch_cmd_buffer_upload_general(cmd_buffer, NULL, size, bo_out);
++      pvr_tess_alloc_uncleared(cmd_buffer, size, bo_out, map_out);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+-   *map_out = pvr_bo_suballoc_get_map_addr(*bo_out);
+    memset(*map_out, 0, size);
+    return VK_SUCCESS;
+ }
+@@ -63,6 +77,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+                                     int32_t vertex_offset,
+                                     uint32_t first_instance,
+                                     bool indexed,
++                                    pvr_dev_addr_t indirect_cmd,
+                                     struct pvr_tess_draw *out)
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+@@ -70,13 +85,24 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    const struct vk_dynamic_graphics_state *dyn =
+       &cmd_buffer->vk.dynamic_graphics_state;
+    const uint32_t patch_size = dyn->ts.patch_control_points;
+-   const uint32_t patches = patch_size ? count / patch_size : 0;
+-   const uint32_t unrolled_patches = patches * instance_count;
++   const bool indirect = !!indirect_cmd.addr;
+    VkResult result;
+ 
+    *out = (struct pvr_tess_draw){ 0 };
+ 
+-   if (!patches || !instance_count) {
++   /* For an indirect draw the size is not known: the buffers are sized for
++    * the largest draw the setup kernel accepts. */
++   uint32_t patches = patch_size ? count / patch_size : 0;
++   uint32_t unrolled_patches = patches * instance_count;
++   uint64_t alloc_vertices = (uint64_t)count * instance_count;
++   if (indirect) {
++      if (!patch_size) {
++         out->empty = true;
++         return VK_SUCCESS;
++      }
++      alloc_vertices = PVR_TESS_INDIRECT_MAX_VERTICES;
++      unrolled_patches = PVR_TESS_INDIRECT_MAX_VERTICES / patch_size;
++   } else if (!patches || !instance_count) {
+       out->empty = true;
+       return VK_SUCCESS;
+    }
+@@ -92,17 +118,14 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    const uint64_t vs_slots = util_bitcount64(tess->vs_outputs);
+    struct pvr_suballoc_bo *vs_out_bo;
+    void *vs_out_map;
+-   result = pvr_tess_alloc(cmd_buffer,
+-                           MAX2((uint64_t)count * instance_count * vs_slots * 16, 16),
+-                           &vs_out_bo,
+-                           &vs_out_map);
++   result = pvr_tess_alloc_uncleared(cmd_buffer,
++                                     MAX2(alloc_vertices * vs_slots * 16, 16),
++                                     &vs_out_bo,
++                                     &vs_out_map);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+    struct poly_vertex_params *vp = (struct poly_vertex_params *)vp_map;
+-   vp->verts_per_instance = count;
+-   vp->grid[0] = count;
+-   vp->grid[1] = instance_count;
+    vp->grid[2] = 1;
+    vp->grid[3] = 32;
+    vp->grid[4] = 1;
+@@ -110,6 +133,13 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    vp->output_buffer = vs_out_bo->dev_addr.addr;
+    vp->outputs = tess->vs_outputs;
+ 
++   /* The size, the first vertex, the base instance and the index buffer
++    * window of an indirect draw are written by the setup kernel. */
++   if (!indirect) {
++   vp->verts_per_instance = count;
++   vp->grid[0] = count;
++   vp->grid[1] = instance_count;
++
+    if (indexed) {
+       const struct pvr_buffer *ib = state->index_buffer_binding.buffer;
+       const uint32_t index_size = vk_index_type_to_bytes(state->index_buffer_binding.type);
+@@ -129,6 +159,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    *(uint32_t *)(vp_map + PVR_SW_VS_FIRST_VERTEX_OFFSET) =
+       indexed ? (uint32_t)vertex_offset : first;
+    *(uint32_t *)(vp_map + PVR_SW_VS_BASE_INSTANCE_OFFSET) = first_instance;
++   }
+ 
+    for (unsigned b = 0; b < PVR_MAX_VERTEX_INPUT_BINDINGS; b++) {
+       const struct pvr_vertex_binding *binding = &state->vertex_bindings[b];
+@@ -150,7 +181,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    if ((result = pvr_tess_alloc(cmd_buffer, sizeof(struct poly_tess_params), &tp_bo, &tp_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, sizeof(struct poly_heap), &heap_bo, &heap_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, PVR_TESS_HEAP_SIZE, &heap_data_bo, &heap_data_map)) ||
+-       (result = pvr_tess_alloc(cmd_buffer, MAX2((uint64_t)unrolled_patches * tess->tcs_stride_B, 16), &tcs_bo, &tcs_map)) ||
++       (result = pvr_tess_alloc_uncleared(cmd_buffer, MAX2((uint64_t)unrolled_patches * tess->tcs_stride_B, 16), &tcs_bo, &tcs_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &coords_bo, &coords_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &counts_bo, &counts_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, 32, &draws_bo, &draws_map)) ||
+@@ -179,7 +210,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    tp->tcs_patch_constants = tess->nr_patch_outputs;
+    tp->patches_per_instance = patches;
+    tp->tcs_stride_el = tess->tcs_stride_B / 4;
+-   tp->nr_patches = unrolled_patches;
++   tp->nr_patches = indirect ? 0 : unrolled_patches;
+    tp->partitioning = tess->spacing == TESS_SPACING_EQUAL
+                          ? POLY_TESS_PARTITIONING_INTEGER
+                       : tess->spacing == TESS_SPACING_FRACTIONAL_ODD
+@@ -206,6 +237,43 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    out->prim_kind = tess->mode == TESS_PRIMITIVE_ISOLINES ? 0
+                     : tess->mode == TESS_PRIMITIVE_TRIANGLES ? 1
+                                                              : 2;
++   if (indirect) {
++      struct pvr_suballoc_bo *args_bo, *dispatch_bo;
++      void *args_map, *dispatch_map;
++
++      if ((result = pvr_tess_alloc(cmd_buffer, sizeof(struct pvr_tess_indirect_args), &args_bo, &args_map)) ||
++          (result = pvr_tess_alloc(cmd_buffer,
++                                   PVR_TESS_DISPATCH_COUNT * PVR_TESS_DISPATCH_RECORD_DWORDS * 4,
++                                   &dispatch_bo,
++                                   &dispatch_map)))
++         return result;
++
++      struct pvr_tess_indirect_args *args = args_map;
++      args->draw_cmd = indirect_cmd.addr;
++      args->vertex_params = vp_bo->dev_addr.addr;
++      args->tess_params = tp_bo->dev_addr.addr;
++      args->dispatch = dispatch_bo->dev_addr.addr;
++      args->patch_size = patch_size;
++      args->max_vertices = PVR_TESS_INDIRECT_MAX_VERTICES;
++      args->max_patches = unrolled_patches;
++      args->indexed = indexed;
++
++      const struct pvr_buffer *ib = state->index_buffer_binding.buffer;
++      if (indexed && ib) {
++         const uint32_t index_size = vk_index_type_to_bytes(state->index_buffer_binding.type);
++
++         args->index_base = ib->dev_addr.addr + state->index_buffer_binding.offset;
++         args->index_size_B = index_size;
++         args->index_buffer_size_el =
++            (ib->vk.size - state->index_buffer_binding.offset) / index_size;
++      }
++
++      out->indirect = true;
++      out->prepare_args = args_bo->dev_addr;
++      out->dispatch = dispatch_bo->dev_addr;
++      return VK_SUCCESS;
++   }
++
+    out->vs_groups[0] = DIV_ROUND_UP(count, 32);
+    out->vs_groups[1] = instance_count;
+    out->vs_groups[2] = 1;
+@@ -226,13 +294,40 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+       draw->tess_params.addr & 0xffffffff,
+       draw->tess_params.addr >> 32,
+    };
++   const uint32_t prepare_cb[2] = {
++      draw->prepare_args.addr & 0xffffffff,
++      draw->prepare_args.addr >> 32,
++   };
++   const uint32_t one[3] = { 1, 1, 1 };
++   const pvr_dev_addr_t vs_dispatch = draw->indirect
++      ? PVR_DEV_ADDR(draw->dispatch.addr + 16u * PVR_TESS_DISPATCH_VS)
++      : PVR_DEV_ADDR_INVALID;
++   const pvr_dev_addr_t tcs_dispatch = draw->indirect
++      ? PVR_DEV_ADDR(draw->dispatch.addr + 16u * PVR_TESS_DISPATCH_TCS)
++      : PVR_DEV_ADDR_INVALID;
++   const pvr_dev_addr_t tess_dispatch = draw->indirect
++      ? PVR_DEV_ADDR(draw->dispatch.addr + 16u * PVR_TESS_DISPATCH_TESS)
++      : PVR_DEV_ADDR_INVALID;
+    VkResult result;
+ 
+-   result = pvr_arch_add_precompute_pipeline_pass(cmd_buffer, tess->vs, draw->vs_groups);
++   if (draw->indirect) {
++      result = pvr_arch_add_precompute_pass(cmd_buffer,
++                                            &device->tess_indirect_prepare_shader,
++                                            prepare_cb,
++                                            2,
++                                            1,
++                                            PVR_DEV_ADDR_INVALID);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
++   result = pvr_arch_add_precompute_pipeline_pass(
++      cmd_buffer, tess->vs, draw->indirect ? one : draw->vs_groups, vs_dispatch);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+-   result = pvr_arch_add_precompute_pipeline_pass(cmd_buffer, tess->tcs, draw->tcs_groups);
++   result = pvr_arch_add_precompute_pipeline_pass(
++      cmd_buffer, tess->tcs, draw->indirect ? one : draw->tcs_groups, tcs_dispatch);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -241,7 +336,8 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+       &device->tess_shaders[draw->prim_kind][POLY_TESS_MODE_COUNT],
+       cb,
+       2,
+-      draw->tess_groups);
++      draw->indirect ? 1 : draw->tess_groups,
++      tess_dispatch);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -249,7 +345,8 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+                                          &device->tess_prefix_sum_shader,
+                                          cb,
+                                          2,
+-                                         1);
++                                         1,
++                                         PVR_DEV_ADDR_INVALID);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -258,6 +355,7 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+       &device->tess_shaders[draw->prim_kind][POLY_TESS_MODE_WITH_COUNTS],
+       cb,
+       2,
+-      draw->tess_groups);
++      draw->indirect ? 1 : draw->tess_groups,
++      tess_dispatch);
+    return result;
+ }
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 8df3eaebd6d..5e406ba87c1 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -795,7 +795,8 @@ void PVR_PER_ARCH(compute_update_kernel_private)(
+    struct pvr_cmd_buffer *cmd_buffer,
+    struct pvr_sub_cmd_compute *const sub_cmd,
+    struct pvr_private_compute_pipeline *pipeline,
+-   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS]);
++   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS],
++   pvr_dev_addr_t indirect);
+ 
+ #   define pvr_arch_compute_update_kernel_private \
+       PVR_PER_ARCH(compute_update_kernel_private)
+@@ -835,7 +836,8 @@ VkResult PVR_PER_ARCH(add_precompute_pass)(
+    const struct pvr_compute_query_shader *prog,
+    const uint32_t *const_buffer,
+    uint32_t const_dwords,
+-   uint32_t workgroups);
++   uint32_t workgroups,
++   pvr_dev_addr_t indirect);
+ 
+ #   define pvr_arch_add_precompute_pass PVR_PER_ARCH(add_precompute_pass)
+ 
+@@ -843,7 +845,8 @@ VkResult PVR_PER_ARCH(add_precompute_pass)(
+ VkResult PVR_PER_ARCH(add_precompute_pipeline_pass)(
+    struct pvr_cmd_buffer *cmd_buffer,
+    const struct pvr_compute_pipeline *pipeline,
+-   const uint32_t workgroups[3]);
++   const uint32_t workgroups[3],
++   pvr_dev_addr_t indirect);
+ 
+ #   define pvr_arch_add_precompute_pipeline_pass \
+       PVR_PER_ARCH(add_precompute_pipeline_pass)
+@@ -856,6 +859,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+                                     int32_t vertex_offset,
+                                     uint32_t first_instance,
+                                     bool indexed,
++                                    pvr_dev_addr_t indirect_cmd,
+                                     struct pvr_tess_draw *out);
+ 
+ #   define pvr_arch_tess_prepare PVR_PER_ARCH(tess_prepare)
+@@ -900,7 +904,8 @@ void PVR_PER_ARCH(compute_update_kernel_private)(
+    struct pvr_cmd_buffer *cmd_buffer,
+    struct pvr_sub_cmd_compute *const sub_cmd,
+    struct pvr_private_compute_pipeline *pipeline,
+-   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS]);
++   const uint32_t global_workgroup_size[static const PVR_WORKGROUP_DIMENSIONS],
++   pvr_dev_addr_t indirect);
+ 
+ #   define pvr_arch_compute_update_kernel_private \
+       PVR_PER_ARCH(compute_update_kernel_private)
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index d7a45e1c9a0..90cd24e2d77 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -93,6 +93,7 @@ struct pvr_device {
+     * 0 isolines, 1 triangles, 2 quads. */
+    struct pvr_compute_query_shader tess_shaders[3][2];
+    struct pvr_compute_query_shader tess_prefix_sum_shader;
++   struct pvr_compute_query_shader tess_indirect_prepare_shader;
+ 
+    /* Timestamp buffer shared by all timestamp query pools: the firmware writes
+     * CLOCK_MONOTONIC nanoseconds into 64-bit slots; a slot is 0 until written.
+diff --git a/src/imagination/vulkan/pvr_tess.h b/src/imagination/vulkan/pvr_tess.h
+index fb73fa83db6..b736b0f4c87 100644
+--- a/src/imagination/vulkan/pvr_tess.h
++++ b/src/imagination/vulkan/pvr_tess.h
+@@ -33,6 +33,13 @@ struct pvr_tess_draw {
+    uint32_t tess_groups;
+    uint32_t prim_kind; /* 0 isolines, 1 triangles, 2 quads */
+    pvr_dev_addr_t tess_params;
++
++   /* An indirect draw: the work sizes are not known on the host. A kernel
++    * reads the draw command and writes them to `dispatch`; the passes use them
++    * as indirect dispatch sizes. */
++   bool indirect;
++   pvr_dev_addr_t prepare_args;
++   pvr_dev_addr_t dispatch;
+ };
+ 
+ #endif /* PVR_TESS_H */
+-- 
+2.55.0
+
