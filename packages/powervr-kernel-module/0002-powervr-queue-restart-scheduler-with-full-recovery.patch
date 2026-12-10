@@ -1,0 +1,35 @@
+powervr: restart the scheduler with full recovery after a job timeout
+
+The scheduler core of the vendor 6.6 kernel (helpers/scheduler/sched_main.c)
+has drm_sched_start(sched, bool full_recovery). With false it neither adds
+the completion callback back to the pending jobs nor re-arms the timeout, so
+once a job ran longer than the 500 ms queue timeout the job's finished fence
+was never signalled (userspace waited forever) while the job itself kept
+running to completion. Upstream's drm_sched_start(sched, errno) always does
+the recovery; true is the 6.6 equivalent.
+
+Measured on the board with a minimal compute + draw test: 4e6, 5e6 and 2e7
+loop jobs (0.7 to 2.9 s) never signalled before, all complete after;
+dEQP-VK.compute.pipeline.zero_initialize_workgroup_memory.max_workgroups.{x,y,z}
+Pass (was a timeout). "Job timeout" is still logged once per long job.
+
+--- a/powervr/pvr_queue.c	2026-12-10 09:32:21.981430623 -0300
++++ b/powervr/pvr_queue.c	2026-12-10 09:32:21.986430510 -0300
+@@ -838,7 +838,7 @@
+ 		}
+ 	}
+ 
+-	drm_sched_start(&queue->scheduler, 0);
++	drm_sched_start(&queue->scheduler, true);
+ }
+ 
+ /**
+@@ -908,7 +908,7 @@
+ 	}
+ 	mutex_unlock(&pvr_dev->queues.lock);
+ 
+-	drm_sched_start(sched, 0);
++	drm_sched_start(sched, true);
+ 
+ 	return DRM_GPU_SCHED_STAT_RESET;
+ }

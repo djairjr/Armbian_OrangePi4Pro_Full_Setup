@@ -1,0 +1,10 @@
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) buffer B { uint v[]; } b;
+layout(push_constant) uniform P { uint n; } pc;
+void main() {
+   uint x = gl_GlobalInvocationID.x + 12345u;
+   for (uint i = 0u; i < pc.n; i++)
+      x = x * 1664525u + 1013904223u;
+   b.v[0] = (x == 0x9e3779b9u) ? 2u : 1u;
+}

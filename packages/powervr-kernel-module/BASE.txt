@@ -19,3 +19,5 @@ Kernel:     vendor 6.6.98 sun60iw2, needs the built tree (Module.symvers) or lin
 History:    earlier versions of this patch (0001 + 0002 of 2026-11-19..11-27) did not contain the timestamp work;
             the published copy was regenerated on 2026-12-04.
 Build:      build-helpers.sh, build-powervr.sh, then build-a733-powervr-modules-deb.sh.
+
+2026-12-10: 0002-powervr-queue-restart-scheduler-with-full-recovery.patch (P6) applies on top of the working tree of 0001; module package a733-powervr-modules 1.2.1.

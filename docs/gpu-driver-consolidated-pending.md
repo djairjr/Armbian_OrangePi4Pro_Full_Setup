@@ -73,7 +73,7 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 | P3 | `vertexPipelineStoresAndAtomics` | about 1 622 | PENDING | first find why it is false; all stages the feature covers, not only compute |
 | P4 | Compute-only queue family | about 1 332 | PENDING | DDK has an independent compute context (`RGXFWIF_FWCOMPUTECTX`, DM_CDM); check the winsys and the kernel |
 | P5 | `memory_priority`, `draw_indirect_count`, `multi_draw`, `maintenance8/9/10` | small | PENDING | in that order; do not enable an extension because another driver enables it cheaply |
-| P6 | Kernel: job timeout leaves the fence unsignalled | `max_workgroups` | PENDING | `pvr_queue.c` (about 500 ms); do not raise the timeout |
+| P6 | Kernel: job timeout leaves the fence unsignalled | `max_workgroups` | DONE on the board 2026-12-10 (kernel patch 0002, module `a733-powervr-modules 1.2.1`) | FACT: cause = `drm_sched_start(sched, false)` in `pvr_queue.c`; the vendor 6.6 scheduler then neither re-adds the completion callback nor re-arms the timeout, so the finished fence of a job longer than 500 ms never signalled. Fix: `true`. A minimal compute + draw test (`mesa-rebase/syncgap`): 4e6, 5e6, 2e7 loop jobs (0.7-2.9 s) never signalled before, all complete after; `max_workgroups.{x,y,z}` Pass; no FW reset. "Job timeout" is still logged once per long job (log only). The CTS skip entry on the board can go; the full CTS stays for the end |
 | P7 | `maxInlineUniformTotalSize` reports 0 (minimum 256) | 1 | PENDING | `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` |
 | P8 | BC1-BC7 black output | n/a | PENDING | compare against working ETC2 texture state; each BC format separately |
 | P9 | DXVK blockers: `multiViewport`, `vulkanMemoryModel`, `robustBufferAccess2`, `descriptorIndexing`, `geometryShader` | n/a | PENDING | `descriptorIndexing` is off on purpose until complete; `geometryShader` by lowering to compute (Asahi reference) is the largest item |
@@ -212,7 +212,14 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
 5. The driver is the only suspect; hardware claims need official documents; gaps are "not implemented yet".
 6. A Wi-Fi drop of the laptop is not a board hang: run long tests detached and check progress periodically.
 
-## 4. Lessons of 2026-12-09 that change how to work
+## 4. Lessons of 2026-12-10
+
+- A test that reads a rendered image needs a barrier (`COLOR_ATTACHMENT_OUTPUT` to `TRANSFER`) before `vkCmdCopyImageToBuffer`; the implicit end-of-render-pass
+  dependency does not order a later transfer read. The "blank tessellation scenes" were this missing barrier in the test program (copy before render with long
+  compute kernels), not a driver or kernel defect; a CPU wait added as a workaround was removed. Check the test's own synchronisation before suspecting the driver's.
+- A kernel timeout is a minimal-test candidate: a loop count sweep (`mesa-rebase/syncgap`) found the 500 ms boundary in three runs.
+
+## 4.1 Lessons of 2026-12-09 that change how to work
 
 - A PDS program cannot chain a fetched value into the attribute DMAs (DMA results go to the USC), so any remap that
   needs data from memory before the vertex fetch needs a compute pass.
