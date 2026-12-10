@@ -1,0 +1,254 @@
+From 0154411ad8992f2b7262d348d72d53ac9feb7916 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 15:32:42 -0300
+Subject: [PATCH] pvr: size the parameter buffer by memory, wait per use of
+ tessellated draws
+
+A single tessellated draw in polygon mode line can need more than the
+256 MiB parameter buffer limit; the primitives that come after the buffer
+is full are lost. Take the limit from the memory of the machine (a sixth,
+between 256 MiB and 1 GiB). The draw then renders in full.
+
+A command buffer submitted again waits for its earlier submission before
+the buffers of its tessellated draws are replaced. Enable threaded submit
+in the DRM winsys so that the wait for the count of a draw is done by the
+submit thread and not by the application.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_device.c      | 19 ++++++-
+ src/imagination/vulkan/pvr_arch_queue.c       |  5 +-
+ src/imagination/vulkan/pvr_arch_tess.c        | 54 +++++++++++++++++--
+ src/imagination/vulkan/pvr_cmd_buffer.h       | 11 ++++
+ src/imagination/vulkan/pvr_tess.h             |  3 ++
+ .../vulkan/winsys/powervr/pvr_drm.c           |  5 ++
+ 6 files changed, 89 insertions(+), 8 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index ee743ff734e..15ca263f6b4 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -36,7 +36,14 @@
+ #include "util/os_misc.h"
+ 
+ #define PVR_GLOBAL_FREE_LIST_INITIAL_SIZE (2U * 1024U * 1024U)
+-#define PVR_GLOBAL_FREE_LIST_MAX_SIZE (256U * 1024U * 1024U)
++/* Largest the parameter buffer can grow to. Only the page entries are
++ * allocated up front; the pages themselves are requested from the kernel as a
++ * render needs them. A render whose geometry does not fit loses the
++ * primitives that come after the buffer is full (measured with a tessellated
++ * draw in polygon mode line, 11M triangles: 256 MiB was not enough), so the
++ * limit is a fraction of the memory of the machine, between these bounds. */
++#define PVR_GLOBAL_FREE_LIST_MIN_MAX_SIZE (256U * 1024U * 1024U)
++#define PVR_GLOBAL_FREE_LIST_MAX_MAX_SIZE (1024U * 1024U * 1024U)
+ #define PVR_GLOBAL_FREE_LIST_GROW_SIZE (1U * 1024U * 1024U)
+ 
+ /* After PVR_SECONDARY_DEVICE_THRESHOLD devices per instance are created,
+@@ -987,9 +994,17 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+    if (result != VK_SUCCESS)
+       goto err_pvr_finish_null_pages;
+ 
++   uint64_t total_ram = 0;
++   uint64_t free_list_max_size = PVR_GLOBAL_FREE_LIST_MIN_MAX_SIZE;
++   if (os_get_total_physical_memory(&total_ram)) {
++      free_list_max_size = CLAMP(total_ram / 6,
++                                 PVR_GLOBAL_FREE_LIST_MIN_MAX_SIZE,
++                                 PVR_GLOBAL_FREE_LIST_MAX_MAX_SIZE);
++   }
++
+    result = pvr_free_list_create(device,
+                                  initial_free_list_size,
+-                                 PVR_GLOBAL_FREE_LIST_MAX_SIZE,
++                                 free_list_max_size,
+                                  PVR_GLOBAL_FREE_LIST_GROW_SIZE,
+                                  PVR_GLOBAL_FREE_LIST_GROW_THRESHOLD,
+                                  NULL /* parent_free_list */,
+diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
+index 75872be566e..eeb4cbfb1f1 100644
+--- a/src/imagination/vulkan/pvr_arch_queue.c
++++ b/src/imagination/vulkan/pvr_arch_queue.c
+@@ -927,8 +927,11 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
+                break;
+          }
+ 
++         if (sub_cmd->compute.tess_first)
++            pvr_arch_tess_wait_previous_use(device, sub_cmd->compute.tess_fixup);
++
+          result = pvr_process_compute_cmd(device, queue, &sub_cmd->compute);
+-         if (result == VK_SUCCESS && sub_cmd->compute.tess_fixup) {
++         if (result == VK_SUCCESS && sub_cmd->compute.tess_apply) {
+             /* Tessellation: size the output buffers by what was generated. */
+             result = pvr_arch_tess_fixup_apply(
+                device,
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index 886fdeb13a5..17d5d02d30a 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -40,6 +40,7 @@
+ #include "util/macros.h"
+ #include "vk_util.h"
+ #include "vk_command_pool.h"
++#include "pvr_queue.h"
+ #include "vk_sync.h"
+ #include "util/log.h"
+ #include "winsys/pvr_winsys.h"
+@@ -155,6 +156,32 @@ void PVR_PER_ARCH(tess_fixups_free)(struct pvr_cmd_buffer *cmd_buffer)
+    }
+ }
+ 
++/* Called by the queue before the first pass of a draw whose buffers an earlier
++ * submission used (a command buffer submitted again): the earlier jobs must be
++ * done with the parameter buffers and with the memory about to be replaced. */
++void PVR_PER_ARCH(tess_wait_previous_use)(struct pvr_device *device,
++                                          struct pvr_tess_fixup *f)
++{
++   if (!f->used)
++      return;
++
++   vk_foreach_queue (vk_queue, &device->vk) {
++      struct pvr_queue *queue = container_of(vk_queue, struct pvr_queue, vk);
++
++      for (unsigned t = 0; t < PVR_JOB_TYPE_MAX; t++) {
++         if (queue->last_job_signal_sync[t]) {
++            /* An error here shows up as a failed job later. */
++            VkResult r = vk_sync_wait(&device->vk,
++                                      queue->last_job_signal_sync[t],
++                                      0,
++                                      VK_SYNC_WAIT_COMPLETE,
++                                      UINT64_MAX);
++            (void)r;
++         }
++      }
++   }
++}
++
+ /* Called by the queue after the prefix sum pass of a draw has been submitted.
+  * Waits for it, reads how many indices the draw generated, and backs the index
+  * and heap address ranges with memory of that size. The passes that follow
+@@ -192,7 +219,9 @@ VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
+                 f->max_indices);
+    }
+ 
+-   /* A previous submission of the same command buffer has finished. */
++   f->used = true;
++   /* Any previous submission of the same command buffer has finished
++    * (pvr_tess_wait_previous_use). */
+    pvr_tess_fixup_unmap(device, f);
+ 
+    const uint64_t patches = f->max_patches;
+@@ -467,6 +496,21 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    return VK_SUCCESS;
+ }
+ 
++/* Mark the compute sub command just added before the graphics sub command. */
++static void pvr_tess_mark_pass(struct pvr_cmd_buffer *cmd_buffer,
++                               struct pvr_tess_fixup *fixup,
++                               bool first,
++                               bool apply)
++{
++   struct pvr_sub_cmd *pass = list_entry(
++      cmd_buffer->state.current_sub_cmd->link.prev, struct pvr_sub_cmd, link);
++
++   assert(pass->type == PVR_SUB_CMD_TYPE_COMPUTE);
++   pass->compute.tess_fixup = fixup;
++   pass->compute.tess_first = first;
++   pass->compute.tess_apply = apply;
++}
++
+ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+                                      const struct pvr_tess_draw *draw)
+ {
+@@ -502,12 +546,14 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+                                             PVR_DEV_ADDR_INVALID);
+       if (result != VK_SUCCESS)
+          return result;
++      pvr_tess_mark_pass(cmd_buffer, draw->fixup, true, false);
+    }
+ 
+    result = pvr_arch_add_precompute_pipeline_pass(
+       cmd_buffer, tess->vs, draw->indirect ? one : draw->vs_groups, vs_dispatch);
+    if (result != VK_SUCCESS)
+       return result;
++   pvr_tess_mark_pass(cmd_buffer, draw->fixup, !draw->indirect, false);
+ 
+    result = pvr_arch_add_precompute_pipeline_pass(
+       cmd_buffer, tess->tcs, draw->indirect ? one : draw->tcs_groups, tcs_dispatch);
+@@ -534,10 +580,7 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+       return result;
+ 
+    /* The queue backs the index and heap buffers once this pass has run. */
+-   struct pvr_sub_cmd *prefix = list_entry(
+-      cmd_buffer->state.current_sub_cmd->link.prev, struct pvr_sub_cmd, link);
+-   assert(prefix->type == PVR_SUB_CMD_TYPE_COMPUTE);
+-   prefix->compute.tess_fixup = draw->fixup;
++   pvr_tess_mark_pass(cmd_buffer, draw->fixup, false, true);
+ 
+    result = pvr_arch_add_precompute_pass(
+       cmd_buffer,
+@@ -548,3 +591,4 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+       tess_dispatch);
+    return result;
+ }
++
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 2c578e5dc67..f5150620cd9 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -261,6 +261,13 @@ struct pvr_sub_cmd_compute {
+     * tessellated draw is: the queue backs the draw's buffers once it has run
+     * (see pvr_tess_fixup). */
+    struct pvr_tess_fixup *tess_fixup;
++
++   /* The first pass of a tessellated draw: the queue first waits for any
++    * earlier submission of the same draw to finish with its buffers. */
++   bool tess_first;
++
++   /* The pass after which the queue sizes the draw's buffers. */
++   bool tess_apply;
+ };
+ 
+ struct pvr_sub_cmd_transfer {
+@@ -877,6 +884,10 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+ void PVR_PER_ARCH(tess_fixups_free)(struct pvr_cmd_buffer *cmd_buffer);
+ #   define pvr_arch_tess_fixups_free PVR_PER_ARCH(tess_fixups_free)
+ 
++void PVR_PER_ARCH(tess_wait_previous_use)(struct pvr_device *device,
++                                          struct pvr_tess_fixup *fixup);
++#   define pvr_arch_tess_wait_previous_use PVR_PER_ARCH(tess_wait_previous_use)
++
+ VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
+                                         struct vk_sync *compute_sync,
+                                         struct pvr_tess_fixup *fixup);
+diff --git a/src/imagination/vulkan/pvr_tess.h b/src/imagination/vulkan/pvr_tess.h
+index d732aed474c..d9685b84f88 100644
+--- a/src/imagination/vulkan/pvr_tess.h
++++ b/src/imagination/vulkan/pvr_tess.h
+@@ -46,6 +46,9 @@ struct pvr_tess_fixup {
+     * GPU on every submission). */
+    uint32_t direct_patches;
+ 
++   /* The buffers were used by a submission already. */
++   bool used;
++
+    /* Largest output the reserved ranges can hold. */
+    uint64_t max_indices;
+    uint64_t max_patches;
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm.c b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+index 21b8a2b6788..30d03537f37 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+@@ -720,6 +720,11 @@ VkResult pvr_drm_winsys_create(const int render_fd,
+       }
+    }
+ 
++   /* A submission that has a tessellated draw waits for the GPU on the CPU
++    * (see pvr_tess_fixup_apply); do it in the submit thread, not in the
++    * thread of the application. */
++   drm_ws->base.features.supports_threaded_submit = true;
++
+    drm_ws->base.syncobj_type = vk_drm_syncobj_get_type(render_fd);
+    drm_ws->base.sync_types[0] = &drm_ws->base.syncobj_type;
+    drm_ws->base.sync_types[1] = NULL;
+-- 
+2.55.0
+
