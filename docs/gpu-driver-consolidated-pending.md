@@ -102,8 +102,15 @@ VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a
   rectangles, and the PPP state buffer enlarged (it overflowed: 31 words fixed for one viewport, which crashed the draw recording).
 - FACT: with 1 viewport the draw works (with or without the viewport index written). With 2 or more viewports the geometry data master locks up
   (`FW context reset`, reason 1, `dm=2`) and nothing is rendered, even when the shader does not write the index. Setting `vpt_scissor` did not change it.
-- UNKNOWN: why the PPP hangs with more than one viewport. Not yet examined: per-viewport scissor/region data the PPP needs on a VPT ID change, parameter
-  buffer sizing for the extra state, the firmware side. Next step: compare with what the closed driver emits for 2 viewports (stream dump) if obtainable.
+- Hypothesis tested and refuted: one scissor-table entry per viewport (consecutive, the state word pointing at the first) does not stop the hang.
+- FACT, cause of the hang found (2026-12-10): the PPP state update was 32 dwords with 2 viewports. The driver's own comment says the largest valid PPP
+  state update is 31 dwords (1 viewport). Emitting the viewport words (header with only `pres_viewport` and `view_port_count`, then the words) as a **separate
+  PPP state update** removes the hang: 0 firmware resets with 1, 2 and 4 viewports, with and without the viewport index written. So the limit is on the size
+  of one update, not on the viewport count. (It is a test patch in `mesa-rebase/out/mvp-experiment.diff`, gated by `PVR_TEST_SPLITVP`.)
+- NOT solved: with 2 or 4 viewports the image is wrong. Only the first two tile rows (32 lines) hold the clear colour, the rest of the frame is zero, with no
+  kernel message. The 1-viewport image is correct (bottom-right quadrant, 8-pixel scissor cut). UNKNOWN: why the render stops after two tile rows; not yet
+  examined: the region clip (here the union of the rectangles), the state the PPP inserts when the viewport id changes, the parameter buffer.
+- The region clip of the whole draw cannot express per-viewport scissors; the closed driver's behaviour is the missing reference.
 
 ### 2.2.1 P17 tessellation (and P9-E geometry shader): analysis of 2026-12-09
 
