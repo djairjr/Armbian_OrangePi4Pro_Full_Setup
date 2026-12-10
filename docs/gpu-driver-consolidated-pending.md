@@ -90,6 +90,21 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 vertexPipelineStoresAndAtomics 3 307, longVector 3 429 (2 310 + 1 119), maintenance9 2 436 (1 236 + 1 200), shaderFloat16 (80+80+48+48 = 256),
 VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a small-types failure; the only P1 item left in this list is shaderFloat16.
 
+### 2.2.0 P9-A multiViewport: investigation of 2026-12-10 (not solved)
+
+- FACT, hardware definitions (`ppp.xml`, `cr.xml`): `view_port_count` is a 4-bit field (count minus 1), `pres_viewport` announces the transform words, `vpt_tgt_pres`
+  announces a viewport target in the vertex, `CR_PPP_CTRL.vpt_scissor` ("when 0 the PPP inserts state updates on a change of VPT ID"). The limit of 1 viewport
+  (`PVR_MAX_VIEWPORTS`) is software.
+- FACT, what already works: a vertex shader writing `gl_ViewportIndex` compiles and sets `vpt_tgt_pres` in the Output Select (`06040000` becomes `070c0000`);
+  the viewport words of N viewports are emitted (6 words each, centre and scale correct in the dump).
+- Experiment (`packages/gpu-tools/multiviewport/`, 2x2 viewports chosen by `gl_ViewportIndex`, reference from lavapipe; diff kept out of the tree in
+  `mesa-rebase/out/mvp-experiment.diff`): limit 16, `multiViewport` and `shaderOutputViewportIndex` on, region clip as the union of the viewport/scissor
+  rectangles, and the PPP state buffer enlarged (it overflowed: 31 words fixed for one viewport, which crashed the draw recording).
+- FACT: with 1 viewport the draw works (with or without the viewport index written). With 2 or more viewports the geometry data master locks up
+  (`FW context reset`, reason 1, `dm=2`) and nothing is rendered, even when the shader does not write the index. Setting `vpt_scissor` did not change it.
+- UNKNOWN: why the PPP hangs with more than one viewport. Not yet examined: per-viewport scissor/region data the PPP needs on a VPT ID change, parameter
+  buffer sizing for the extra state, the firmware side. Next step: compare with what the closed driver emits for 2 viewports (stream dump) if obtainable.
+
 ### 2.2.1 P17 tessellation (and P9-E geometry shader): analysis of 2026-12-09
 
 - Current state (FACT): `tessellationShader = false` (`pvr_physical_device.c:262`); the pipeline creation hits `UNREACHABLE("Unsupported stage.")` for
