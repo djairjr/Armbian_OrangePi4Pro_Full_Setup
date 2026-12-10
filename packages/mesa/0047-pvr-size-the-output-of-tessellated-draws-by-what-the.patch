@@ -1,0 +1,527 @@
+From ca3a2ccc099fd0d58aa8164ffeb61f0df4ec26ad Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 14:53:17 -0300
+Subject: [PATCH] pvr: size the output of tessellated draws by what they
+ generate
+
+The index and heap buffers of a tessellated draw were fixed at 2 MiB and
+8 MiB: a draw that generated more indices was silently dropped, and one
+that needed more heap aborted the job.
+
+The command buffer is recorded before the tessellator has run, so the
+sizes cannot be known then. Reserve device address ranges for the most a
+draw can generate (up to 64M indices) when recording; they cost no memory.
+After the prefix sum pass the queue waits for it, reads the total and maps
+memory of the exact size into the ranges before the passes that fill them.
+No recorded address changes. A draw above the reserved range, or the
+queue failing to map, is reported; a dropped draw also stops the
+tessellator pass so it does not write past the mapped memory.
+
+The heap is reset on every submission, which also fixes resubmitting a
+command buffer.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h           |   9 +-
+ src/imagination/pco/usclib/tess.cl           |  17 +-
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c |   2 +
+ src/imagination/vulkan/pvr_arch_queue.c      |   7 +
+ src/imagination/vulkan/pvr_arch_tess.c       | 223 +++++++++++++++++--
+ src/imagination/vulkan/pvr_cmd_buffer.h      |  18 ++
+ src/imagination/vulkan/pvr_tess.h            |  41 ++++
+ 7 files changed, 290 insertions(+), 27 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 96679e0d83f..97dc7fba3a4 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -18,8 +18,13 @@
+  * load_vertex_param_buffer_poly. The first 64 bytes are struct
+  * poly_vertex_params.
+  */
+-/* Capacity, in indices, of the buffer the tessellator writes its indices to. */
+-#define POLY_TESS_INDEX_CAPACITY (512u * 1024u)
++/* Most indices one tessellated draw can generate in total (a quarter of a GiB
++ * of index buffer), and the most one patch can generate (64 x 64 quads of two
++ * triangles at the largest tessellation level, rounded up). The index and heap
++ * buffers of a draw are address ranges of that size; the memory behind them is
++ * exactly what the draw generated. */
++#define PVR_TESS_MAX_INDICES_PER_DRAW (64u * 1024u * 1024u)
++#define PVR_TESS_MAX_INDICES_PER_PATCH 32768u
+ 
+ #define PVR_SW_VS_FIRST_VERTEX_OFFSET 64u
+ #define PVR_SW_VS_BASE_INSTANCE_OFFSET 68u
+diff --git a/src/imagination/pco/usclib/tess.cl b/src/imagination/pco/usclib/tess.cl
+index ce0afd8d47d..2e1bb3cd215 100644
+--- a/src/imagination/pco/usclib/tess.cl
++++ b/src/imagination/pco/usclib/tess.cl
+@@ -12,9 +12,6 @@
+ #include "poly/cl/tessellator.h"
+ #include "common/pvr_tess_iface.h"
+ 
+-/* Same as POLY_TESS_INDEX_CAPACITY in common/pvr_iface.h. */
+-#define POLY_TESS_INDEX_CAPACITY (512u * 1024u)
+-
+ KERNEL(32)
+ cs_tess_isoline_common(constant struct poly_tess_params *p,
+                        enum poly_tess_mode mode__2)
+@@ -61,14 +58,18 @@ cs_tess_prefix_sum_common(global struct poly_tess_params *p)
+    /* The last element of an inclusive prefix sum is the total. */
+    uint total = sum;
+ 
+-   /* The index buffer is a separate buffer set up by the host (indexed draws
+-    * with a large first index are not handled by the indirect draw program).
+-    * Too many indices for it: draw nothing.
++   /* The host backs the index buffer with memory of this size after this
++    * pass (see pvr_tess_fixup). desc[5] is the largest total the address range
++    * reserved for it can hold; more than that is not drawn, and desc[6] tells
++    * the host.
+     */
+-   if (total > POLY_TESS_INDEX_CAPACITY)
++   global uint32_t *desc = p->out_draws;
++   desc[6] = 0;
++   if (total > desc[5]) {
++      desc[6] = total;
+       total = 0;
++   }
+ 
+-   global uint32_t *desc = p->out_draws;
+    desc[0] = total;              /* index count */
+    desc[1] = 1;                  /* instance count */
+    desc[2] = 0;                  /* first index */
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index d3448b363a6..cb67294f876 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -210,6 +210,7 @@ static void pvr_cmd_buffer_free_resources(struct pvr_cmd_buffer *cmd_buffer)
+    util_dynarray_fini(&cmd_buffer->state.ts_resets);
+ 
+    pvr_cmd_buffer_free_sub_cmds(cmd_buffer);
++   pvr_arch_tess_fixups_free(cmd_buffer);
+ 
+    list_for_each_entry_safe (struct pvr_suballoc_bo,
+                              suballoc_bo,
+@@ -299,6 +300,7 @@ static VkResult pvr_cmd_buffer_create(struct pvr_device *device,
+    list_inithead(&cmd_buffer->deferred_clears);
+    list_inithead(&cmd_buffer->sub_cmds);
+    list_inithead(&cmd_buffer->bo_list);
++   list_inithead(&cmd_buffer->tess_fixups);
+ 
+    *pCommandBuffer = pvr_cmd_buffer_to_handle(cmd_buffer);
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
+index 52eb934d85e..75872be566e 100644
+--- a/src/imagination/vulkan/pvr_arch_queue.c
++++ b/src/imagination/vulkan/pvr_arch_queue.c
+@@ -928,6 +928,13 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
+          }
+ 
+          result = pvr_process_compute_cmd(device, queue, &sub_cmd->compute);
++         if (result == VK_SUCCESS && sub_cmd->compute.tess_fixup) {
++            /* Tessellation: size the output buffers by what was generated. */
++            result = pvr_arch_tess_fixup_apply(
++               device,
++               queue->last_job_signal_sync[PVR_JOB_TYPE_COMPUTE],
++               sub_cmd->compute.tess_fixup);
++         }
+          break;
+ 
+       case PVR_SUB_CMD_TYPE_TRANSFER: {
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index c86f9b6feac..886fdeb13a5 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -19,6 +19,7 @@
+  */
+ 
+ #include <assert.h>
++#include <inttypes.h>
+ #include <stdbool.h>
+ #include <stdint.h>
+ #include <string.h>
+@@ -38,9 +39,10 @@
+ #include "util/bitscan.h"
+ #include "util/macros.h"
+ #include "vk_util.h"
+-
+-/* Size of the heap the tessellator allocates its output from, per draw. */
+-#define PVR_TESS_HEAP_SIZE (8u * 1024u * 1024u)
++#include "vk_command_pool.h"
++#include "vk_sync.h"
++#include "util/log.h"
++#include "winsys/pvr_winsys.h"
+ 
+ static VkResult pvr_tess_alloc_uncleared(struct pvr_cmd_buffer *cmd_buffer,
+                                          uint64_t size,
+@@ -70,6 +72,176 @@ static VkResult pvr_tess_alloc(struct pvr_cmd_buffer *cmd_buffer,
+    return VK_SUCCESS;
+ }
+ 
++
++/* Reserve the address ranges of the index and heap buffers of a draw of up to
++ * `patches` patches (see struct pvr_tess_fixup). */
++static VkResult pvr_tess_fixup_create(struct pvr_cmd_buffer *cmd_buffer,
++                                      uint64_t patches,
++                                      struct pvr_tess_fixup **out)
++{
++   struct pvr_device *device = cmd_buffer->device;
++   struct pvr_winsys_heap *general = device->heaps.general_heap;
++   struct pvr_tess_fixup *f;
++   VkResult result;
++
++   f = vk_zalloc(&cmd_buffer->vk.pool->alloc,
++                 sizeof(*f),
++                 8,
++                 VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
++   if (!f)
++      return vk_command_buffer_set_error(&cmd_buffer->vk,
++                                         VK_ERROR_OUT_OF_HOST_MEMORY);
++
++   f->max_patches = patches;
++   f->max_indices = MIN2(patches * PVR_TESS_MAX_INDICES_PER_PATCH,
++                         PVR_TESS_MAX_INDICES_PER_DRAW);
++
++   /* Indices are 4 bytes. A point is 8 bytes and a patch never makes more
++    * points than indices; each patch's allocation also wastes up to 32 bytes
++    * to alignment. One page of slack covers the prefetch past the end. */
++   const uint64_t page = general->page_size;
++   const uint64_t idx_bytes = f->max_indices * 4 + page;
++   const uint64_t heap_bytes = f->max_indices * 8 + patches * 48 + 64 + page;
++
++   result = device->ws->ops->heap_alloc(general, idx_bytes, page, &f->idx_vma);
++   if (result != VK_SUCCESS)
++      goto err_free;
++
++   result = device->ws->ops->heap_alloc(general, heap_bytes, page, &f->heap_vma);
++   if (result != VK_SUCCESS)
++      goto err_free_idx;
++
++   list_addtail(&f->link, &cmd_buffer->tess_fixups);
++   *out = f;
++   return VK_SUCCESS;
++
++err_free_idx:
++   device->ws->ops->heap_free(f->idx_vma);
++err_free:
++   vk_free(&cmd_buffer->vk.pool->alloc, f);
++   return vk_command_buffer_set_error(&cmd_buffer->vk,
++                                      VK_ERROR_OUT_OF_DEVICE_MEMORY);
++}
++
++static void pvr_tess_fixup_unmap(struct pvr_device *device,
++                                 struct pvr_tess_fixup *f)
++{
++   if (f->idx_bo) {
++      device->ws->ops->vma_unmap(f->idx_vma);
++      device->ws->ops->buffer_destroy(f->idx_bo);
++      f->idx_bo = NULL;
++   }
++   if (f->heap_bo) {
++      device->ws->ops->vma_unmap(f->heap_vma);
++      device->ws->ops->buffer_destroy(f->heap_bo);
++      f->heap_bo = NULL;
++   }
++}
++
++/* Free the fixups of a command buffer, with the address ranges and memory. */
++void PVR_PER_ARCH(tess_fixups_free)(struct pvr_cmd_buffer *cmd_buffer)
++{
++   struct pvr_device *device = cmd_buffer->device;
++
++   list_for_each_entry_safe (struct pvr_tess_fixup,
++                             f,
++                             &cmd_buffer->tess_fixups,
++                             link) {
++      pvr_tess_fixup_unmap(device, f);
++      device->ws->ops->heap_free(f->idx_vma);
++      device->ws->ops->heap_free(f->heap_vma);
++      list_del(&f->link);
++      vk_free(&cmd_buffer->vk.pool->alloc, f);
++   }
++}
++
++/* Called by the queue after the prefix sum pass of a draw has been submitted.
++ * Waits for it, reads how many indices the draw generated, and backs the index
++ * and heap address ranges with memory of that size. The passes that follow
++ * (the tessellator again, the draw) then find their buffers in place.
++ */
++VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
++                                        struct vk_sync *compute_sync,
++                                        struct pvr_tess_fixup *f)
++{
++   const uint64_t page = device->heaps.general_heap->page_size;
++   VkResult result;
++
++   result = vk_sync_wait(&device->vk,
++                         compute_sync,
++                         0,
++                         VK_SYNC_WAIT_COMPLETE,
++                         UINT64_MAX);
++   if (result != VK_SUCCESS)
++      return result;
++
++   const uint32_t total = f->out_draws[0];
++   const uint32_t too_many = f->out_draws[6];
++
++   /* A draw that is dropped must not run the tessellator again: it would
++    * write its indices past the end of the memory mapped below. */
++   if (too_many)
++      f->tp->nr_patches = 0;
++   else if (f->direct_patches)
++      f->tp->nr_patches = f->direct_patches;
++
++   if (too_many) {
++      mesa_loge("tessellation generated %u indices, more than the %" PRIu64
++                " one draw can hold: the draw is dropped",
++                too_many,
++                f->max_indices);
++   }
++
++   /* A previous submission of the same command buffer has finished. */
++   pvr_tess_fixup_unmap(device, f);
++
++   const uint64_t patches = f->max_patches;
++   const uint64_t idx_bytes = ALIGN_POT((uint64_t)MAX2(total, 1u) * 4, page) + page;
++   const uint64_t heap_bytes =
++      ALIGN_POT((uint64_t)total * 8 + patches * 48 + 64, page) + page;
++
++   result = device->ws->ops->buffer_create(device->ws,
++                                           idx_bytes,
++                                           page,
++                                           PVR_WINSYS_BO_TYPE_GPU,
++                                           0,
++                                           &f->idx_bo);
++   if (result != VK_SUCCESS)
++      return result;
++
++   result = device->ws->ops->vma_map(f->idx_vma, f->idx_bo, 0, idx_bytes, NULL);
++   if (result != VK_SUCCESS)
++      goto err_idx;
++
++   result = device->ws->ops->buffer_create(device->ws,
++                                           heap_bytes,
++                                           page,
++                                           PVR_WINSYS_BO_TYPE_GPU,
++                                           0,
++                                           &f->heap_bo);
++   if (result != VK_SUCCESS)
++      goto err_idx_map;
++
++   result = device->ws->ops->vma_map(f->heap_vma, f->heap_bo, 0, heap_bytes, NULL);
++   if (result != VK_SUCCESS)
++      goto err_heap;
++
++   /* The heap allocator aborts the job when it would run past this size. */
++   f->heap->bottom = 0;
++   f->heap->size = heap_bytes - page;
++   return VK_SUCCESS;
++
++err_heap:
++   device->ws->ops->buffer_destroy(f->heap_bo);
++   f->heap_bo = NULL;
++err_idx_map:
++   device->ws->ops->vma_unmap(f->idx_vma);
++err_idx:
++   device->ws->ops->buffer_destroy(f->idx_bo);
++   f->idx_bo = NULL;
++   return result;
++}
++
+ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+                                     uint32_t count,
+                                     uint32_t instance_count,
+@@ -171,36 +343,46 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    }
+ 
+    /* Tessellator parameters and the buffers they point at. */
+-   struct pvr_suballoc_bo *idx_bo;
+-   void *idx_map;
+-   struct pvr_suballoc_bo *tp_bo, *heap_bo, *heap_data_bo, *tcs_bo, *coords_bo,
+-      *counts_bo, *draws_bo;
+-   void *tp_map, *heap_map, *heap_data_map, *tcs_map, *coords_map, *counts_map,
+-      *draws_map;
++   struct pvr_suballoc_bo *tp_bo, *heap_bo, *tcs_bo, *coords_bo, *counts_bo,
++      *draws_bo;
++   void *tp_map, *heap_map, *tcs_map, *coords_map, *counts_map, *draws_map;
+ 
+    if ((result = pvr_tess_alloc(cmd_buffer, sizeof(struct poly_tess_params), &tp_bo, &tp_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, sizeof(struct poly_heap), &heap_bo, &heap_map)) ||
+-       (result = pvr_tess_alloc(cmd_buffer, PVR_TESS_HEAP_SIZE, &heap_data_bo, &heap_data_map)) ||
+        (result = pvr_tess_alloc_uncleared(cmd_buffer, MAX2((uint64_t)unrolled_patches * tess->tcs_stride_B, 16), &tcs_bo, &tcs_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &coords_bo, &coords_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &counts_bo, &counts_map)) ||
+-       (result = pvr_tess_alloc(cmd_buffer, 32, &draws_bo, &draws_map)) ||
+-       (result = pvr_tess_alloc(cmd_buffer, POLY_TESS_INDEX_CAPACITY * 4, &idx_bo, &idx_map)))
++       (result = pvr_tess_alloc(cmd_buffer, 32, &draws_bo, &draws_map)))
++      return result;
++
++   /* The index and heap buffers are sized by what the draw generates, which
++    * is only known after the prefix sum pass. Reserve address ranges for the
++    * most it can generate now (no memory is committed); the queue maps memory
++    * of the exact size into them before the passes that fill them run. */
++   struct pvr_tess_fixup *fixup = NULL;
++   result = pvr_tess_fixup_create(cmd_buffer, unrolled_patches, &fixup);
++   if (result != VK_SUCCESS)
+       return result;
+ 
++   fixup->heap = heap_map;
++   fixup->tp = tp_map;
++   fixup->direct_patches = indirect ? 0 : unrolled_patches;
++   fixup->out_draws = draws_map;
++   ((uint32_t *)draws_map)[5] = fixup->max_indices;
++
+    struct poly_heap *heap = heap_map;
+-   heap->base = heap_data_bo->dev_addr.addr;
++   heap->base = fixup->heap_vma->dev_addr.addr;
+    heap->bottom = 0;
+-   heap->size = PVR_TESS_HEAP_SIZE;
++   heap->size = 0; /* Set to the size of the memory behind it on submit. */
+ 
+    struct poly_tess_params *tp = tp_map;
+    tp->heap = heap_bo->dev_addr.addr;
+-   tp->patch_coord_buffer = heap_data_bo->dev_addr.addr;
++   tp->patch_coord_buffer = fixup->heap_vma->dev_addr.addr;
+    tp->coord_allocs = coords_bo->dev_addr.addr;
+    tp->out_draws = draws_bo->dev_addr.addr;
+    tp->tcs_buffer = tcs_bo->dev_addr.addr;
+    tp->counts = counts_bo->dev_addr.addr;
+-   tp->index_buffer = idx_bo->dev_addr.addr;
++   tp->index_buffer = fixup->idx_vma->dev_addr.addr;
+    tp->tcs_per_vertex_outputs = tess->per_vertex_outputs;
+    for (unsigned i = 0; i < 4; i++)
+       tp->tess_level_outer_default[i] = 1.0f;
+@@ -227,7 +409,8 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    state->poly_vertex_params = vp_bo->dev_addr.addr;
+    state->poly_tess_params = tp_bo->dev_addr.addr;
+ 
+-   out->heap_base = idx_bo->dev_addr;
++   out->heap_base = fixup->idx_vma->dev_addr;
++   out->fixup = fixup;
+    out->out_draws = draws_bo->dev_addr;
+    out->tess_params = tp_bo->dev_addr;
+    out->topology = tess->point_mode ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST
+@@ -350,6 +533,12 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   /* The queue backs the index and heap buffers once this pass has run. */
++   struct pvr_sub_cmd *prefix = list_entry(
++      cmd_buffer->state.current_sub_cmd->link.prev, struct pvr_sub_cmd, link);
++   assert(prefix->type == PVR_SUB_CMD_TYPE_COMPUTE);
++   prefix->compute.tess_fixup = draw->fixup;
++
+    result = pvr_arch_add_precompute_pass(
+       cmd_buffer,
+       &device->tess_shaders[draw->prim_kind][POLY_TESS_MODE_WITH_COUNTS],
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 5e406ba87c1..2c578e5dc67 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -235,6 +235,8 @@ struct pvr_sub_cmd_gfx {
+    struct util_dynarray unbound_deferred_clears;
+ };
+ 
++struct pvr_tess_fixup;
++
+ struct pvr_sub_cmd_compute {
+    struct pvr_ts_slots ts;
+ 
+@@ -254,6 +256,11 @@ struct pvr_sub_cmd_compute {
+ 
+    /* Wait for every earlier job before this one (index remap pass). */
+    bool wait_on_all_previous;
++
++   /* Set on the last compute pass that decides how large the output of a
++    * tessellated draw is: the queue backs the draw's buffers once it has run
++    * (see pvr_tess_fixup). */
++   struct pvr_tess_fixup *tess_fixup;
+ };
+ 
+ struct pvr_sub_cmd_transfer {
+@@ -655,6 +662,9 @@ struct pvr_cmd_buffer {
+    /* List of pvr_bo structs associated with this cmd buffer. */
+    struct list_head bo_list;
+ 
++   /* Tessellated draws: address ranges and memory backing their output. */
++   struct list_head tess_fixups;
++
+    struct list_head sub_cmds;
+ 
+    /* U-trace integration */
+@@ -864,6 +874,14 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #   define pvr_arch_tess_prepare PVR_PER_ARCH(tess_prepare)
+ 
++void PVR_PER_ARCH(tess_fixups_free)(struct pvr_cmd_buffer *cmd_buffer);
++#   define pvr_arch_tess_fixups_free PVR_PER_ARCH(tess_fixups_free)
++
++VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
++                                        struct vk_sync *compute_sync,
++                                        struct pvr_tess_fixup *fixup);
++#   define pvr_arch_tess_fixup_apply PVR_PER_ARCH(tess_fixup_apply)
++
+ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+                                      const struct pvr_tess_draw *draw);
+ 
+diff --git a/src/imagination/vulkan/pvr_tess.h b/src/imagination/vulkan/pvr_tess.h
+index b736b0f4c87..d732aed474c 100644
+--- a/src/imagination/vulkan/pvr_tess.h
++++ b/src/imagination/vulkan/pvr_tess.h
+@@ -11,6 +11,45 @@
+ #include <vulkan/vulkan.h>
+ 
+ #include "pvr_types.h"
++#include "util/list.h"
++
++struct pvr_device;
++struct pvr_winsys_bo;
++struct pvr_winsys_vma;
++struct poly_heap;
++struct poly_tess_params;
++struct vk_sync;
++
++/* Output of the tessellator is sized on the GPU: the index and heap buffers
++ * are reserved as address ranges when the draw is recorded, sized for the
++ * largest output the draw can make, and backed by memory of the exact size
++ * when the queue submits the command buffer, once the prefix sum pass has run
++ * and the total is known. */
++struct pvr_tess_fixup {
++   struct list_head link;
++
++   /* Reserved device address ranges (no memory behind them until the fixup is
++    * applied). */
++   struct pvr_winsys_vma *idx_vma;
++   struct pvr_winsys_vma *heap_vma;
++
++   /* The memory currently mapped in them (one submission at a time). */
++   struct pvr_winsys_bo *idx_bo;
++   struct pvr_winsys_bo *heap_bo;
++
++   /* CPU views of the parameter buffers the host updates. */
++   struct poly_heap *heap;
++   struct poly_tess_params *tp;
++   volatile uint32_t *out_draws;
++
++   /* Patches of a direct draw (an indirect draw's count is written by the
++    * GPU on every submission). */
++   uint32_t direct_patches;
++
++   /* Largest output the reserved ranges can hold. */
++   uint64_t max_indices;
++   uint64_t max_patches;
++};
+ 
+ /* What a tessellation draw needs after its parameter buffers are built. */
+ struct pvr_tess_draw {
+@@ -40,6 +79,8 @@ struct pvr_tess_draw {
+    bool indirect;
+    pvr_dev_addr_t prepare_args;
+    pvr_dev_addr_t dispatch;
++
++   struct pvr_tess_fixup *fixup;
+ };
+ 
+ #endif /* PVR_TESS_H */
+-- 
+2.55.0
+
