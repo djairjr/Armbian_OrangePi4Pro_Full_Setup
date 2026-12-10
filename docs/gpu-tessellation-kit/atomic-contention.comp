@@ -1,8 +1,10 @@
 #version 450
 layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer coherent B { uint v; };
-layout(push_constant) uniform P { uint n; uint mode; } pc;
+layout(set = 0, binding = 0) buffer coherent B { uint v; uint pad[4095]; };
+layout(set = 0, binding = 1) buffer coherent W { uint w[]; };
+layout(push_constant) uniform P { uint n; uint mode; uint mask; uint stride; } pc;
 void main() {
-  if (pc.mode == 0u) { for (uint i = 0; i < pc.n; i++) atomicAdd(v, i); }
+  if (pc.mode == 2u) { uint a = (gl_GlobalInvocationID.x & pc.mask) * pc.stride; for (uint i = 0; i < pc.n; i++) atomicAdd(w[a], i); }
+  else if (pc.mode == 0u) { for (uint i = 0; i < pc.n; i++) atomicAdd(v, i); }
   else { uint s = 0; for (uint i = 0; i < pc.n; i++) s += i ^ gl_GlobalInvocationID.x; if (s == 0xdeadbeefu) v = s; }
 }
