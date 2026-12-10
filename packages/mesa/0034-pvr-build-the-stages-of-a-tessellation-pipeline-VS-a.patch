@@ -1,0 +1,514 @@
+From e3ea59081532a300c69797cfb11ee37f7f9cb12d Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 18:49:59 -0300
+Subject: [PATCH 34/36] pvr: build the stages of a tessellation pipeline (VS
+ and TCS as compute, TES as hardware vertex shader)
+
+Tessellation pipelines are accepted at creation; drawing them is not
+implemented yet. Descriptor sets and push constants of the compute shaders
+that stand in for a graphics stage are taken from that stage.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_data.h             |   5 +
+ src/imagination/vulkan/pvr_arch_pipeline.c | 310 ++++++++++++++++++++-
+ src/imagination/vulkan/pvr_pipeline.h      |  27 ++
+ 3 files changed, 331 insertions(+), 11 deletions(-)
+
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index 8c7316af6cb..8cddb6b0e40 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -239,6 +239,11 @@ typedef struct _pco_common_data {
+     */
+    pco_range poly_params;
+ 
++   /** Stages (as a bit mask of VK shader stage bits) whose descriptor sets and
++    * push constants the shader sees; 0 means its own stage.
++    */
++   unsigned desc_stage_mask;
++
+    unsigned temps; /** Number of allocated temp registers. */
+    unsigned vtxins; /** Number of allocated vertex input registers. */
+    unsigned interns; /** Number of allocated internal registers. */
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index e38510a9d14..5c2e3443718 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -42,6 +42,8 @@
+ #include "util/mesa-blake3.h"
+ #include "pco/pco.h"
+ #include "pco/pco_data.h"
++#include "poly/geometry.h"
++#include "poly/nir/poly_nir.h"
+ 
+ #include "pvr_bo.h"
+ #include "pvr_csb.h"
+@@ -489,6 +491,18 @@ static VkResult pvr_pds_vertex_attrib_programs_create_and_upload(
+    return VK_SUCCESS;
+ }
+ 
++/* The stages whose descriptor sets and push constant ranges a shader sees. It
++ * is the shader's own stage, except for the compute shaders that stand in for
++ * a graphics stage (tessellation lowered to compute), which see what that
++ * stage sees.
++ */
++static inline uint32_t pvr_desc_stage_mask(const pco_data *data,
++                                           mesa_shader_stage stage)
++{
++   return data->common.desc_stage_mask ? data->common.desc_stage_mask
++                                       : BITFIELD_BIT(stage);
++}
++
+ static VkResult pvr_pds_descriptor_program_create_and_upload(
+    struct pvr_device *const device,
+    const VkAllocationCallbacks *const allocator,
+@@ -518,7 +532,7 @@ static VkResult pvr_pds_descriptor_program_create_and_upload(
+       const pco_range *desc_set_dynamic_range = &desc_set_data->dynamic_range;
+ 
+       /* If the descriptor set isn't for this stage or is unused, skip it. */
+-      if (!(BITFIELD_BIT(stage) & set_layout->stage_flags)) {
++      if (!(pvr_desc_stage_mask(data, stage) & set_layout->stage_flags)) {
+          assert(!desc_set_data->used);
+          continue;
+       }
+@@ -1366,7 +1380,8 @@ static VkResult pvr_compute_pipeline_compile_nir(
+    const VkAllocationCallbacks *const allocator,
+    struct pvr_compute_pipeline *const compute_pipeline,
+    nir_shader *nir,
+-   void *shader_mem_ctx)
++   void *shader_mem_ctx,
++   unsigned desc_stage_mask)
+ {
+    struct vk_pipeline_layout *layout = compute_pipeline->base.layout;
+    const uint32_t cache_line_size =
+@@ -1380,6 +1395,7 @@ static VkResult pvr_compute_pipeline_compile_nir(
+ 
+    VkResult result;
+ 
++   shader_data.common.desc_stage_mask = desc_stage_mask;
+    pvr_early_init_shader_data(&shader_data, nir, NULL, device);
+    pco_preprocess_nir(pco_ctx, nir, &shader_data);
+    pvr_preprocess_shader_data(&shader_data,
+@@ -1452,6 +1468,7 @@ static VkResult pvr_compute_pipeline_compile_nir(
+    }
+ 
+    pvr_compute_state_save(compute_pipeline, cs);
++   compute_pipeline->cs_data.common.desc_stage_mask = desc_stage_mask;
+ 
+    if (create_flags & VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR) {
+       struct pvr_stats stats = pco_get_pvr_stats(cs);
+@@ -1571,7 +1588,8 @@ static VkResult pvr_compute_pipeline_compile(
+                                            allocator,
+                                            compute_pipeline,
+                                            nir,
+-                                           shader_mem_ctx);
++                                           shader_mem_ctx,
++                                           0);
+ 
+ err_free_build_context:
+    ralloc_free(shader_mem_ctx);
+@@ -1744,6 +1762,11 @@ pvr_graphics_pipeline_destroy(struct pvr_device *const device,
+    struct pvr_fragment_shader_state *fragment_state =
+       &gfx_pipeline->shader_state.fragment;
+ 
++   if (gfx_pipeline->tess.vs)
++      pvr_compute_pipeline_destroy(device, allocator, gfx_pipeline->tess.vs);
++   if (gfx_pipeline->tess.tcs)
++      pvr_compute_pipeline_destroy(device, allocator, gfx_pipeline->tess.tcs);
++
+    if (gfx_pipeline->vi_dynamic) {
+       list_for_each_entry_safe (struct pvr_vs_variant,
+                                 variant,
+@@ -2952,7 +2975,7 @@ static void pvr_init_descriptors(pco_data *data,
+          &data->common.desc_sets[desc_set];
+ 
+       /* If the descriptor set isn't for this stage, skip it. */
+-      if (!(BITFIELD_BIT(nir->info.stage) & set_layout->stage_flags))
++      if (!(pvr_desc_stage_mask(data, nir->info.stage) & set_layout->stage_flags))
+          continue;
+ 
+       desc_set_data->binding_count = set_layout->binding_count;
+@@ -2997,7 +3020,7 @@ static void pvr_setup_descriptors(pco_data *data,
+       assert(!(set_layout->size % sizeof(uint32_t)));
+ 
+       /* If the descriptor set isn't for this stage or is unused, skip it. */
+-      if (!(BITFIELD_BIT(stage) & set_layout->stage_flags)) {
++      if (!(pvr_desc_stage_mask(data, stage) & set_layout->stage_flags)) {
+          assert(!desc_set_data->used);
+          continue;
+       }
+@@ -3061,7 +3084,7 @@ static void pvr_setup_descriptors(pco_data *data,
+          continue;
+ 
+       /* If the descriptor set isn't for this stage or is unused, skip it. */
+-      if (!(BITFIELD_BIT(stage) & set_layout->stage_flags)) {
++      if (!(pvr_desc_stage_mask(data, stage) & set_layout->stage_flags)) {
+          assert(!desc_set_data->used);
+          continue;
+       }
+@@ -3103,7 +3126,7 @@ static void pvr_setup_descriptors(pco_data *data,
+          count = 0;
+          for (unsigned u = 0; u < layout->push_range_count; ++u) {
+             VkPushConstantRange *range = &layout->push_ranges[u];
+-            if (!(mesa_to_vk_shader_stage(stage) & range->stageFlags))
++            if (!(pvr_desc_stage_mask(data, stage) & range->stageFlags))
+                continue;
+ 
+             count = MAX2(count, range->offset + range->size);
+@@ -4018,6 +4041,244 @@ static bool pvr_build_fs_passthrough(bool no_fragment_shader,
+ }
+ 
+ /* Compiles and uploads shaders and PDS programs. */
++static unsigned pvr_tess_glsl_type_size(const struct glsl_type *type,
++                                        UNUSED bool bindless)
++{
++   return glsl_count_attribute_slots(type, false);
++}
++
++/* Converts a lowered tessellation shader into a compute shader. */
++static void pvr_tess_nir_to_compute(nir_shader *nir, unsigned workgroup_size)
++{
++   nir_foreach_variable_with_modes_safe (var,
++                                         nir,
++                                         nir_var_shader_in | nir_var_shader_out) {
++      exec_node_remove(&var->node);
++   }
++
++   nir->info.stage = MESA_SHADER_COMPUTE;
++   memset(&nir->info.tess, 0, sizeof(nir->info.tess));
++   memset(&nir->info.cs, 0, sizeof(nir->info.cs));
++   nir->info.workgroup_size[0] = workgroup_size;
++   nir->info.workgroup_size[1] = 1;
++   nir->info.workgroup_size[2] = 1;
++   nir->info.inputs_read = 0;
++   nir->info.outputs_written = 0;
++   nir->info.patch_inputs_read = 0;
++   nir->info.patch_outputs_written = 0;
++   nir->xfb_info = NULL;
++
++   nir_lower_returns(nir);
++   nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
++}
++
++/* Creates an internal compute pipeline from a NIR shader owned by the caller
++ * (it is cloned: the build consumes its memory context). It sees the
++ * descriptors and push constants of desc_stage.
++ */
++static VkResult
++pvr_tess_compute_pipeline_create(struct pvr_device *device,
++                                 struct vk_pipeline_cache *cache,
++                                 const VkAllocationCallbacks *allocator,
++                                 VkPipelineCreateFlags2KHR create_flags,
++                                 VkPipelineLayout layout,
++                                 const nir_shader *nir,
++                                 unsigned desc_stage_mask,
++                                 struct pvr_compute_pipeline **out)
++{
++   struct pvr_compute_pipeline *compute_pipeline;
++   void *mem_ctx = ralloc_context(NULL);
++   VkResult result;
++
++   compute_pipeline = vk_zalloc2(&device->vk.alloc,
++                                 allocator,
++                                 sizeof(*compute_pipeline),
++                                 8,
++                                 VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
++   if (!compute_pipeline) {
++      ralloc_free(mem_ctx);
++      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
++
++   pvr_pipeline_init(device, PVR_PIPELINE_TYPE_COMPUTE, layout, &compute_pipeline->base);
++
++   result = pvr_compute_pipeline_compile_nir(device,
++                                             cache,
++                                             create_flags,
++                                             allocator,
++                                             compute_pipeline,
++                                             nir_shader_clone(mem_ctx, nir),
++                                             mem_ctx,
++                                             desc_stage_mask);
++   if (result != VK_SUCCESS) {
++      pvr_pipeline_finish(device, &compute_pipeline->base);
++      vk_free2(&device->vk.alloc, allocator, compute_pipeline);
++      return result;
++   }
++
++   *out = compute_pipeline;
++   return VK_SUCCESS;
++}
++
++/* Merges the tessellation modes of the control and evaluation shaders: either
++ * may declare them.
++ */
++static void pvr_tess_merge_info(struct pvr_tess_pipeline *tess,
++                                const nir_shader *tcs,
++                                const nir_shader *tes)
++{
++   tess->mode = tes->info.tess._primitive_mode != TESS_PRIMITIVE_UNSPECIFIED
++                   ? tes->info.tess._primitive_mode
++                   : tcs->info.tess._primitive_mode;
++   tess->spacing = tes->info.tess.spacing != TESS_SPACING_UNSPECIFIED
++                      ? tes->info.tess.spacing
++                      : tcs->info.tess.spacing;
++   tess->ccw = tes->info.tess.ccw || tcs->info.tess.ccw;
++   tess->point_mode = tes->info.tess.point_mode || tcs->info.tess.point_mode;
++}
++
++/* Builds the stages of a tessellation pipeline. On return nir_shaders holds
++ * the tessellation evaluation shader, lowered, in the vertex slot (it is the
++ * hardware vertex shader) and nothing in the tessellation slots; the vertex and
++ * control shaders are compiled as the compute pipelines of gfx_pipeline->tess.
++ */
++static VkResult
++pvr_tess_pipeline_build(struct pvr_device *device,
++                        struct vk_pipeline_cache *cache,
++                        const VkAllocationCallbacks *allocator,
++                        VkPipelineCreateFlags2KHR create_flags,
++                        struct pvr_graphics_pipeline *gfx_pipeline,
++                        const struct vk_graphics_pipeline_state *state,
++                        const VkGraphicsPipelineCreateInfo *pCreateInfo,
++                        nir_shader *nir_shaders[MESA_SHADER_STAGES],
++                        pco_data shader_data[MESA_SHADER_STAGES])
++{
++   struct pvr_tess_pipeline *tess = &gfx_pipeline->tess;
++   pco_ctx *pco_ctx = device->pdevice->pco_ctx;
++   nir_shader *vs = nir_shaders[MESA_SHADER_VERTEX];
++   nir_shader *tcs = nir_shaders[MESA_SHADER_TESS_CTRL];
++   nir_shader *tes = nir_shaders[MESA_SHADER_TESS_EVAL];
++   VkResult result;
++
++   if (!vs || !tcs || !tes || !state->vi) {
++      /* Dynamic vertex input is not implemented for tessellation yet. */
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   }
++
++   pvr_tess_merge_info(tess, tcs, tes);
++
++   /* Vertex shader: a compute shader fetching its attributes from memory. */
++   {
++      pco_data vs_data = { 0 };
++      struct pco_sw_vs_attrib attribs[PVR_SW_VS_MAX_BINDINGS] = { 0 };
++
++      pvr_init_vs_attribs(&vs_data, pCreateInfo->pVertexInputState);
++      pco_preprocess_nir(pco_ctx, vs, &vs_data);
++
++      u_foreach_bit (loc, state->vi->attributes_valid) {
++         const struct vk_vertex_attribute_state *attrib =
++            &state->vi->attributes[loc];
++         const struct vk_vertex_binding_state *binding =
++            &state->vi->bindings[attrib->binding];
++
++         assert(loc < ARRAY_SIZE(attribs));
++         attribs[loc] = (struct pco_sw_vs_attrib){
++            .binding = attrib->binding,
++            .offset = attrib->offset,
++            .stride = binding->stride,
++            .divisor = binding->divisor,
++            .instance = binding->input_rate == VK_VERTEX_INPUT_RATE_INSTANCE,
++         };
++      }
++
++      NIR_PASS(_,
++               vs,
++               nir_lower_io,
++               nir_var_shader_in | nir_var_shader_out,
++               pvr_tess_glsl_type_size,
++               nir_lower_io_lower_64bit_to_32);
++      pco_lower_sw_vs(vs, &vs_data, attribs, &tess->vs_outputs);
++
++      result = pvr_tess_compute_pipeline_create(device,
++                                                cache,
++                                                allocator,
++                                                create_flags,
++                                                pCreateInfo->layout,
++                                                vs,
++                                                VK_SHADER_STAGE_VERTEX_BIT,
++                                                &tess->vs);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
++   /* Control shader: a compute shader, one workgroup per patch. */
++   {
++      pco_data tcs_data = { 0 };
++
++      pco_preprocess_nir(pco_ctx, tcs, &tcs_data);
++      NIR_PASS(_,
++               tcs,
++               nir_lower_io,
++               nir_var_shader_in | nir_var_shader_out,
++               pvr_tess_glsl_type_size,
++               nir_lower_io_lower_64bit_to_32);
++
++      tess->output_patch_size = tcs->info.tess.tcs_vertices_out;
++      tess->nr_patch_outputs = util_last_bit(tcs->info.patch_outputs_written);
++      tess->per_vertex_outputs = poly_tcs_per_vertex_outputs(tcs);
++      tess->tcs_stride_B = poly_tcs_output_stride(tcs);
++
++      NIR_PASS(_, tcs, poly_nir_lower_tcs, false);
++      NIR_PASS(_, tcs, poly_nir_lower_sysvals);
++      pvr_tess_nir_to_compute(tcs, tess->output_patch_size);
++
++      result = pvr_tess_compute_pipeline_create(
++         device,
++         cache,
++         allocator,
++         create_flags,
++         pCreateInfo->layout,
++         tcs,
++         VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
++         &tess->tcs);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
++   /* Evaluation shader: the hardware vertex shader. The generated index buffer
++    * holds the tessellator's patch and vertex ids, which it decodes.
++    */
++   NIR_PASS(_,
++            tes,
++            nir_lower_patch_vertices,
++            tess->output_patch_size,
++            NULL);
++   NIR_PASS(_,
++            tes,
++            nir_lower_io,
++            nir_var_shader_in,
++            pvr_tess_glsl_type_size,
++            nir_lower_io_lower_64bit_to_32);
++   nir_foreach_variable_with_modes_safe (var, tes, nir_var_shader_in)
++      exec_node_remove(&var->node);
++   NIR_PASS(_, tes, poly_nir_lower_tes, true);
++   NIR_PASS(_, tes, poly_nir_lower_sysvals);
++
++   nir_shaders[MESA_SHADER_VERTEX] = tes;
++   nir_shaders[MESA_SHADER_TESS_CTRL] = NULL;
++   nir_shaders[MESA_SHADER_TESS_EVAL] = NULL;
++
++   pvr_early_init_shader_data(&shader_data[MESA_SHADER_VERTEX],
++                              tes,
++                              pCreateInfo,
++                              device);
++   pco_preprocess_nir(pco_ctx, tes, &shader_data[MESA_SHADER_VERTEX]);
++
++   gfx_pipeline->is_tess = true;
++   return VK_SUCCESS;
++}
++
++
+ static VkResult
+ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+                               struct vk_pipeline_cache *cache,
+@@ -4112,6 +4373,9 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+    uint32_t vtx_dma_count = 0;
+    bool build_fs_passthrough = false;
+ 
++   const bool is_tess = gfx_pipeline->stage_indices[MESA_SHADER_TESS_CTRL] != ~0 ||
++                        gfx_pipeline->stage_indices[MESA_SHADER_TESS_EVAL] != ~0;
++
+    for (mesa_shader_stage stage = 0; stage < MESA_SHADER_STAGES; ++stage) {
+       size_t stage_index = gfx_pipeline->stage_indices[stage];
+ 
+@@ -4140,6 +4404,14 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+          pCreateInfo = &dyn_vi_create_info;
+       }
+ 
++      /* The stages of a tessellation pipeline are lowered and preprocessed
++       * together below.
++       */
++      if (is_tess && (stage == MESA_SHADER_VERTEX ||
++                      stage == MESA_SHADER_TESS_CTRL ||
++                      stage == MESA_SHADER_TESS_EVAL))
++         continue;
++
+       pvr_early_init_shader_data(&shader_data[stage],
+                                  nir_shaders[stage],
+                                  pCreateInfo,
+@@ -4147,6 +4419,20 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       pco_preprocess_nir(pco_ctx, nir_shaders[stage], &shader_data[stage]);
+    }
+ 
++   if (is_tess) {
++      result = pvr_tess_pipeline_build(device,
++                                       cache,
++                                       allocator,
++                                       create_flags,
++                                       gfx_pipeline,
++                                       state,
++                                       pCreateInfo,
++                                       nir_shaders,
++                                       shader_data);
++      if (result != VK_SUCCESS)
++         goto err_free_build_context;
++   }
++
+    for (mesa_shader_stage stage = 0; stage < MESA_SHADER_STAGES; ++stage) {
+       if (!nir_shaders[stage])
+          continue;
+@@ -4634,14 +4920,16 @@ pvr_graphics_pipeline_init(struct pvr_device *device,
+        *
+        * So we don't handle that.
+        *
+-       * We also don't handle VK_SHADER_STAGE_TESSELLATION_* and
+-       * VK_SHADER_STAGE_GEOMETRY_BIT stages as 'tessellationShader' and
+-       * 'geometryShader' are set to false in the VkPhysicalDeviceFeatures
+-       * structure returned by the driver.
++       * Tessellation stages are lowered to compute (pvr_tess_pipeline_build).
++       * VK_SHADER_STAGE_GEOMETRY_BIT is not handled as 'geometryShader' is
++       * set to false in the VkPhysicalDeviceFeatures structure returned by
++       * the driver.
+        */
+       switch (pCreateInfo->pStages[i].stage) {
+       case VK_SHADER_STAGE_VERTEX_BIT:
+       case VK_SHADER_STAGE_FRAGMENT_BIT:
++      case VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT:
++      case VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT:
+          gfx_pipeline->stage_indices[gl_stage] = i;
+          break;
+       default:
+diff --git a/src/imagination/vulkan/pvr_pipeline.h b/src/imagination/vulkan/pvr_pipeline.h
+index 3c3f67b916a..b485ee9fc80 100644
+--- a/src/imagination/vulkan/pvr_pipeline.h
++++ b/src/imagination/vulkan/pvr_pipeline.h
+@@ -154,9 +154,36 @@ struct pvr_vs_variant {
+    struct pvr_vertex_shader_state vertex;
+ };
+ 
++/* Tessellation by lowering to compute (the BXM-4-64 has no tessellation unit):
++ * the vertex shader and the tessellation control shader run as internal compute
++ * pipelines before the draw, the fixed function tessellator runs as a
++ * precompiled kernel, and the tessellation evaluation shader is the hardware
++ * vertex shader of the pipeline.
++ */
++struct pvr_tess_pipeline {
++   struct pvr_compute_pipeline *vs;
++   struct pvr_compute_pipeline *tcs;
++
++   /* Mask of the outputs the software vertex shader writes. */
++   uint64_t vs_outputs;
++
++   uint32_t output_patch_size;
++   uint32_t nr_patch_outputs;
++   uint64_t per_vertex_outputs;
++   uint32_t tcs_stride_B;
++
++   enum tess_primitive_mode mode;
++   enum gl_tess_spacing spacing;
++   bool ccw;
++   bool point_mode;
++};
++
+ struct pvr_graphics_pipeline {
+    struct pvr_pipeline base;
+ 
++   bool is_tess;
++   struct pvr_tess_pipeline tess;
++
+    struct vk_dynamic_graphics_state dynamic_state;
+ 
+    /* Derived and other state */
+-- 
+2.55.0
+

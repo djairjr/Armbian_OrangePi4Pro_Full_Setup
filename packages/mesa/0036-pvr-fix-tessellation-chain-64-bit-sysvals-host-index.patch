@@ -1,0 +1,242 @@
+From a59d729abb3adc63a5af7c9c7b71ec5fc5821f7b Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 08:56:04 -0300
+Subject: [PATCH 36/36] pvr: fix tessellation chain (64-bit sysvals, host index
+ buffer)
+
+- pco: splitting/joining a 64-bit value is a register move; stop lowering
+  it to shifts, which broke opaque 64-bit system values (poly param
+  buffers). Translate unpack_64_2x32_split via comp.
+- pvr: gather info and lower system values for TCS/TES, route push
+  constants of tessellation stages to the vertex allocation.
+- tess: the index buffer is a host-allocated buffer (the indirect indexed
+  draw does not handle a large first index); prefix-sum kernel caps total.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h           |  3 +++
+ src/imagination/pco/pco_nir.c                |  8 ++++++--
+ src/imagination/pco/pco_nir_sw_vs.c          |  1 +
+ src/imagination/pco/pco_trans_nir.c          | 11 +++++++----
+ src/imagination/pco/usclib/tess.cl           | 15 ++++++++++-----
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c |  7 ++++++-
+ src/imagination/vulkan/pvr_arch_pipeline.c   |  3 +++
+ src/imagination/vulkan/pvr_arch_tess.c       | 11 ++++++++---
+ 8 files changed, 44 insertions(+), 15 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 1ca0ba3ce9d..96679e0d83f 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -18,6 +18,9 @@
+  * load_vertex_param_buffer_poly. The first 64 bytes are struct
+  * poly_vertex_params.
+  */
++/* Capacity, in indices, of the buffer the tessellator writes its indices to. */
++#define POLY_TESS_INDEX_CAPACITY (512u * 1024u)
++
+ #define PVR_SW_VS_FIRST_VERTEX_OFFSET 64u
+ #define PVR_SW_VS_BASE_INSTANCE_OFFSET 68u
+ /** Vertex buffer device addresses, 64-bit each, one per binding. */
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 78c54c80636..9eeddb94f2f 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -70,8 +70,12 @@ static const nir_shader_compiler_options nir_options = {
+ 
+    .lower_int64_options = ~0U,
+    .lower_pack_64_2x32 = true,
+-   .lower_pack_64_2x32_split = true,
+-   .lower_unpack_64_2x32_split = true,
++   /* Splitting and joining a 64-bit value is a register move (see the
++    * translation), lowering it to shifts breaks addresses that are opaque
++    * 64-bit system values.
++    */
++   .lower_pack_64_2x32_split = false,
++   .lower_unpack_64_2x32_split = false,
+ 
+    .lower_interpolate_at = true,
+ 
+diff --git a/src/imagination/pco/pco_nir_sw_vs.c b/src/imagination/pco/pco_nir_sw_vs.c
+index 4437cd7ab94..6aa3f4ed50e 100644
+--- a/src/imagination/pco/pco_nir_sw_vs.c
++++ b/src/imagination/pco/pco_nir_sw_vs.c
+@@ -68,6 +68,7 @@ bool pco_lower_sw_vs(nir_shader *vs,
+ {
+    assert(vs->info.stage == MESA_SHADER_VERTEX);
+ 
++   nir_shader_gather_info(vs, nir_shader_get_entrypoint(vs));
+    *outputs_written = vs->info.outputs_written;
+ 
+    /* Attribute fetch from memory. */
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 436708cad89..9e5daf8fba6 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2927,10 +2927,13 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+ 
+    case nir_intrinsic_load_vertex_param_buffer_poly:
+    case nir_intrinsic_load_tess_param_buffer_poly: {
+-      assert(pco_ref_get_chans(dest) == 2);
+-      assert(pco_ref_get_bits(dest) == 32);
+       assert(tctx->shader->data.common.poly_params.count == 4);
+ 
++      /* The sysvals are 64-bit pointers: two consecutive 32-bit registers (the
++       * allocator sizes a definition from its channel count).
++       */
++      dest = pco_ref_chans(pco_ref_bits(dest, 32), 2);
++
+       unsigned first = tctx->shader->data.common.poly_params.start +
+                        (intr->intrinsic ==
+                               nir_intrinsic_load_tess_param_buffer_poly
+@@ -4570,11 +4573,11 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+       break;
+ 
+    case nir_op_unpack_64_2x32_split_x:
+-      instr = pco_mov(&tctx->b, dest, pco_ref_elem(src[0], 0));
++      instr = pco_comp(&tctx->b, dest, src[0], pco_ref_val16(0));
+       break;
+ 
+    case nir_op_unpack_64_2x32_split_y:
+-      instr = pco_mov(&tctx->b, dest, pco_ref_elem(src[0], 1));
++      instr = pco_comp(&tctx->b, dest, src[0], pco_ref_val16(1));
+       break;
+ 
+    case nir_op_vec2:
+diff --git a/src/imagination/pco/usclib/tess.cl b/src/imagination/pco/usclib/tess.cl
+index d943b127215..4220a8a566e 100644
+--- a/src/imagination/pco/usclib/tess.cl
++++ b/src/imagination/pco/usclib/tess.cl
+@@ -11,6 +11,9 @@
+ #include "libcl.h"
+ #include "poly/cl/tessellator.h"
+ 
++/* Same as POLY_TESS_INDEX_CAPACITY in common/pvr_iface.h. */
++#define POLY_TESS_INDEX_CAPACITY (512u * 1024u)
++
+ KERNEL(32)
+ cs_tess_isoline_common(constant struct poly_tess_params *p,
+                        enum poly_tess_mode mode__2)
+@@ -57,15 +60,17 @@ cs_tess_prefix_sum_common(global struct poly_tess_params *p)
+    /* The last element of an inclusive prefix sum is the total. */
+    uint total = sum;
+ 
+-   /* Allocate 4-byte indices. */
+-   uint32_t elsize_B = sizeof(uint32_t);
+-   uint alloc_B = poly_heap_alloc_offs(p->heap, total * elsize_B, 16);
+-   p->index_buffer = (global uint32_t *)(((uintptr_t)p->heap->base) + alloc_B);
++   /* The index buffer is a separate buffer set up by the host (indexed draws
++    * with a large first index are not handled by the indirect draw program).
++    * Too many indices for it: draw nothing.
++    */
++   if (total > POLY_TESS_INDEX_CAPACITY)
++      total = 0;
+ 
+    global uint32_t *desc = p->out_draws;
+    desc[0] = total;              /* index count */
+    desc[1] = 1;                  /* instance count */
+-   desc[2] = alloc_B / elsize_B; /* first index */
++   desc[2] = 0;                  /* first index */
+    desc[3] = 0;                  /* vertex offset */
+    desc[4] = 0;                  /* first instance */
+ }
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 27f34162fe8..2b553f4c4d3 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -3369,7 +3369,12 @@ void PVR_PER_ARCH(CmdPushConstants2KHR)(
+    VK_FROM_HANDLE(pvr_cmd_buffer, cmd_buffer, commandBuffer);
+    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
+ 
+-   if (pPushConstantsInfo->stageFlags & VK_SHADER_STAGE_VERTEX_BIT) {
++   /* The tessellation stages run as the vertex stage's allocation (the hardware
++    * vertex shader, or compute passes that read its push constants).
++    */
++   if (pPushConstantsInfo->stageFlags & (VK_SHADER_STAGE_VERTEX_BIT |
++                                         VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
++                                         VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)) {
+       update_push_constants(
+          &state->push_consts[PVR_STAGE_ALLOCATION_VERTEX_GEOMETRY],
+          pPushConstantsInfo->offset,
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 5c2e3443718..da8316935df 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4223,11 +4223,13 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                pvr_tess_glsl_type_size,
+                nir_lower_io_lower_64bit_to_32);
+ 
++      nir_shader_gather_info(tcs, nir_shader_get_entrypoint(tcs));
+       tess->output_patch_size = tcs->info.tess.tcs_vertices_out;
+       tess->nr_patch_outputs = util_last_bit(tcs->info.patch_outputs_written);
+       tess->per_vertex_outputs = poly_tcs_per_vertex_outputs(tcs);
+       tess->tcs_stride_B = poly_tcs_output_stride(tcs);
+ 
++      NIR_PASS(_, tcs, nir_lower_system_values);
+       NIR_PASS(_, tcs, poly_nir_lower_tcs, false);
+       NIR_PASS(_, tcs, poly_nir_lower_sysvals);
+       pvr_tess_nir_to_compute(tcs, tess->output_patch_size);
+@@ -4261,6 +4263,7 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+             nir_lower_io_lower_64bit_to_32);
+    nir_foreach_variable_with_modes_safe (var, tes, nir_var_shader_in)
+       exec_node_remove(&var->node);
++   NIR_PASS(_, tes, nir_lower_system_values);
+    NIR_PASS(_, tes, poly_nir_lower_tes, true);
+    NIR_PASS(_, tes, poly_nir_lower_sysvals);
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index 4992f406ad0..e8a9d6b5689 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -140,6 +140,8 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    }
+ 
+    /* Tessellator parameters and the buffers they point at. */
++   struct pvr_suballoc_bo *idx_bo;
++   void *idx_map;
+    struct pvr_suballoc_bo *tp_bo, *heap_bo, *heap_data_bo, *tcs_bo, *coords_bo,
+       *counts_bo, *draws_bo;
+    void *tp_map, *heap_map, *heap_data_map, *tcs_map, *coords_map, *counts_map,
+@@ -151,7 +153,8 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+        (result = pvr_tess_alloc(cmd_buffer, MAX2((uint64_t)unrolled_patches * tess->tcs_stride_B, 16), &tcs_bo, &tcs_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &coords_bo, &coords_map)) ||
+        (result = pvr_tess_alloc(cmd_buffer, (uint64_t)unrolled_patches * 4, &counts_bo, &counts_map)) ||
+-       (result = pvr_tess_alloc(cmd_buffer, 32, &draws_bo, &draws_map)))
++       (result = pvr_tess_alloc(cmd_buffer, 32, &draws_bo, &draws_map)) ||
++       (result = pvr_tess_alloc(cmd_buffer, POLY_TESS_INDEX_CAPACITY * 4, &idx_bo, &idx_map)))
+       return result;
+ 
+    struct poly_heap *heap = heap_map;
+@@ -166,6 +169,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    tp->out_draws = draws_bo->dev_addr.addr;
+    tp->tcs_buffer = tcs_bo->dev_addr.addr;
+    tp->counts = counts_bo->dev_addr.addr;
++   tp->index_buffer = idx_bo->dev_addr.addr;
+    tp->tcs_per_vertex_outputs = tess->per_vertex_outputs;
+    for (unsigned i = 0; i < 4; i++)
+       tp->tess_level_outer_default[i] = 1.0f;
+@@ -192,7 +196,7 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+    state->poly_vertex_params = vp_bo->dev_addr.addr;
+    state->poly_tess_params = tp_bo->dev_addr.addr;
+ 
+-   out->heap_base = heap_data_bo->dev_addr;
++   out->heap_base = idx_bo->dev_addr;
+    out->out_draws = draws_bo->dev_addr;
+    out->tess_params = tp_bo->dev_addr;
+    out->topology = tess->point_mode ? VK_PRIMITIVE_TOPOLOGY_POINT_LIST
+@@ -249,10 +253,11 @@ VkResult PVR_PER_ARCH(tess_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+    if (result != VK_SUCCESS)
+       return result;
+ 
+-   return pvr_arch_add_precompute_pass(
++   result = pvr_arch_add_precompute_pass(
+       cmd_buffer,
+       &device->tess_shaders[draw->prim_kind][POLY_TESS_MODE_WITH_COUNTS],
+       cb,
+       2,
+       draw->tess_groups);
++   return result;
+ }
+-- 
+2.55.0
+

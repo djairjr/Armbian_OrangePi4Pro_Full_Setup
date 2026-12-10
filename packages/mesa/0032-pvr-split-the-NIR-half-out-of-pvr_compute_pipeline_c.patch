@@ -1,0 +1,130 @@
+From 21d55a9798e2f9d306b497b5de58961698d42f54 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 18:30:33 -0300
+Subject: [PATCH 32/36] pvr: split the NIR half out of
+ pvr_compute_pipeline_compile
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 72 +++++++++++++++-------
+ 1 file changed, 50 insertions(+), 22 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 3e9b962f696..e38510a9d14 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1356,23 +1356,23 @@ static pco_shader *pvr_shader_cache_instantiate(struct pvr_device *device,
+ }
+ 
+ /* Compiles and uploads shaders and PDS programs. */
+-static VkResult pvr_compute_pipeline_compile(
++/* Compiles a NIR compute shader into the pipeline. Takes ownership of
++ * shader_mem_ctx (it frees it on success and on failure).
++ */
++static VkResult pvr_compute_pipeline_compile_nir(
+    struct pvr_device *const device,
+    struct vk_pipeline_cache *cache,
+-   const VkComputePipelineCreateInfo *pCreateInfo,
++   const VkPipelineCreateFlags2KHR create_flags,
+    const VkAllocationCallbacks *const allocator,
+-   struct pvr_compute_pipeline *const compute_pipeline)
++   struct pvr_compute_pipeline *const compute_pipeline,
++   nir_shader *nir,
++   void *shader_mem_ctx)
+ {
+-   const VkPipelineCreateFlags2KHR create_flags =
+-      vk_compute_pipeline_create_flags(pCreateInfo);
+-
+    struct vk_pipeline_layout *layout = compute_pipeline->base.layout;
+    const uint32_t cache_line_size =
+       pvr_get_slc_cache_line_size(&device->pdevice->dev_info);
+    pco_ctx *pco_ctx = device->pdevice->pco_ctx;
+-   void *shader_mem_ctx = ralloc_context(NULL);
+    pco_data shader_data = { 0 };
+-   nir_shader *nir;
+    pco_shader *cs;
+ 
+    struct pvr_compute_shader_state *compute_state =
+@@ -1380,22 +1380,11 @@ static VkResult pvr_compute_pipeline_compile(
+ 
+    VkResult result;
+ 
+-   result =
+-      vk_pipeline_shader_stage_to_nir(&device->vk,
+-                                      compute_pipeline->base.pipeline_flags,
+-                                      &pCreateInfo->stage,
+-                                      pco_spirv_options(),
+-                                      pco_nir_options(),
+-                                      shader_mem_ctx,
+-                                      &nir);
+-   if (result != VK_SUCCESS)
+-      goto err_free_build_context;
+-
+-   pvr_early_init_shader_data(&shader_data, nir, pCreateInfo, device);
++   pvr_early_init_shader_data(&shader_data, nir, NULL, device);
+    pco_preprocess_nir(pco_ctx, nir, &shader_data);
+    pvr_preprocess_shader_data(&shader_data,
+                               nir,
+-                              pCreateInfo,
++                              NULL,
+                               layout,
+                               NULL,
+                               NULL);
+@@ -1411,7 +1400,7 @@ static VkResult pvr_compute_pipeline_compile(
+             &ycbcr_state);
+    pco_lower_nir(pco_ctx, nir, &shader_data);
+    pco_postprocess_nir(pco_ctx, nir, &shader_data);
+-   pvr_postprocess_shader_data(&shader_data, nir, pCreateInfo, layout, NULL);
++   pvr_postprocess_shader_data(&shader_data, nir, NULL, layout, NULL);
+ 
+    if (shader_data.common.bindless_unsupported) {
+       fprintf(stderr,
+@@ -1550,6 +1539,45 @@ err_free_build_context:
+    return result;
+ }
+ 
++static VkResult pvr_compute_pipeline_compile(
++   struct pvr_device *const device,
++   struct vk_pipeline_cache *cache,
++   const VkComputePipelineCreateInfo *pCreateInfo,
++   const VkAllocationCallbacks *const allocator,
++   struct pvr_compute_pipeline *const compute_pipeline)
++{
++   const VkPipelineCreateFlags2KHR create_flags =
++      vk_compute_pipeline_create_flags(pCreateInfo);
++
++   void *shader_mem_ctx = ralloc_context(NULL);
++   nir_shader *nir;
++
++   VkResult result;
++
++   result =
++      vk_pipeline_shader_stage_to_nir(&device->vk,
++                                      compute_pipeline->base.pipeline_flags,
++                                      &pCreateInfo->stage,
++                                      pco_spirv_options(),
++                                      pco_nir_options(),
++                                      shader_mem_ctx,
++                                      &nir);
++   if (result != VK_SUCCESS)
++      goto err_free_build_context;
++
++   return pvr_compute_pipeline_compile_nir(device,
++                                           cache,
++                                           create_flags,
++                                           allocator,
++                                           compute_pipeline,
++                                           nir,
++                                           shader_mem_ctx);
++
++err_free_build_context:
++   ralloc_free(shader_mem_ctx);
++   return result;
++}
++
+ static VkResult
+ pvr_compute_pipeline_init(struct pvr_device *device,
+                           struct vk_pipeline_cache *cache,
+-- 
+2.55.0
+

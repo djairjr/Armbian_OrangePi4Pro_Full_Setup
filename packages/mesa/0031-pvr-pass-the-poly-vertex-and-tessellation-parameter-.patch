@@ -1,0 +1,203 @@
+From c8e11cb4d0b6be9f074292be1ab85cc8615824c9 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 18:29:36 -0300
+Subject: [PATCH 31/36] pvr: pass the poly vertex and tessellation parameter
+ buffer addresses to shaders
+
+A new special buffer type (PVR_BUFFER_TYPE_POLY_PARAMS) loads four shared
+registers (vertex params lo/hi, tess params lo/hi) through the stage's
+descriptor PDS program, and the load_vertex_param_buffer_poly and
+load_tess_param_buffer_poly intrinsics read them. Not used by any pipeline yet.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_data.h                |  6 ++++++
+ src/imagination/pco/pco_nir.c                 |  3 +++
+ src/imagination/pco/pco_trans_nir.c           | 19 +++++++++++++++++
+ src/imagination/vulkan/pds/pvr_pds.h          |  1 +
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c |  1 +
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 21 +++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_pipeline.c    | 18 ++++++++++++++++
+ src/imagination/vulkan/pvr_cmd_buffer.h       |  6 ++++++
+ 8 files changed, 75 insertions(+)
+
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index baa73bb45ad..8c7316af6cb 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -234,6 +234,11 @@ typedef struct _pco_common_data {
+    pco_range point_sampler;
+    pco_range ia_sampler;
+ 
++   /** Addresses of the vertex and tessellation parameter buffers of the
++    * poly lowering: 4 dwords, vertex params lo/hi then tess params lo/hi.
++    */
++   pco_range poly_params;
++
+    unsigned temps; /** Number of allocated temp registers. */
+    unsigned vtxins; /** Number of allocated vertex input registers. */
+    unsigned interns; /** Number of allocated internal registers. */
+@@ -263,6 +268,7 @@ typedef struct _pco_common_data {
+       bool point_sampler; /** Whether the shader uses a point sampler. */
+       bool ia_sampler; /** Does the shader use an input attachment sampler? */
+       bool usclib; /** Does the shader use usclib functions? */
++      bool poly_params; /** Does the shader read the poly parameter buffers? */
+    } uses;
+ 
+    bool robust_buffer_access;
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index f494dc8cb8c..78c54c80636 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -401,6 +401,9 @@ static bool gather_common_data_pass(UNUSED struct nir_builder *b,
+ {
+    pco_data *data = cb_data;
+    data->common.uses.atomics |= intr_op_is_atomic(intr->intrinsic);
++   data->common.uses.poly_params |=
++      intr->intrinsic == nir_intrinsic_load_vertex_param_buffer_poly ||
++      intr->intrinsic == nir_intrinsic_load_tess_param_buffer_poly;
+    gather_common_store_data(intr, &data->common);
+ 
+    return false;
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 2420a6b5b1e..436708cad89 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2925,6 +2925,25 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+       break;
+    }
+ 
++   case nir_intrinsic_load_vertex_param_buffer_poly:
++   case nir_intrinsic_load_tess_param_buffer_poly: {
++      assert(pco_ref_get_chans(dest) == 2);
++      assert(pco_ref_get_bits(dest) == 32);
++      assert(tctx->shader->data.common.poly_params.count == 4);
++
++      unsigned first = tctx->shader->data.common.poly_params.start +
++                       (intr->intrinsic ==
++                              nir_intrinsic_load_tess_param_buffer_poly
++                           ? 2
++                           : 0);
++
++      instr = pco_mov(&tctx->b,
++                      dest,
++                      pco_ref_hwreg_vec(first, PCO_REG_CLASS_SHARED, 2),
++                      .rpt = 2);
++      break;
++   }
++
+    case nir_intrinsic_load_push_constant:
+       instr =
+          trans_load_common_store(tctx,
+diff --git a/src/imagination/vulkan/pds/pvr_pds.h b/src/imagination/vulkan/pds/pvr_pds.h
+index 64adc743187..3494ef17ab3 100644
+--- a/src/imagination/vulkan/pds/pvr_pds.h
++++ b/src/imagination/vulkan/pds/pvr_pds.h
+@@ -936,6 +936,7 @@ struct pvr_pds_descriptor_set {
+ #define PVR_BUFFER_TYPE_GLOBAL_SHMEM (15)
+ #define PVR_BUFFER_TYPE_BINDLESS_STATE (16)
+ #define PVR_BUFFER_TYPE_DEPTH_RANGE (17)
++#define PVR_BUFFER_TYPE_POLY_PARAMS (18)
+ #define PVR_BUFFER_TYPE_INVALID (~0)
+ 
+ struct pvr_pds_buffer {
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index 6d62d9efc74..f58f799d80c 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -1763,6 +1763,7 @@ void pvr_pds_generate_descriptor_upload_program(
+       case PVR_BUFFER_TYPE_SCRATCH_INFO:
+       case PVR_BUFFER_TYPE_SAMPLE_LOCATIONS:
+       case PVR_BUFFER_TYPE_GLOBAL_SHMEM:
++      case PVR_BUFFER_TYPE_POLY_PARAMS:
+       case PVR_BUFFER_TYPE_BINDLESS_STATE: {
+          struct pvr_const_map_entry_special_buffer *special_buffer_entry;
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 60286fe5fe7..f38bfaad209 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -6402,6 +6402,27 @@ static VkResult pvr_setup_descriptor_mappings(
+             break;
+          }
+ 
++         case PVR_BUFFER_TYPE_POLY_PARAMS: {
++            struct pvr_suballoc_bo *poly_params_bo;
++            const uint64_t params[2] = {
++               cmd_buffer->state.poly_vertex_params,
++               cmd_buffer->state.poly_tess_params,
++            };
++
++            result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
++                                                        params,
++                                                        sizeof(params),
++                                                        &poly_params_bo);
++            if (result != VK_SUCCESS)
++               return result;
++
++            PVR_WRITE(qword_buffer,
++                      poly_params_bo->dev_addr.addr,
++                      special_buff_entry->const_offset,
++                      pds_info->data_size_in_dwords);
++            break;
++         }
++
+          case PVR_BUFFER_TYPE_GLOBAL_SHMEM: {
+             assert(stage == PVR_STAGE_ALLOCATION_COMPUTE);
+             assert(data->cs.global_shmem);
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index d95cae6a8b8..3e9b962f696 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -587,6 +587,14 @@ static VkResult pvr_pds_descriptor_program_create_and_upload(
+       };
+    }
+ 
++   if (data->common.poly_params.count > 0) {
++      program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
++         .type = PVR_BUFFER_TYPE_POLY_PARAMS,
++         .size_in_dwords = data->common.poly_params.count,
++         .destination = data->common.poly_params.start,
++      };
++   }
++
+    if (data->common.spill_info.count > 0) {
+       program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
+          .type = PVR_BUFFER_TYPE_SPILL_INFO,
+@@ -3105,6 +3113,16 @@ static void pvr_setup_descriptors(pco_data *data,
+       data->common.shareds += ROGUE_NUM_TEXSTATE_DWORDS;
+    }
+ 
++   if (data->common.uses.poly_params) {
++      data->common.shareds = ALIGN_POT(data->common.shareds, 2);
++      data->common.poly_params = (pco_range){
++         .start = data->common.shareds,
++         .count = 4,
++      };
++
++      data->common.shareds += 4;
++   }
++
+    if (true || data->common.spilled_temps) {
+       data->common.spill_info = (pco_range){
+          .start = data->common.shareds,
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 4852f93d9e4..57d8ff5d831 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -537,6 +537,12 @@ struct pvr_cmd_buffer_state {
+ 
+    struct pvr_push_constants push_consts[PVR_STAGE_ALLOCATION_COUNT];
+ 
++   /* Device addresses of the poly vertex and tessellation parameter buffers,
++    * read by shaders lowered with poly (see PVR_BUFFER_TYPE_POLY_PARAMS).
++    */
++   uint64_t poly_vertex_params;
++   uint64_t poly_tess_params;
++
+    VkFormat depth_format;
+ 
+    struct {
+-- 
+2.55.0
+

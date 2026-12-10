@@ -24,8 +24,9 @@ FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
   source blend, depth clamp, timestamps, occlusion with multiview, pipeline cache, vertex input dynamic state, the
   image group (9 471 cases), memory/`maintenance6` (2 645), `robustImageAccess`, `ssbo.phys.layout` (27/27). The rest
   of each group is NotSupported, that is, features not implemented yet.
-- Repository series: 0001-0030. The installed package a733.18 contains 0001-0027. Not packaged yet: 0028 (8/16-bit integer lowering, P1 compiler part),
-  0029 (the generic tessellator compiled as a `usclib` kernel) and 0030 (private memory for precompiled kernels). The development tree
+- Repository series: 0001-0036. The installed package a733.18 contains 0001-0027. Not packaged yet: 0028 (8/16-bit integer lowering, P1 compiler part),
+  0029 (the generic tessellator compiled as a `usclib` kernel), 0030 (private memory for precompiled kernels) and 0031-0036 (tessellation through compute, M0-M3;
+  `tessellationShader` is still NOT advertised, the tree has no gate). The development tree
   (`mesa`, branch `a733-on-fork`) is identical to the series (checked by applying the 30 patches on the base commit: empty diff) except the
   local, uncommitted gate `PVR_TEST_SMALL_TYPES` in `pvr_physical_device.c`, which must never be committed or packaged.
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays.

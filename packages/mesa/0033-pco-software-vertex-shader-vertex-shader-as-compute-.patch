@@ -1,0 +1,397 @@
+From 733ad03c6424bc9a404fa15ee92ff6e397f77e40 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 9 Dec 2026 18:33:02 -0300
+Subject: [PATCH 33/36] pco: software vertex shader (vertex shader as compute
+ for tessellation)
+
+Fetches attributes from the vertex buffers with the existing format
+unpacking, stores outputs to the poly vertex output buffer, and turns the
+shader into a compute shader run as (vertices, instances). Links libpoly_nir
+into the PCO compiler.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h  |  14 +++
+ src/imagination/pco/meson.build     |   4 +-
+ src/imagination/pco/pco.h           |  18 ++++
+ src/imagination/pco/pco_internal.h  |   3 +
+ src/imagination/pco/pco_nir_pvfio.c | 127 +++++++++++++++++++++++++++-
+ src/imagination/pco/pco_nir_sw_vs.c | 117 +++++++++++++++++++++++++
+ 6 files changed, 280 insertions(+), 3 deletions(-)
+ create mode 100644 src/imagination/pco/pco_nir_sw_vs.c
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index d34c55231ca..1ca0ba3ce9d 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -12,6 +12,20 @@
+  * \brief USC program interface.
+  */
+ 
++/** Software vertex shader (poly tessellation/geometry lowering) parameters.
++ *
++ * Memory layout read by the lowered vertex shader through
++ * load_vertex_param_buffer_poly. The first 64 bytes are struct
++ * poly_vertex_params.
++ */
++#define PVR_SW_VS_FIRST_VERTEX_OFFSET 64u
++#define PVR_SW_VS_BASE_INSTANCE_OFFSET 68u
++/** Vertex buffer device addresses, 64-bit each, one per binding. */
++#define PVR_SW_VS_VB_ADDR_OFFSET 80u
++#define PVR_SW_VS_MAX_BINDINGS 16u
++#define PVR_SW_VS_PARAMS_SIZE \
++   (PVR_SW_VS_VB_ADDR_OFFSET + 8u * PVR_SW_VS_MAX_BINDINGS)
++
+ /** Query availability shader data; shared registers. */
+ enum pvr_query_availability_data {
+    PVR_QUERY_AVAILABILITY_DATA_INDEX_COUNT,
+diff --git a/src/imagination/pco/meson.build b/src/imagination/pco/meson.build
+index c902a17d5d0..0367447d0c2 100644
+--- a/src/imagination/pco/meson.build
++++ b/src/imagination/pco/meson.build
+@@ -21,6 +21,7 @@ libpowervr_compiler_files = files(
+   'pco_nir_io.c',
+   'pco_nir_lower_null_descriptors.c',
+   'pco_nir_pvfio.c',
++  'pco_nir_sw_vs.c',
+   'pco_nir_sync.c',
+   'pco_nir_tex.c',
+   'pco_nir_vk.c',
+@@ -129,7 +130,8 @@ libpowervr_compiler = static_library(
+   ],
+   # Suppress 'parameter passing for argument of type ... changed in GCC ...' warnings.
+   c_args : [imagination_c_args, no_override_init_args, '-Wno-psabi'],
+-  dependencies : [dep_csbgen, idep_mesautil, idep_nir, idep_pco_pygen, idep_pco_usclib],
++  link_with : [libpoly_nir],
++  dependencies : [dep_csbgen, idep_mesautil, idep_nir, idep_pco_pygen, idep_pco_usclib, idep_libpoly],
+   gnu_symbol_visibility : 'hidden',
+   install : false,
+ )
+diff --git a/src/imagination/pco/pco.h b/src/imagination/pco/pco.h
+index 5c8ec309f2c..4ce3bd563f1 100644
+--- a/src/imagination/pco/pco.h
++++ b/src/imagination/pco/pco.h
+@@ -108,6 +108,24 @@ typedef struct _pco_smp_params {
+ } pco_smp_params;
+ nir_intrinsic_instr *pco_emit_nir_smp(nir_builder *b, pco_smp_params *params);
+ 
++/** How a vertex attribute is fetched by a software vertex shader. */
++struct pco_sw_vs_attrib {
++   uint32_t binding;
++   uint32_t offset;
++   uint32_t stride;
++   uint32_t divisor; /** Instance rate only; 0 means every instance reads the first. */
++   bool instance; /** Per-instance rate. */
++};
++
++/** Lowers a vertex shader (before PCO lowering) to a compute shader run as a
++ * software vertex shader: inputs are fetched from memory, outputs are stored
++ * to the poly vertex output buffer. Used for tessellation.
++ */
++bool pco_lower_sw_vs(nir_shader *vs,
++                     pco_data *data,
++                     const struct pco_sw_vs_attrib *attribs,
++                     uint64_t *outputs_written);
++
+ enum pco_pck_format pco_pipe_to_pck_format(enum pipe_format format,
+                                            bool *scale,
+                                            bool *roundzero,
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index ca3d1ead709..4764f9ce95d 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1863,6 +1863,9 @@ bool pco_nir_point_size(nir_shader *shader);
+ bool pco_nir_point_size_xfb(nir_shader *shader);
+ bool pco_nir_prop_access(nir_shader *shader);
+ bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs);
++bool pco_nir_pvi_mem(nir_shader *shader,
++                     pco_vs_data *vs,
++                     const struct pco_sw_vs_attrib *attribs);
+ bool pco_opt(pco_shader *shader);
+ bool pco_ra(pco_shader *shader);
+ bool pco_schedule(pco_shader *shader);
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index c099a974861..099b8c90eb8 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -941,7 +941,88 @@ static bool lower_pvi(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
+  * \param[in,out] vs Vertex shader-specific data.
+  * \return True if the pass made progress.
+  */
+-bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs)
++/**
++ * \brief Loads the raw dwords of one attribute from a vertex buffer.
++ *
++ * Used by software vertex shaders, where there is no PDS vertex fetch. The
++ * address is base + stride * index + offset; when it is not known to be 4-byte
++ * aligned the dwords are rebuilt from two aligned loads.
++ */
++static void sw_vs_load_attrib(nir_builder *b,
++                              nir_def *vp,
++                              nir_def *vertex_index,
++                              nir_def *instance_index,
++                              const struct pco_sw_vs_attrib *attrib,
++                              enum pipe_format format,
++                              nir_def *packed_comps[static 4])
++{
++   assert(attrib->binding < PVR_SW_VS_MAX_BINDINGS);
++
++   nir_def *vb_addr =
++      nir_load_global_constant(b,
++                               1,
++                               64,
++                               nir_iadd_imm(b,
++                                            vp,
++                                            PVR_SW_VS_VB_ADDR_OFFSET +
++                                               8 * attrib->binding),
++                               .align_mul = 8);
++
++   nir_def *index = attrib->instance ? instance_index : vertex_index;
++   nir_def *addr = nir_iadd(b,
++                            nir_iadd_imm(b, vb_addr, attrib->offset),
++                            nir_imul_imm(b, nir_u2u64(b, index), attrib->stride));
++
++   const struct util_format_description *desc = util_format_description(format);
++   unsigned dwords = DIV_ROUND_UP(util_format_get_blocksize(format), 4);
++   assert(dwords <= 4);
++
++   /* Attributes are aligned to their component size (4 bytes for 32-bit
++    * components, the whole format when packed); smaller components may sit on
++    * a 2-byte boundary.
++    */
++   bool aligned = (attrib->offset % 4 == 0) && (attrib->stride % 4 == 0) &&
++                  desc->channel[0].size >= 32;
++
++   if (aligned) {
++      for (unsigned c = 0; c < dwords; ++c) {
++         packed_comps[c] = nir_load_global(b,
++                                           1,
++                                           32,
++                                           nir_iadd_imm(b, addr, 4 * c),
++                                           .align_mul = 4);
++      }
++   } else {
++      nir_def *base = nir_iand_imm(b, addr, ~UINT64_C(3));
++      nir_def *shift = nir_imul_imm(b, nir_iand_imm(b, nir_u2u32(b, addr), 3), 8);
++      nir_def *words[5];
++      for (unsigned c = 0; c <= dwords; ++c) {
++         words[c] = nir_load_global(b,
++                                    1,
++                                    32,
++                                    nir_iadd_imm(b, base, 4 * c),
++                                    .align_mul = 4);
++      }
++
++      /* shift is 0, 8, 16 or 24: shifting the next word by 32 - shift is
++       * undefined for 0, so select it out.
++       */
++      nir_def *has_shift = nir_ine_imm(b, shift, 0);
++      for (unsigned c = 0; c < dwords; ++c) {
++         nir_def *hi = nir_ishl(b, words[c + 1], nir_isub_imm(b, 32, shift));
++         packed_comps[c] = nir_ior(b,
++                                   nir_ushr(b, words[c], shift),
++                                   nir_bcsel(b, has_shift, hi, nir_imm_int(b, 0)));
++      }
++   }
++
++   for (unsigned c = dwords; c < 4; ++c)
++      packed_comps[c] = nir_imm_int(b, 0);
++}
++
++static bool pvi_impl(nir_shader *shader,
++                     pco_vs_data *vs,
++                     const struct pco_sw_vs_attrib *sw)
+ {
+    assert(shader->info.stage == MESA_SHADER_VERTEX);
+ 
+@@ -949,6 +1030,15 @@ bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs)
+ 
+    nir_builder b = nir_builder_at(
+       nir_before_block(nir_start_block(nir_shader_get_entrypoint(shader))));
++
++   nir_def *sw_vp = NULL;
++   nir_def *sw_vertex_index = NULL;
++   nir_def *sw_instance_index = NULL;
++   if (sw) {
++      sw_vp = nir_load_vertex_param_buffer_poly(&b);
++      sw_vertex_index = nir_load_vertex_id(&b);
++      sw_instance_index = nir_load_instance_id(&b);
++   }
+    for (unsigned u = 0; u < ARRAY_SIZE(state.attribs); ++u) {
+       gl_vert_attrib location = u + VERT_ATTRIB_GENERIC0;
+       enum pipe_format format = vs->attrib_formats[location];
+@@ -994,7 +1084,28 @@ bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs)
+       var->type = glsl_uvec_type(format_dwords);
+ 
+       nir_def *packed_comps[4];
+-      for (unsigned c = 0; c < ARRAY_SIZE(packed_comps); ++c) {
++      if (sw) {
++         const struct pco_sw_vs_attrib *attrib = &sw[u];
++         nir_def *inst = sw_instance_index;
++         if (attrib->instance) {
++            inst = attrib->divisor
++                      ? nir_udiv_imm(&b, sw_instance_index, attrib->divisor)
++                      : nir_imm_int(&b, 0);
++            inst = nir_iadd(&b,
++                            inst,
++                            nir_load_base_instance(&b));
++         }
++
++         sw_vs_load_attrib(&b,
++                           sw_vp,
++                           sw_vertex_index,
++                           inst,
++                           attrib,
++                           format,
++                           packed_comps);
++      }
++
++      for (unsigned c = 0; !sw && c < ARRAY_SIZE(packed_comps); ++c) {
+          packed_comps[c] = nir_load_input(&b,
+                                           1,
+                                           32,
+@@ -1020,6 +1131,18 @@ bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs)
+    return true;
+ }
+ 
++bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs)
++{
++   return pvi_impl(shader, vs, NULL);
++}
++
++bool pco_nir_pvi_mem(nir_shader *shader,
++                     pco_vs_data *vs,
++                     const struct pco_sw_vs_attrib *attribs)
++{
++   return pvi_impl(shader, vs, attribs);
++}
++
+ /**
+  * \brief Checks if the point size is written, saving the intrinsic if so.
+  *
+diff --git a/src/imagination/pco/pco_nir_sw_vs.c b/src/imagination/pco/pco_nir_sw_vs.c
+new file mode 100644
+index 00000000000..4437cd7ab94
+--- /dev/null
++++ b/src/imagination/pco/pco_nir_sw_vs.c
+@@ -0,0 +1,117 @@
++/*
++ * Copyright © 2026 Djair Guilherme da Silva Junior
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++/**
++ * \file pco_nir_sw_vs.c
++ *
++ * \brief Software vertex shader: a vertex shader run as a compute shader.
++ *
++ * Tessellation (and later geometry shaders) is lowered to compute with the
++ * poly library. The vertex shader that feeds the tessellation control shader
++ * is then also a compute shader, invoked as (vertices, instances, 1): it
++ * fetches its attributes from the vertex buffers (there is no PDS vertex fetch
++ * in compute) and stores its outputs to the poly vertex output buffer.
++ */
++
++#include "compiler/nir/nir.h"
++#include "compiler/nir/nir_builder.h"
++#include "pco.h"
++#include "pco_data.h"
++#include "pco_internal.h"
++#include "pvr_iface.h"
++#include "poly/cl/libpoly.h"
++#include "poly/nir/poly_nir.h"
++
++#define PCO_SW_VS_WORKGROUP_SIZE 32
++
++static bool lower_sw_vs_ids(nir_builder *b, nir_intrinsic_instr *intr, void *data)
++{
++   unsigned offset;
++
++   b->cursor = nir_before_instr(&intr->instr);
++
++   switch (intr->intrinsic) {
++   case nir_intrinsic_load_vertex_id_zero_base:
++      nir_def_replace(&intr->def,
++                      nir_channel(b, nir_load_global_invocation_id(b, 32), 0));
++      return true;
++
++   case nir_intrinsic_load_first_vertex:
++      offset = PVR_SW_VS_FIRST_VERTEX_OFFSET;
++      break;
++
++   case nir_intrinsic_load_base_instance:
++      offset = PVR_SW_VS_BASE_INSTANCE_OFFSET;
++      break;
++
++   default:
++      return false;
++   }
++
++   nir_def *vp = nir_load_vertex_param_buffer_poly(b);
++   nir_def_replace(&intr->def,
++                   nir_load_global_constant(b,
++                                            1,
++                                            32,
++                                            nir_iadd_imm(b, vp, offset),
++                                            .align_mul = 4));
++   return true;
++}
++
++bool pco_lower_sw_vs(nir_shader *vs,
++                     pco_data *data,
++                     const struct pco_sw_vs_attrib *attribs,
++                     uint64_t *outputs_written)
++{
++   assert(vs->info.stage == MESA_SHADER_VERTEX);
++
++   *outputs_written = vs->info.outputs_written;
++
++   /* Attribute fetch from memory. */
++   pco_nir_pvi_mem(vs, &data->vs, attribs);
++
++   /* Outputs to memory, vertex and instance ids from the compute grid and the
++    * index buffer, draw parameters from the parameter buffer.
++    */
++   poly_nir_lower_vs_before_gs(vs);
++   poly_nir_lower_sw_vs(vs);
++   nir_shader_intrinsics_pass(vs,
++                              lower_sw_vs_ids,
++                              nir_metadata_control_flow,
++                              NULL);
++   poly_nir_lower_sysvals(vs);
++
++   /* Invocations past the end of the draw do nothing: the grid is rounded up
++    * to whole workgroups.
++    */
++   nir_function_impl *impl = nir_shader_get_entrypoint(vs);
++   nir_builder b = nir_builder_at(nir_before_impl(impl));
++   nir_def *vp = nir_load_vertex_param_buffer_poly(&b);
++   nir_def *id = nir_channel(&b, nir_load_global_invocation_id(&b, 32), 0);
++   nir_push_if(&b, nir_uge(&b, id, poly_input_vertices(&b, vp)));
++   nir_jump(&b, nir_jump_return);
++   nir_pop_if(&b, NULL);
++
++   /* It is a compute shader from now on. */
++   nir_foreach_variable_with_modes_safe (var,
++                                         vs,
++                                         nir_var_shader_in | nir_var_shader_out) {
++      exec_node_remove(&var->node);
++   }
++
++   vs->info.stage = MESA_SHADER_COMPUTE;
++   memset(&vs->info.vs, 0, sizeof(vs->info.vs));
++   memset(&vs->info.cs, 0, sizeof(vs->info.cs));
++   vs->info.workgroup_size[0] = PCO_SW_VS_WORKGROUP_SIZE;
++   vs->info.workgroup_size[1] = 1;
++   vs->info.workgroup_size[2] = 1;
++   vs->info.inputs_read = 0;
++   vs->info.outputs_written = 0;
++
++   nir_lower_returns(vs);
++   nir_shader_gather_info(vs, impl);
++   return true;
++}
+-- 
+2.55.0
+
