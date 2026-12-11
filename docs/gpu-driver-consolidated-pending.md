@@ -195,7 +195,8 @@ package: `packages/build-scripts/mesa-cross/` (host tools, cross build of the fu
 | `depthBounds` | not implemented; no hardware document found | P18 |
 | `drawIndirectCount` | not implemented yet | P5 |
 | `shaderBufferInt64Atomics`, `shaderSharedInt64Atomics`, `shaderFloat64`, `shaderFmaFloat16/64` | not investigated | P10-A, P20 |
-| `pipelineStatisticsQuery`, `inheritedQueries` | not investigated | P20, P10-E |
+| `pipelineStatisticsQuery` | IMPLEMENTED and advertised (2026-12-11, see section 2.4.2); geometry bits wait for geometryShader | P10-E |
+| `inheritedQueries` | not implemented | P20 |
 | `sparse*`, `protectedMemory`, `variableMultisampleRate`, `shaderStorageImageMultisample`, `shaderResource*`, `samplerFilterMinmax` | not investigated | P20 |
 | other `extendedDynamicState3*` members | not investigated | P19, P20 |
 
@@ -468,7 +469,7 @@ nor `bxm-4-64.h` lists a feature that rules any of these out; the absence of a f
 |---|---|---|---|
 | `VK_EXT_primitives_generated_query` (107 866) | not implemented; XFB itself works | the BVNC has `has_transform_feedback_query_bits` (counter width used by `pvr_xfb.h`); a counter for primitives generated is UNKNOWN | NOT IMPLEMENTED; pieces exist (stream query below) |
 | `transformFeedbackQueries` (flag false) | `VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT` exists in `pvr_query.c` (create, begin/end, results) and `pvr_arch_xfb.c` adds each segment's primitive counts to the active stream query | counters read through `transform_feedback_query_bits` | IMPLEMENTED, NOT VALIDATED nor ADVERTISED: run the CTS queries, then flip the flag |
-| `pipelineStatisticsQuery` (18 767) | no code at all (no `PIPELINE_STATISTICS` in `pvr_*`) | no counter table for it was found in the local DDK headers; UNKNOWN | NOT IMPLEMENTED. Some counters need no hardware: input assembly vertices/primitives from the draw parameters, compute invocations from the dispatch, and the tessellation counters from our own compute passes; fragment-shader invocations and clipping counters need a hardware source (UNKNOWN) |
+| `pipelineStatisticsQuery` (18 767) | implemented 2026-12-11 | no hardware counter table in the DDK headers; every bit has a software source (section 2.4.2) | DONE, advertised; CTS 6 100 Pass, 0 Fail; 12 675 NotSupported need geometryShader (11 054) or `inheritedQueries` (1 616) |
 | `VK_EXT_graphics_pipeline_library` (15 778), `VK_EXT_shader_object` (the 243 853-case group) | not implemented | none: it is how the driver splits compile and link of pipelines | NOT IMPLEMENTED; independent of the hardware |
 | `geometryShader` (2 927) and `transformFeedbackRasterizationStreamSelect` (5 645) | not implemented (analysis and milestones M0-M5 in section 2.2.0 P9-E); stream select needs geometry streams | the table shows no geometry-stage feature, only `has_gs_rta_support` (render target array index from the geometry path) | NOT IMPLEMENTED; the route is lowering to compute, which the tessellation work proves viable |
 | `shaderFloat64` (362) | flag false | no FP64 feature in the table; the Imagination documents were not checked for it (UNKNOWN) | NOT IMPLEMENTED; NIR can lower doubles to integer operations (what Mesa drivers without FP64 hardware do), at a cost in speed |
@@ -536,6 +537,19 @@ FACT, measured on the board with library `lib6` (CTS runs `t3h`, `t3i`, `t3j`; i
   - Machinery: the PDS `pgq_add` program updates 2 result words only, so statistics queries use compute kernels: begin zeroes the result words and availability, constants of direct draws are summed in the command
     buffer state and applied once at end, GPU-known counts are added by kernels, end sets availability. Not advertised until every bit has a validated source; gate `PVR_TEST_STATS` in the working copy only.
   - Not covered by the first iteration (stays documented, not hidden): `inheritedQueries` (a secondary executed inside an active statistics query needs the query known at secondary record time).
+
+#### Outcome of item 3 (2026-12-11, Mesa commits `5013e815ad7`, `bd134dd9e25`, `2ced53ecb26`, `5be8ec9a53e`, `015293b5ad1` on `tess-m5`)
+- Implemented as designed: constants of direct draws and dispatches are summed in the command buffer state; GPU-known counts (indirect, primitive restart, ByteCount, tessellated draws, indirect dispatch) come
+  from the extended counting kernel and a `cs_stats_apply` kernel; clipping counts every primitive that leaves the last pre-rasterization stage. Fragment shader invocations: the fragment shader adds one per
+  non-helper invocation to a counter whose address is the third entry of the poly parameter buffer (4 to 6 dwords), only when the device has `pipelineStatisticsQuery` enabled; a query sub command after the render
+  job adds the counter to the query and sets availability. Queries that end in a secondary command buffer are finished by the primary after its render job.
+- Evidence (FACT): test `docs/gpu-tessellation-kit/interactions/pstat.c` (direct, indexed, restart, indirect, compute direct/indirect, tessellated direct/instanced/indirect, fragments against an occlusion query,
+  64-bit copy with availability) prints `RESULT pstat OK`. CTS `dEQP-VK.query_pool.statistics_query.*` (18 775 cases, run `ps3`): 6 100 Pass, 12 675 NotSupported, 0 Fail, 0 Crash. NotSupported: geometry
+  shader 11 054 (geometry bits and variants, measured after M5), inherited queries 1 616 (`inheritedQueries` is false), device-address commands 5, geometryShader core feature 8.
+- Failures found and fixed on the way: 24 Fails in `host_query_reset...fragment_shader_invocations.secondary.*cmdcopyquerypoolresults` (availability never set, the pending finish stayed in the secondary);
+  fragment counts that included helper invocations (336 against 244 covered pixels).
+- Still INFERENCE: VS invocations equal the logical count (the CTS only checks a lower bound). Not done: `inheritedQueries`; a statistics query that spans several subpasses of a render pass is finished after
+  the first render job (queries in a single subpass are what the CTS covers).
 
 
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
