@@ -6,6 +6,7 @@
  *   restart: an indexed strip with a restart index, two instances
  *   dispatch, dispatch_indirect: compute shader invocations (4x2 workgroups)
  *   tess (when tessellationShader is offered): a direct draw, a two instance draw and an indirect draw of level 4 patches
+ *   fragments: fragment shader invocations of draws inside and around a render pass, against an occlusion query of the same draws
  *   copy: the result of the first query read back with vkCmdCopyQueryPoolResults (32 and 64 bit)
  * usage: pstat   (SPV = directory of t.vert.spv and t.frag.spv; the device must offer pipelineStatisticsQuery)
  * The statistic bits that the driver supports are requested together; one 32-bit word each, in bit order. */
@@ -115,6 +116,9 @@ int main(void) {
   VkQueryPool qp; VkQueryPoolCreateInfo qpi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = 7, .pipelineStatistics = bits}; CK(vkCreateQueryPool(dev, &qpi, NULL, &qp));
   VkQueryPool tp = NULL; if (tpipe) { VkQueryPoolCreateInfo tqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = 3,
     .pipelineStatistics = bits | VK_QUERY_PIPELINE_STATISTIC_TESSELLATION_CONTROL_SHADER_PATCHES_BIT | VK_QUERY_PIPELINE_STATISTIC_TESSELLATION_EVALUATION_SHADER_INVOCATIONS_BIT}; CK(vkCreateQueryPool(dev, &tqi, NULL, &tp)); }
+  /* fragment shader invocations: one word, compared with the samples that an occlusion query counts for the same draw (one sample, no depth test) */
+  VkQueryPool fq, oq; { VkQueryPoolCreateInfo q1 = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = 3, .pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT};
+    CK(vkCreateQueryPool(dev, &q1, NULL, &fq)); q1.queryType = VK_QUERY_TYPE_OCCLUSION; q1.pipelineStatistics = 0; CK(vkCreateQueryPool(dev, &q1, NULL, &oq)); }
   VkClearValue cv = {.color = {{0, 0, 0, 1}}}; VkDeviceSize off = 0;
   VkRenderPassBeginInfo rb = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, W}}, .clearValueCount = 1, .pClearValues = &cv};
   VkCommandBufferBeginInfo bb = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -137,6 +141,17 @@ int main(void) {
   vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
   vkCmdDraw(cb, 3, 3, 0, 0); vkCmdEndRenderPass(cb);
   vkCmdEndQuery(cb, qp, 1);
+  /* fragments: draw 6 vertices; query 0 inside a render pass, query 1 around a render pass, query 2 over two draws (one of them an instanced one) */
+  vkCmdResetQueryPool(cb, fq, 0, 3); vkCmdResetQueryPool(cb, oq, 0, 3);
+  vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
+  vkCmdDraw(cb, 6, 1, 0, 0); /* before the query: not counted */
+  vkCmdBeginQuery(cb, fq, 0, 0); vkCmdBeginQuery(cb, oq, 0, 0); vkCmdDraw(cb, 6, 1, 0, 0); vkCmdEndQuery(cb, oq, 0); vkCmdEndQuery(cb, fq, 0);
+  vkCmdBeginQuery(cb, fq, 2, 0); vkCmdBeginQuery(cb, oq, 2, 0); vkCmdDraw(cb, 6, 1, 0, 0); vkCmdDraw(cb, 6, 2, 0, 0); vkCmdEndQuery(cb, oq, 2); vkCmdEndQuery(cb, fq, 2);
+  vkCmdEndRenderPass(cb);
+  vkCmdBeginQuery(cb, fq, 1, 0);
+  vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
+  vkCmdBeginQuery(cb, oq, 1, 0); vkCmdDraw(cb, 6, 1, 0, 0); vkCmdEndQuery(cb, oq, 1); vkCmdEndRenderPass(cb);
+  vkCmdEndQuery(cb, fq, 1);
   /* compute: a direct dispatch (3,2,1) of 4x2 and an indirect one (2,1,1), each in its own query, outside any render pass */
   vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cpipe);
   vkCmdBeginQuery(cb, qp, 5, 0); vkCmdDispatch(cb, 3, 2, 1); vkCmdEndQuery(cb, qp, 5);
@@ -174,6 +189,17 @@ int main(void) {
       if (g || r[8] != 1) { printf("  tess query %d: result %d availability %u\n", qn, g, r[8]); bad++; }
       expect(qn == 0 ? "tess" : qn == 1 ? "tess_instanced" : "tess_indirect", r, want_t, 8);
     }
+  }
+  { uint32_t fr[3][2] = {{0}}, orr[3][2] = {{0}};
+    for (int qn = 0; qn < 3; qn++) {
+      VkResult g1 = vkGetQueryPoolResults(dev, fq, qn, 1, sizeof fr[qn], fr[qn], sizeof fr[qn], VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+      VkResult g2 = vkGetQueryPoolResults(dev, oq, qn, 1, sizeof orr[qn], orr[qn], sizeof orr[qn], VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+      printf("  fragment query %d: invocations %u (occlusion samples %u) availability %u/%u\n", qn, fr[qn][0], orr[qn][0], fr[qn][1], orr[qn][1]);
+      if (g1 || g2 || fr[qn][1] != 1 || orr[qn][1] != 1) { printf("  fragment query %d: result %d/%d availability %u/%u\n", qn, g1, g2, fr[qn][1], orr[qn][1]); bad++; }
+      if (fr[qn][0] == 0 || fr[qn][0] != orr[qn][0]) { printf("  fragment query %d: invocations differ from the occlusion count\n", qn); bad++; }
+    }
+    if (fr[2][0] != 3 * fr[0][0]) { printf("  fragment query 2: expected 3 x query 0 (draws of 1 + 2 instances)\n"); bad++; }
+    if (fr[1][0] != fr[0][0]) { printf("  fragment query 1: expected the count of query 0\n"); bad++; }
   }
   const uint64_t *c = cp_;
   for (int qn = 0; qn < 2; qn++) for (int i = 0; i < NW; i++) if (c[qn * (NW + 1) + i] != want[qn][i]) { printf("  copy query %d word %d: got %lu expected %u\n", qn, i, (unsigned long)c[qn * (NW + 1) + i], want[qn][i]); bad++; }
