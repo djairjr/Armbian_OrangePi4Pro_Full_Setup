@@ -489,6 +489,23 @@ Nothing above is a proven hardware limit. Three items to look at first because t
    tessellation control patches and evaluation invocations (our own passes). No source is known for fragment shader invocations and clipping invocations/primitives: the DDK 1.18 headers have no counter
    table for Rogue (the `rgx_hwperf` blocks are not named per counter), so they stay UNKNOWN; the feature is advertised only when every bit has a correct source (the specification has no partial support).
 
+#### Outcome of items 1 and 2 (2026-12-11, Mesa commits `56f12873d41` and `c8163e12732` on branch `tess-m5`)
+
+FACT, measured on the board with library `lib6` (CTS runs `t3h`, `t3i`, `t3j`; interaction tests `xfbq`, `pgqx` in `docs/gpu-tessellation-kit/interactions/`):
+
+- `transformFeedbackQueries` and `VK_EXT_primitives_generated_query` (`primitivesGeneratedQuery`, `primitivesGeneratedQueryWithRasterizerDiscard`; non-zero streams false) are advertised.
+- CTS `transform_feedback.primitives_generated_query.*` plus `transform_feedback.simple.*` (115 765 cases): 10 015 Pass, 105 738 NotSupported (the geometry-shader variants), 6 Fail and 6 Crash.
+  The Fails are `simple.draw_indirect[_multiview]_counter_buffer_offset_{16,244,508}` and the Crashes are `simple.resume_*_null_*`; both groups failed before this work and are not queries (listed in the open findings).
+- Vertex and tessellation-evaluation PGQ/XFB-query cases: all Pass (8 052/8 052 in the focused vertex cut, 1 674 `tese` Pass in `t3j`).
+- Design (FACT from the code): the count of a draw is known at record time for direct draws without primitive restart (a PDS `pgq_add` program adds a constant). Indirect draws, indexed draws with
+  primitive restart and tessellated draws use the kernel `cs_pgq_count_common` (usclib, one invocation) that runs before the geometry job and writes two pairs of words (16-byte aligned: the PDS 64-bit
+  load ignores bit 3 of the address); `pgq_add` loads the pair and adds it to result words 0 (PGQ, or XFB written) and 1 (XFB needed).
+- Two hardware/driver facts found on the way: (1) a PDS program run in the middle of a transform feedback capture clears the stream-out counters, so query updates are held back until the capture ends
+  (`pgq_pending`); (2) the stream-out counter counts every primitive processed, so the written count is clamped to what the capture buffers hold (patch `PRIM_CAPACITY` in the xfb end/query programs).
+- Not covered by the CTS and checked by `pgqx` (all OK): list indirect draws, tessellated indirect draw, strip with primitive restart (direct, indirect, two instances).
+- Not counted yet (UNKNOWN effect): `vkCmdDrawIndirectByteCountEXT` draws and secondary command buffers with inherited queries; both are open.
+- Item 3 (`pipelineStatisticsQuery`) is the next query item.
+
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
 
 Method (FACT): CTS groups `api.info.*`, `api.version_check.*`, `info.*` run on the board with `~/ctsrun/go_native.sh` (installed library, no

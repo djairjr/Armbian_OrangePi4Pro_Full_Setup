@@ -89,14 +89,14 @@ int main(int argc, char **argv) {
   VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, .lineWidth = 1};
   VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
   VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf}; VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &cba};
-  VkPipeline pipes[2]; /* 0 = tessellated, 1 = plain triangle */
-  for (int t = 0; t < 2; t++) {
+  VkPipeline pipes[3]; /* 0 = tessellated, 1 = plain triangle list, 2 = triangle strip with primitive restart */
+  for (int t = 0; t < 3; t++) {
     VkPipelineShaderStageCreateInfo st[4] = {0}; int ns = 0;
     st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, mv, "main", NULL};
     if (!t) { st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, mc, "main", NULL};
               st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, me, "main", NULL}; }
     st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mf, "main", NULL};
-    VkPipelineInputAssemblyStateCreateInfo ias = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = t ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST : VK_PRIMITIVE_TOPOLOGY_PATCH_LIST};
+    VkPipelineInputAssemblyStateCreateInfo ias = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = t == 2 ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : t ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST : VK_PRIMITIVE_TOPOLOGY_PATCH_LIST, .primitiveRestartEnable = t == 2};
     VkGraphicsPipelineCreateInfo gpi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = ns, .pStages = st, .pVertexInputState = &vis, .pInputAssemblyState = &ias, .pTessellationState = t ? NULL : &ts,
       .pViewportState = &vps, .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cbs, .layout = pl, .renderPass = rp};
     CK(vkCreateGraphicsPipelines(dev, NULL, 1, &gpi, NULL, &pipes[t]));
@@ -210,6 +210,39 @@ int main(int argc, char **argv) {
     int ok = gr == VK_SUCCESS && g[0] == 24 && g[1] == 24 && g[2] == 1 && c[0] == 24 && c[1] == 24 && c[2] == 1;
     printf("RESULT xfbq %s get(written,needed,avail)=%llu,%llu,%llu (expect 24,24,1) copy=%u,%u,%u (expect 24,24,1)\n", ok ? "OK" : "FAIL",
            (unsigned long long)g[0], (unsigned long long)g[1], (unsigned long long)g[2], c[0], c[1], c[2]);
+    return ok ? 0 : 1;
+  }
+  if (!strcmp(mode, "pgqx")) { /* primitives generated query over indirect, tessellated indirect and primitive restart draws */
+    VkQueryPool pq; VkQueryPoolCreateInfo pqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, .queryCount = 5};
+    CK(vkCreateQueryPool(dev, &pqi, NULL, &pq));
+    PFN_vkCmdDrawIndirect dind = (PFN_vkCmdDrawIndirect)gdpa(dev, "vkCmdDrawIndirect");
+    PFN_vkCmdDrawIndexed didx = (PFN_vkCmdDrawIndexed)gdpa(dev, "vkCmdDrawIndexed");
+    PFN_vkCmdDrawIndexedIndirect didxi = (PFN_vkCmdDrawIndexedIndirect)gdpa(dev, "vkCmdDrawIndexedIndirect");
+    PFN_vkCmdBindIndexBuffer bidx = (PFN_vkCmdBindIndexBuffer)gdpa(dev, "vkCmdBindIndexBuffer");
+    VkBuffer ib, ub; VkDeviceMemory im, um; void *ip, *up;
+    MKBUF(ib, im, ip, 4096, VK_BUFFER_USAGE_INDEX_BUFFER_BIT); MKBUF(ub, um, up, 4096, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+    static const uint16_t idx[8] = {0, 1, 2, 3, 0xffff, 3, 4, 5}; /* strip of 4 (2 triangles), restart, strip of 3 (1 triangle) */
+    memcpy(ip, idx, sizeof idx);
+    VkDrawIndirectCommand *dc = up; /* [0,1]: list draws (1 and 2 instances), [2]: tessellated patch */
+    dc[0] = (VkDrawIndirectCommand){3, 1, 0, 0}; dc[1] = (VkDrawIndirectCommand){3, 2, 3, 0}; dc[2] = (VkDrawIndirectCommand){3, 1, 0, 0};
+    VkDrawIndexedIndirectCommand *ic = (VkDrawIndexedIndirectCommand *)((char *)up + 256); ic[0] = (VkDrawIndexedIndirectCommand){8, 1, 0, 0, 0};
+    CK(vkBeginCommandBuffer(cb, &bb)); vkCmdResetQueryPool(cb, pq, 0, 5); vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[1]);
+    vkCmdBeginQuery(cb, pq, 0, 0); dind(cb, ub, 0, 2, sizeof(VkDrawIndirectCommand)); vkCmdEndQuery(cb, pq, 0);                 /* 1 + 2 = 3 */
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[0]); vkCmdPushConstants(cb, pl, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, 4, &level4);
+    vkCmdBeginQuery(cb, pq, 1, 0); dind(cb, ub, 32, 1, sizeof(VkDrawIndirectCommand)); vkCmdEndQuery(cb, pq, 1);                /* 24 */
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[2]); bidx(cb, ib, 0, VK_INDEX_TYPE_UINT16);
+    vkCmdBeginQuery(cb, pq, 2, 0); didx(cb, 8, 1, 0, 0, 0); vkCmdEndQuery(cb, pq, 2);                                           /* 2 + 1 = 3 */
+    vkCmdBeginQuery(cb, pq, 3, 0); didxi(cb, ub, 256, 1, sizeof(VkDrawIndexedIndirectCommand)); vkCmdEndQuery(cb, pq, 3);       /* 3 */
+    vkCmdBeginQuery(cb, pq, 4, 0); didx(cb, 8, 2, 0, 0, 0); vkCmdEndQuery(cb, pq, 4);                                           /* 6 (two instances) */
+    vkCmdEndRenderPass(cb);
+    SUBMIT();
+    uint64_t g[5] = {0}; VkResult gr = vkGetQueryPoolResults(dev, pq, 0, 5, sizeof g, g, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    static const uint64_t want[5] = {3, 24, 3, 3, 6};
+    int ok = gr == VK_SUCCESS; for (int i = 0; i < 5; i++) ok &= g[i] == want[i];
+    printf("RESULT pgqx %s list_indirect=%llu(3) tess_indirect=%llu(24) restart_direct=%llu(3) restart_indirect=%llu(3) restart_2instances=%llu(6)\n", ok ? "OK" : "FAIL",
+           (unsigned long long)g[0], (unsigned long long)g[1], (unsigned long long)g[2], (unsigned long long)g[3], (unsigned long long)g[4]);
     return ok ? 0 : 1;
   }
   if (!strcmp(mode, "sec")) {
