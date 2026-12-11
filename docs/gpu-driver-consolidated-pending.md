@@ -477,6 +477,18 @@ nor `bxm-4-64.h` lists a feature that rules any of these out; the absence of a f
 Nothing above is a proven hardware limit. Three items to look at first because they are cheap or unblock many cases: the XFB stream query validation, then `primitives_generated_query`, then the
 `pipelineStatisticsQuery` counters that need no hardware.
 
+### 2.4.2 Query work accepted by the owner on 2026-12-11 (full implementation, in this order)
+
+1. `transformFeedbackQueries`. FACT from the code: the stream query exists (`pvr_query.c`, `pvr_arch_xfb.c`, PDS programs `pdsc_xfb_query_{begin,end}`, GPU copy kernel `cs_query_copy_common` writes 2 reports per query) but
+   `vkGetQueryPoolResults` summed the two counters (written + needed) into one value; the specification returns both (written, needed) and the availability after them. Fixed in `pvr_query.c`
+   (`pvr_xfb_query_pool_get_result`, GetQueryPoolResults). The flag stays false in the commit until the CTS passes on the board (library `lib6`, flag true, run `t3b`).
+2. `primitivesGeneratedQuery`. Reach measured on the CTS list: 139 309 cases, but the geometry-shader variants (`geom`) are about 97% of them, so only vertex (about 3 000) and tessellation-evaluation (about 600)
+   variants are testable before geometryShader exists. Plan: count in software from the draw parameters (known when recording for direct draws), with a PDS add-constant program emitted in the control
+   stream like the XFB query programs; indexed draws with primitive restart, indirect draws and tessellated draws need the count on the GPU (index scan, draw command read, tessellator count buffer).
+3. `pipelineStatisticsQuery`. Counters with a defensible source: input assembly vertices and primitives (draw parameters), vertex shader invocations, compute shader invocations (dispatch size),
+   tessellation control patches and evaluation invocations (our own passes). No source is known for fragment shader invocations and clipping invocations/primitives: the DDK 1.18 headers have no counter
+   table for Rogue (the `rgx_hwperf` blocks are not named per counter), so they stay UNKNOWN; the feature is advertised only when every bit has a correct source (the specification has no partial support).
+
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
 
 Method (FACT): CTS groups `api.info.*`, `api.version_check.*`, `info.*` run on the board with `~/ctsrun/go_native.sh` (installed library, no
