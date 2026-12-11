@@ -71,6 +71,10 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      64 of 64 `clipping.user_defined.*vert_tess.*` Pass (28 were Fail), `tessellation.*` unchanged at 340 Pass / 774 NotSupported. The other 4 Fails of `t4a` are
      `draw.renderpass.depth_bias.depth_bias_{patch_list_tri,triangle_list}_{line,point}`: depth bias in line/point mode, open item P22, also failing for a plain
      `triangle_list` without tessellation, so not a tessellation defect.
+     Found by the restarted run (not tessellation): `robustness.robustness2.*null_descriptor*` fails with the installed library and no gate. Reproduced alone without the
+     gate: `sampled_image ... null_descriptor` (comp, frag, vert; 108 Fail in the partial count) and `vertex_attribute_fetch ... null_descriptor ... vert` (3 CRASH, a process
+     crash). The driver advertises `nullDescriptor = true` (`pvr_physical_device.c:430`) while these cases fail: a feature announced without validation. New item, cause
+     not yet investigated (see section 2.5 list once the run ends).
      The run was restarted from zero (`t4b`, library with series 0056) so that one run covers every case with the final code. Still to run: `pipeline.*` (1.17 M cases, needs a cut).
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
 2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
