@@ -84,10 +84,18 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
          `vertex_attribute_fetch` in the vertex stage (36 CRASH). All 1 980 contain `null_descriptor`. The four reproduced alone with the installed library and no gate fail
          the same way, so they are independent of tessellation. NEW pending item: the driver advertises `nullDescriptor = true` while these fail; cause not investigated.
      The clip distance Fails of the first pass (28) are gone: the fix of series 0056 holds in the full run.
-     Not covered yet: (1) group `renderpasses` (81 687 cases; the CTS names it so, my earlier globs `renderpass*` matched nothing and it never ran; run `t4c` started
-     2026-12-11 17:02); (2) `pipeline.*` (1.17 M cases, needs a cut: monolithic, no `shader_object`/library variants, tessellation-related names first); (3) groups that touch the
-     interactions of T3: `transform_feedback` (133 719), `query_pool` (19 276), `multiview` (inside `renderpasses`/`draw`), `conditional_rendering`, `shader_object` (243 853,
-     NotSupported without the extension).
+     RESULT of the run `t4c` (group `renderpasses`, same library, 2026-12-11 17:01-17:10; 81 687 cases): 28 531 Pass, 53 118 NotSupported, 38 Fail, 0 CRASH, 0 Timeout.
+     Control (FACT): the 38 Fail cases run alone with the installed library and NO gate: 37 fail the same way; the 38th
+     (`dynamic_rendering.primary_cmd_buff.suballocation.multisample_resolve.r16g16_snorm.samples_2_baseLayer1`) passes 5 of 5 times with and without the gate (it was
+     intermittent, probably collateral of the firmware resets below in the same CTS process). So no Fail of the group is a tessellation defect. They are:
+       - 20 `dynamic_rendering...ignore_ds_aspect.{d24_unorm_s8_uint,d32_sfloat_s8_uint}`, 8 `dynamic_rendering.depth_stencil_resolve.samples_{2,4}.d32_sfloat_s8_uint`,
+         5 `low_resolution_z.blend.color_masked_after_color_depth` (dynamic_rendering, renderpass1, renderpass2): depth/stencil aspect handling and blend colour mask.
+       - 3 `renderpass1...multisample_resolve.resolve_into_3d_image.render_pass_resolve_{3_1_1_0,4_2_4_2,8_7_1_0}`: resolve of a multisampled attachment into a 3D image.
+         `4_2_4_2` caused 16 and `8_7_1_0` 8 firmware context resets when run alone with the installed library (`FW context reset ... reason=1 dm=3`, one context
+         repeatedly); `3_1_1_0` fails without a reset. A hang of this kind is not caused by tessellation; it belongs to the open crash/DEVICE_LOST item P10-H.
+     Not covered yet: (1) ~~group `renderpasses`~~ done (above); (2) `pipeline.*` (1.17 M cases, needs a cut: monolithic, no `shader_object`/library variants, tessellation names
+     first); (3) groups that touch the interactions of T3: `transform_feedback` (133 719), `query_pool` (19 276), `multiview`, `conditional_rendering`, `shader_object`
+     (243 853, NotSupported without the extension).
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
 2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
    `gl_ViewportIndex` above 0 cannot be honoured (multiViewport closed); `gl_Layer` is to be checked (`GS_RTA_SUPPORT`).
