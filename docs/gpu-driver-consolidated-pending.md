@@ -548,6 +548,12 @@ FACT, measured on the board with library `lib6` (CTS runs `t3h`, `t3i`, `t3j`; i
   shader 11 054 (geometry bits and variants, measured after M5), inherited queries 1 616 (`inheritedQueries` is false), device-address commands 5, geometryShader core feature 8.
 - Failures found and fixed on the way: 24 Fails in `host_query_reset...fragment_shader_invocations.secondary.*cmdcopyquerypoolresults` (availability never set, the pending finish stayed in the secondary);
   fragment counts that included helper invocations (336 against 244 covered pixels).
+- Regressions after the advertised feature (FACT, 2026-12-11, library with `pipelineStatisticsQuery` true, no `PVR_TEST_STATS`): `query_pool.*` (19 276 cases): 6 511 Pass, 12 764 NotSupported, 1 Fail =
+  `concurrent_queries.secondary_command_buffer`. Cause: the timestamp written in the secondary was kept in the list of slots of the secondary's render sub command, which is dropped when the primary
+  merges it (the occlusion and statistics results of the test were correct, 272 and 528); fixed in Mesa commit `61aefb13493` (the lists are moved to the primary's job), the group `concurrent_queries.*` passes
+  (2 Pass). This is the Fail that section 2.3 T3 listed as present without gate. Then `occlusion_query.*` (386 Pass, 55 NotSupported), `timestamp*`, `*primitives_generated*`, `transform_feedback.*` and
+  `tessellation.*`, all in one run (`reg2`, 135 274 cases): 11 140 Pass, 124 134 NotSupported, 0 Fail, 0 Crash, 0 hang. The kernel log shows 39 `Job timeout` lines while the tessellation group runs
+  (counter 334 to 373, measured with that group alone): the message only means a job ran longer than 500 ms (P6, see the table in section 2.2), no test fails.
 - Still INFERENCE: VS invocations equal the logical count (the CTS only checks a lower bound). Not done: `inheritedQueries`; a statistics query that spans several subpasses of a render pass is finished after
   the first render job (queries in a single subpass are what the CTS covers).
 
