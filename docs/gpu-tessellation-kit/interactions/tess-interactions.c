@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
   VkFramebufferCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 1, .pAttachments = &iv, .width = W, .height = W, .layers = 1}; VkFramebuffer fb; CK(vkCreateFramebuffer(dev, &fi, NULL, &fb));
   VkPushConstantRange pcr = {VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, 4}; VkPipelineLayoutCreateInfo pli = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr};
   VkPipelineLayout pl; CK(vkCreatePipelineLayout(dev, &pli, NULL, &pl));
-  VkShaderModule mv = mod(dir, "t.vert"), mc = mod(dir, "t.tesc"), me = mod(dir, "t.tese"), mf = mod(dir, "t.frag");
+  VkShaderModule mv2 = mod(dir, "t.xvert"), mv = mod(dir, "t.vert"), mc = mod(dir, "t.tesc"), me = mod(dir, "t.tese"), mf = mod(dir, "t.frag");
   VkVertexInputBindingDescription vbd = {0, 8, VK_VERTEX_INPUT_RATE_VERTEX}; VkVertexInputAttributeDescription vad = {0, 0, VK_FORMAT_R32G32_SFLOAT, 0};
   VkPipelineVertexInputStateCreateInfo vis = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = 1, .pVertexBindingDescriptions = &vbd, .vertexAttributeDescriptionCount = 1, .pVertexAttributeDescriptions = &vad};
   VkPipelineTessellationStateCreateInfo ts = {.sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, .patchControlPoints = 3};
@@ -89,10 +89,10 @@ int main(int argc, char **argv) {
   VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, .lineWidth = 1};
   VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
   VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf}; VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &cba};
-  VkPipeline pipes[3]; /* 0 = tessellated, 1 = plain triangle list, 2 = triangle strip with primitive restart */
-  for (int t = 0; t < 3; t++) {
+  VkPipeline pipes[4]; /* 0 = tessellated, 1 = plain triangle list, 2 = triangle strip with primitive restart, 3 = triangle list capturing its vertices */
+  for (int t = 0; t < 4; t++) {
     VkPipelineShaderStageCreateInfo st[4] = {0}; int ns = 0;
-    st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, mv, "main", NULL};
+    st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, t == 3 ? mv2 : mv, "main", NULL};
     if (!t) { st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, mc, "main", NULL};
               st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, me, "main", NULL}; }
     st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mf, "main", NULL};
@@ -243,6 +243,54 @@ int main(int argc, char **argv) {
     int ok = gr == VK_SUCCESS; for (int i = 0; i < 5; i++) ok &= g[i] == want[i];
     printf("RESULT pgqx %s list_indirect=%llu(3) tess_indirect=%llu(24) restart_direct=%llu(3) restart_indirect=%llu(3) restart_2instances=%llu(6)\n", ok ? "OK" : "FAIL",
            (unsigned long long)g[0], (unsigned long long)g[1], (unsigned long long)g[2], (unsigned long long)g[3], (unsigned long long)g[4]);
+    return ok ? 0 : 1;
+  }
+  if (!strcmp(mode, "pgqs")) { /* primitives generated queries begun and ended inside secondary command buffers: plain, tessellated, and one secondary with two queries */
+    VkQueryPool pq; VkQueryPoolCreateInfo pqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, .queryCount = 4};
+    CK(vkCreateQueryPool(dev, &pqi, NULL, &pq));
+    VkCommandBufferAllocateInfo c2 = cbi; c2.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY; VkCommandBuffer sec2; CK(vkAllocateCommandBuffers(dev, &c2, &sec2));
+    VkCommandBufferInheritanceInfo inh = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO, .renderPass = rp, .subpass = 0, .framebuffer = fb};
+    VkCommandBufferBeginInfo sb = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT, .pInheritanceInfo = &inh};
+    CK(vkBeginCommandBuffer(sec, &sb));
+    vkCmdBindVertexBuffers(sec, 0, 1, &vb, &off); vkCmdBindPipeline(sec, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[1]);
+    vkCmdBeginQuery(sec, pq, 0, 0); vkCmdDraw(sec, 3, 2, 0, 0); vkCmdEndQuery(sec, pq, 0);                                  /* 2 */
+    vkCmdBeginQuery(sec, pq, 1, 0); vkCmdDraw(sec, 3, 1, 3, 0); vkCmdEndQuery(sec, pq, 1);                                  /* 1 */
+    CK(vkEndCommandBuffer(sec));
+    CK(vkBeginCommandBuffer(sec2, &sb));
+    vkCmdBindVertexBuffers(sec2, 0, 1, &vb, &off); vkCmdBindPipeline(sec2, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[0]);
+    vkCmdPushConstants(sec2, pl, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, 4, &level4);
+    vkCmdBeginQuery(sec2, pq, 2, 0); vkCmdDraw(sec2, 3, 1, 0, 0); vkCmdEndQuery(sec2, pq, 2);                               /* 24 */
+    vkCmdBeginQuery(sec2, pq, 3, 0); vkCmdDraw(sec2, 3, 1, 0, 0); vkCmdDraw(sec2, 3, 1, 0, 0); vkCmdEndQuery(sec2, pq, 3);  /* 48 */
+    CK(vkEndCommandBuffer(sec2));
+    CK(vkBeginCommandBuffer(cb, &bb)); vkCmdResetQueryPool(cb, pq, 0, 4);
+    VkCommandBuffer both[2] = {sec, sec2}; vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS); vkCmdExecuteCommands(cb, 2, both);
+    vkCmdEndRenderPass(cb);
+    SUBMIT();
+    uint64_t g[4] = {0}; VkResult gr = vkGetQueryPoolResults(dev, pq, 0, 4, sizeof g, g, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    static const uint64_t want[4] = {2, 1, 24, 48};
+    int ok = gr == VK_SUCCESS; for (int i = 0; i < 4; i++) ok &= g[i] == want[i];
+    printf("RESULT pgqs %s plain_2_instances=%llu(2) plain_1=%llu(1) tess=%llu(24) tess_two_draws=%llu(48)\n", ok ? "OK" : "FAIL",
+           (unsigned long long)g[0], (unsigned long long)g[1], (unsigned long long)g[2], (unsigned long long)g[3]);
+    return ok ? 0 : 1;
+  }
+  if (!strcmp(mode, "bcnt")) { /* vkCmdDrawIndirectByteCountEXT inside a primitives generated query: the vertex count comes from a transform feedback counter */
+    PFN_vkCmdDrawIndirectByteCountEXT dbc = (PFN_vkCmdDrawIndirectByteCountEXT)gdpa(dev, "vkCmdDrawIndirectByteCountEXT");
+    VkQueryPool pq; VkQueryPoolCreateInfo pqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, .queryCount = 1};
+    CK(vkCreateQueryPool(dev, &pqi, NULL, &pq));
+    VkBuffer cbuf; VkDeviceMemory cm; void *cp; MKBUF(cbuf, cm, cp, 4096, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT);
+    memset(cp, 0, 256);
+    VkDeviceSize zero = 0;
+    CK(vkBeginCommandBuffer(cb, &bb)); vkCmdResetQueryPool(cb, pq, 0, 1); vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[3]); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
+    vkCmdBindTransformFeedbackBuffersEXT(cb, 0, 1, &xb, &off, &xsz);
+    vkCmdBeginTransformFeedbackEXT(cb, 0, 0, NULL, NULL); vkCmdDraw(cb, 6, 1, 0, 0); vkCmdEndTransformFeedbackEXT(cb, 0, 1, &cbuf, &zero); /* 6 vertices * 8 bytes = 48 */
+    vkCmdBeginQuery(cb, pq, 0, 0); dbc(cb, 2, 0, cbuf, 0, 0, 8); vkCmdEndQuery(cb, pq, 0);                                                 /* 6 vertices, 2 instances = 4 triangles */
+    vkCmdEndRenderPass(cb);
+    SUBMIT();
+    uint64_t g = 0; VkResult gr = vkGetQueryPoolResults(dev, pq, 0, 1, sizeof g, &g, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+    uint32_t counter = ((uint32_t *)cp)[0];
+    int ok = gr == VK_SUCCESS && g == 4;
+    printf("RESULT bcnt %s generated=%llu (expect 4) counter_buffer=%u (expect 48)\n", ok ? "OK" : "FAIL", (unsigned long long)g, counter);
     return ok ? 0 : 1;
   }
   if (!strcmp(mode, "sec")) {

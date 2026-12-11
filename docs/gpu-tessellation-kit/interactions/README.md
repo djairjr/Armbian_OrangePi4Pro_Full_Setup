@@ -18,11 +18,16 @@ Build (cross, in the container, as everything for the board):
 
 ```
 glslangValidator -V t.vert -o spv/t.vert.spv     # and t.tesc, t.tese, t.frag
+glslangValidator -V -S vert t.xvert -o spv/t.xvert.spv   # vertex shader with transform feedback (bcnt)
 aarch64-linux-gnu-gcc -O1 -Wall -I<mesa>/include -o tess-interactions tess-interactions.c -ldl -lm
 ```
 
-Run: `SPV=<dir with the .spv> tess-interactions xfb|xfb2|occ|sec|sec2` (with the library under test selected by
+Run: `SPV=<dir with the .spv> tess-interactions xfb|xfb2|xfbq|occ|sec|sec2|pgqx|pgqs|bcnt` (with the library under test selected by
 `VK_ICD_FILENAMES`). Exit code 0 and a `RESULT <name> OK` line mean pass.
+
+Query modes: `xfbq` (transform feedback stream query, get and copy), `pgqx` (primitives generated query over indirect, tessellated
+indirect and primitive-restart draws), `pgqs` (queries begun and ended inside secondary command buffers), `bcnt`
+(`vkCmdDrawIndirectByteCountEXT` inside a primitives generated query).
 
 Usage note found while writing it: `vkCmdBeginTransformFeedbackEXT` needs a graphics pipeline bound (the specification
 requires it when shader objects are not used); the driver dereferences the bound pipeline there, so an application that
