@@ -63,7 +63,15 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      with the geometry stage). Control (FACT, board, the two tests alone): installed library without gate Pass/Pass; gate with the old limits (`lib3`) Fail/Fail; gate with the new limits (`lib4`) Pass/Pass.
      the Fails are the 3 known ones and none touches tessellation: P7 `max_inline_uniform_total_size`, `device_extension_dependencies`
      (`VK_KHR_swapchain_maintenance1`), `device_mandatory_features` (`vulkanMemoryModel`). `api.info` limits of tessellation (level 64, patch 32, 64/64/120/2048/64/64) validate.
-     Still to run: `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
+     First pass of the other groups (run `t4a`, stopped at 50 873 of 144 249 cases to apply a fix; 7 153 Pass, 43 688 NotSupported, 32 Fail, 0 FW resets): 28 Fails were REAL
+     tessellation defects, all `clipping.user_defined.{clip_distance,clip_cull_distance}_dynamic_index.vert_tess.*` (static indices and one-element arrays passed).
+     Cause (FACT by experiment; code read gave the lead): the evaluation shader's inputs were lowered by `nir_lower_io` before `pco_preprocess_nir` unrolled the loops, so
+     `gl_in[k].gl_ClipDistance[i]` (a compact array indexed by a loop counter) was lowered with an indirect index and wrong offsets; the vertex and control shaders are
+     preprocessed first and were fine. Fix (series 0056): `nir_lower_indirect_derefs_to_if_else_trees` on the inputs before the lowering. Control: same library otherwise,
+     64 of 64 `clipping.user_defined.*vert_tess.*` Pass (28 were Fail), `tessellation.*` unchanged at 340 Pass / 774 NotSupported. The other 4 Fails of `t4a` are
+     `draw.renderpass.depth_bias.depth_bias_{patch_list_tri,triangle_list}_{line,point}`: depth bias in line/point mode, open item P22, also failing for a plain
+     `triangle_list` without tessellation, so not a tessellation defect.
+     The run was restarted from zero (`t4b`, library with series 0056) so that one run covers every case with the final code. Still to run: `pipeline.*` (1.17 M cases, needs a cut).
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
 2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
    `gl_ViewportIndex` above 0 cannot be honoured (multiViewport closed); `gl_Layer` is to be checked (`GS_RTA_SUPPORT`).
