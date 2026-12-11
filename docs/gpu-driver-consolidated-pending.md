@@ -27,16 +27,20 @@ State in six lines (FACT, details in sections 1 to 1.3):
 Work queue, in order (the order follows what unblocks what; every item is mine to do, none waits for a decision):
 
 1. **Finish tessellation so that it can be advertised** (the gate stays until all of T1-T5 hold):
-   - T1 PARTLY DONE (2026-12-11, series 0051, branch `tess-m5`, not yet in a package): a direct draw is no longer dropped at 64M indices. The cap now only sizes
-     reserved address space (1G indices, no memory behind it); the prefix sum saturates instead of wrapping; at submit a draw that needs more than three quarters of the
-     free memory fails the submission with a message (no silent drop). FACT (board, library with the gate): 4000 and 6000 level-64 patches (73M and 110M indices,
-     previously dropped) draw and are byte-identical to the same patches split in 20 and 30 draws (md5 `07fc781d...`, `e891a01b...`), images not blank; 20000 and 40000
-     patches (368M and 737M indices) print `needs 4219 MiB ... 4848 MiB are free` and fail, 0 hangs, 0 FW resets; `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported.
-     Still open in T1: (a) the indirect draw limit of 64K vertices (`PVR_TESS_INDIRECT_MAX_VERTICES`) still drops a larger draw silently: the buffers of the setup
-     pass are sized at record time, so it needs the same reserve-then-map scheme after the prepare pass; (b) the application sees the failed submit as device lost
-     (the fence wait returned -4 after 10 s), not as out of device memory; (c) no real windows with buffer reuse: a draw above the free memory fails instead of
-     being split (it would need an offset for `gl_PrimitiveID` and `gl_InstanceID` per window in the poly kernels); (d) the prefix sum runs serially in one
-     invocation over all patches (UNKNOWN cost for millions of patches).
+   - T1 DONE for direct and indirect draws (2026-12-11, series 0051 and 0052, branch `tess-m5`, not yet in a package). Direct: the 64M cap only sized reserved address space,
+     now 1G indices; the prefix sum saturates; a draw above 3/4 of the free memory fails the submission with a message. FACT (board, gated library): 4000 and 6000 level-64
+     patches (73M and 110M indices, previously dropped) draw byte-identical to the same patches split in 20 and 30 draws; 20000 and 40000 patches print `needs 4219 MiB ...
+     4848 MiB are free` and fail, no hang. Indirect: the four work buffers are reserved at record time and backed after the setup pass with the size the kernel read from the
+     draw command (it writes vertices and patches into the draw record, dwords 8-11). FACT: an indirect draw of 90000 vertices (30000 patches) draws byte-identical (md5
+     `70f8ec58...`) to the direct draw of the same patches; the old library drops it (blank image `526ee109...`); below 64K direct, old and new agree; 720000 vertices (30
+     instances) run in 10.7 s; 20M vertices fail with a message; `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported; no FW reset from any of it. The address space of a call is
+     a 48 GiB budget divided by the draw count (floor 64K vertices and 4M indices per draw, ceiling 8M vertices and 1G indices).
+     Left over from T1 (not blockers, listed so they are not forgotten): (a) the application sees a failed submit as device lost (the fence wait returns -4 after 10 s), not as
+     out of device memory; (b) no windows with buffer reuse, so a draw above the free memory (about 4 GiB here) fails instead of being split (it would need an offset for
+     `gl_PrimitiveID` and `gl_InstanceID` per window in the poly kernels); (c) the prefix sum runs serially in one invocation over all patches (cost for millions of patches
+     UNKNOWN); (d) `tessdraw-large INDEXED_INDIRECT` with more indices than the tool's 12-entry index buffer resets the firmware on the old and the new library alike (the
+     tool reads indices out of range; not a driver result); `tessdraw-large.c` gained `IFV` (first vertex of the indirect command, default 3) so that `INDIRECT` with
+     `IFV=512` draws the same patches as `DRAW` with `G`.
    - T2 `extendedDynamicState2PatchControlPoints` and `extendedDynamicState3TessellationDomainOrigin` are false: implement them (the patch size is baked in
      the pipeline today) and run the CTS dynamic-state groups.
    - T3 Interactions never exercised: point size (`shaderTessellationAndGeometryPointSize` needs the geometry stage too), transform feedback, pipeline statistics

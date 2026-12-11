@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
   /* offset 128: indices (u32) for 4 patches in REVERSE order (indexed with vertexOffset 3: index i -> vertex 3 + i), offset 192: indirect commands */
   { uint32_t *ix = (uint32_t *)((char *)p + 128); const int ord[4] = {3, 2, 1, 0}; for (int k = 0; k < 4; k++) for (int j = 0; j < 3; j++) ix[k * 3 + j] = ord[k] * 3 + j;
     uint32_t *ic = (uint32_t *)((char *)p + 192);
-    if (indexed) { ic[0] = zc; ic[1] = zi; ic[2] = 0; ic[3] = 3; ic[4] = 0; } else { ic[0] = zc; ic[1] = zi; ic[2] = 3; ic[3] = 0; } }
+    if (indexed) { ic[0] = zc; ic[1] = zi; ic[2] = 0; ic[3] = 3; ic[4] = 0; } else { ic[0] = zc; ic[1] = zi; ic[2] = getenv("IFV") ? atoi(getenv("IFV")) : 3; ic[3] = 0; } }
   VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {W, W, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = 1, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
   VkImage im; CK(vkCreateImage(dev, &ii, NULL, &im)); vkGetImageMemoryRequirements(dev, im, &mr); uint32_t it = devl; for (uint32_t i = 0; i < mp.memoryTypeCount; i++) if ((mr.memoryTypeBits >> i & 1) && (mp.memoryTypes[i].propertyFlags & 1)) { it = i; break; }
   ma.allocationSize = mr.size; ma.memoryTypeIndex = it; VkDeviceMemory imem; CK(vkAllocateMemory(dev, &ma, NULL, &imem)); CK(vkBindImageMemory(dev, im, imem, 0));
