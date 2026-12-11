@@ -406,7 +406,7 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
 - Board, headers: RESOLVED, the item was stale. The installed `linux-headers-vendor-sun60iw2` (27.02.0-trunk) has a `Module.symvers` byte-identical to the one of the running
   kernel (`#20`, built 2026-12-09 11:55), so the headers belong to the current kernel.
 - Board, PackageKit burst after login: explained (FACT, journal of the boot of 2026-12-11): `gnome-software` of the logged-in user starts about 45 s after the session
-  (10:07:49), asks PackageKit to refresh the cache (cancelled by priority) and then issues dozens of `resolve` transactions of about 1.3 s each; `armbian-apt-updates`
+  (10:07:49), asks PackageKit to refresh the cache (cancelled by priority) and then issues 13 `resolve` transactions of about 1.3 s each, ending with `get-updates` at 10:08:22; `armbian-apt-updates`
   runs from cron at the same minute. It is GNOME Software's start-up work, not the driver or the kernel. No change made on the board (turning it off is a board setting;
   the owner decides). Cold starts on the new kernel are still not counted.
 - Repository: the local edits of `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` were already committed (8c19a47, 33e8c26); the tree is clean and
