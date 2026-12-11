@@ -35,19 +35,34 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      `70f8ec58...`) to the direct draw of the same patches; the old library drops it (blank image `526ee109...`); below 64K direct, old and new agree; 720000 vertices (30
      instances) run in 10.7 s; 20M vertices fail with a message; `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported; no FW reset from any of it. The address space of a call is
      a 48 GiB budget divided by the draw count (floor 64K vertices and 4M indices per draw, ceiling 8M vertices and 1G indices).
-     Left over from T1 (not blockers, listed so they are not forgotten): (a) the application sees a failed submit as device lost (the fence wait returns -4 after 10 s), not as
-     out of device memory; (b) no windows with buffer reuse, so a draw above the free memory (about 4 GiB here) fails instead of being split (it would need an offset for
+     Left over from T1 (not blockers; full table, reporting channels considered and rejected alternatives in `docs/gpu-tessellation-limitations.md`): (a) the application sees a
+     failed submit as device lost (the fence wait returns -4 after 10 s) because the shared Mesa runtime (`vk_queue.c` lines 713 and 774) turns any failed `driver_submit` into
+     `VK_ERROR_DEVICE_LOST`, which the specification allows for `vkQueueSubmit`; not changed (common code). Since series 0054 the cause is always on stderr and also goes to
+     `VK_EXT_debug_utils`/`debug_report` messengers through `vk_errorf` (messenger path built, not exercised with a messenger); an error known while recording
+     stays an error of the command buffer (`vkEndCommandBuffer` returns out of device memory); (b) no windows with buffer reuse, so a draw above the free memory (about 4 GiB here) fails instead of being split (it would need an offset for
      `gl_PrimitiveID` and `gl_InstanceID` per window in the poly kernels); (c) the prefix sum runs serially in one invocation over all patches (cost for millions of patches
      UNKNOWN); (d) `tessdraw-large INDEXED_INDIRECT` with more indices than the tool's 12-entry index buffer resets the firmware on the old and the new library alike (the
      tool reads indices out of range; not a driver result); `tessdraw-large.c` gained `IFV` (first vertex of the indirect command, default 3) so that `INDIRECT` with
      `IFV=512` draws the same patches as `DRAW` with `G`.
-   - T2 `extendedDynamicState2PatchControlPoints` and `extendedDynamicState3TessellationDomainOrigin` are false: implement them (the patch size is baked in
-     the pipeline today) and run the CTS dynamic-state groups.
+   - T2 DONE (2026-12-11, series 0053): nothing was baked in the pipeline after all. FACT (code): the patch size is read at draw time from `dyn->ts.patch_control_points`
+     into the parameter buffer (`input_patch_size`, read by the control shader as `gl_PatchVerticesIn`) and sizes the work buffers; the domain origin picks the winding of the
+     generated draw (`pvr_arch_cmd_buffer.c`, `reverse_winding`). The two features became true; no other change. FACT (board, gated library): all 34 cases
+     `pipeline.monolithic.extended_dynamic_state.*{patch_control_points,patch_control_points_extra_pipeline,tess_domain_origin_lower_left,tess_domain_origin_upper_left}` in the
+     eight placements (before_draw, after_pipelines, between_pipelines, cmd_buffer_start, before_good_static, two/three_draws_dynamic, two_draws_static) and
+     `tessellation.misc_draw.switch_domain_origin_*` Pass; 0 Fail, 0 FW resets. NotSupported (11): geometryShader (6), `VK_EXT_shader_object` (2),
+     `VK_EXT_graphics_pipeline_library` (2), meshShader (1); the `pipeline_library`, `fast_linked_library` and `shader_object` variants were not run.
    - T3 Interactions never exercised: point size (`shaderTessellationAndGeometryPointSize` needs the geometry stage too), transform feedback, pipeline statistics
      and occlusion queries with tessellation, multiview (`multiviewTessellationShader`), secondary command buffers, `VK_EXT_conditional_rendering` (not advertised).
    - T4 Run with the gate on the CTS groups that touch the stage and were never run with it: `api.info.*` (limits validation of the reported limits: level 64,
      patch 32, 64/64/120/2048/64/64 components), `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
      Classify Pass / Fail / NotSupported / Crash / Timeout / Device Lost separately; every Fail gets its own minimal case.
+     T4 progress (2026-12-11, gated library `tessm1/lib4`, `MESA_VK_VERSION_OVERRIDE=1.3`): `tessellation.*` + `api.info.*` + `info.*` (11 627 cases): 7 236 Pass, 4 386
+     NotSupported, 5 Fail, 0 FW resets. Two Fails were new with the gate: `info.device_properties` and `api.info.vulkan1p2_limits_validation.general`. Cause (FACT, CTS log):
+     with `tessellationShader` the CTS requires the per-set descriptor limits for 5 stages (`maxDescriptorSetSamplers` 80, UBO 60, SSBO 20, sampled images 80, storage images
+     20) and the driver reported 3 stages (48/36/12/48/12; the numbers are only reported, nothing in the driver uses them). Series 0055 raises them to 5 stages (6 will be needed
+     with the geometry stage). After it, the Fails are the 3 known ones and none touches tessellation: P7 `max_inline_uniform_total_size`, `device_extension_dependencies`
+     (`VK_KHR_swapchain_maintenance1`), `device_mandatory_features` (`vulkanMemoryModel`). `api.info` limits of tessellation (level 64, patch 32, 64/64/120/2048/64/64) validate.
+     Still to run: `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
 2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
    `gl_ViewportIndex` above 0 cannot be honoured (multiViewport closed); `gl_Layer` is to be checked (`GS_RTA_SUPPORT`).
@@ -122,7 +137,8 @@ package: `packages/build-scripts/mesa-cross/` (host tools, cross build of the fu
 |---|---|---|
 | `multiViewport`, `shaderOutputViewportIndex` | closed decision above. `shaderOutputLayer`: not investigated separately (the DDK lists `GS_RTA_SUPPORT`; UNKNOWN) | P9-A |
 | `geometryShader`, `multiviewGeometryShader`, `shaderTessellationAndGeometryPointSize` | not implemented yet; analysis and milestones M0-M5 written, no code; lowering to compute with `src/poly` | P9-E |
-| `tessellationShader`, `multiviewTessellationShader`, `extendedDynamicState2PatchControlPoints`, `extendedDynamicState3TessellationDomainOrigin` | implemented behind `PVR_TEST_TESS`; CTS `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported. NOT advertisable yet: see the blockers T1-T5 in section 0 | P17 |
+| `extendedDynamicState2PatchControlPoints`, `extendedDynamicState3TessellationDomainOrigin` | TRUE since series 0053 (34 CTS cases Pass); they only matter with tessellation | P17 |
+| `tessellationShader`, `multiviewTessellationShader` | implemented behind `PVR_TEST_TESS`; CTS `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported. NOT advertisable yet: see the blockers T3-T5 in section 0 and the known limits in `docs/gpu-tessellation-limitations.md` | P17 |
 | `shaderInt16`, `shaderInt8`, `storageBuffer16/8BitAccess`, `uniformAndStorageBuffer16/8BitAccess`, `storagePushConstant16/8`, `storageInputOutput16`, `shaderFloat16` | partial behind `PVR_TEST_SMALL_TYPES`; Float16 is a separate front | P1 |
 | `descriptorIndexing` and the `*NonUniformIndexing`, `*UpdateAfterBind` members | off on purpose until complete | P9-D |
 | `vulkanMemoryModel*` | not implemented yet (`nir_lower_memory_model`) | P9-B |
@@ -177,7 +193,7 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 | P7 | `maxInlineUniformTotalSize` reports 0 (minimum 256) | 1 | PENDING | `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` |
 | P8 | BC1-BC7 black output | n/a | PENDING | compare against working ETC2 texture state; each BC format separately |
 | P9 | DXVK blockers | n/a | MIXED, one row per sub-item below | A `multiViewport`: CLOSED (section 1.2). B `vulkanMemoryModel`: PENDING. C `robustBufferAccess2`: PENDING. D `descriptorIndexing`: off on purpose until complete. E `geometryShader`: analysis written, no code (section 2.2.0 P9-E), the largest item |
-| P17 | `tessellationShader` | 1 098 cases (CTS `tessellation.*`) | IMPLEMENTED behind the test gate, installed but OFF (series 0029-0049 are in a733.20) | CTS 340 Pass, 0 Fail, 774 NotSupported (cases not run). Blocked from advertising by T1-T5 (section 0): a draw above 64M indices is dropped (spec violation), dynamic state members and several interactions untested or missing, no run of the other CTS groups with it on |
+| P17 | `tessellationShader` | 1 098 cases (CTS `tessellation.*`) | IMPLEMENTED behind the test gate, installed but OFF (series 0029-0049 are in a733.20) | CTS 340 Pass, 0 Fail, 774 NotSupported (cases not run). Blocked from advertising by T3-T5 (section 0): several interactions untested or missing, only part of the other CTS groups run with it on. T1 (large draws) and T2 (dynamic state) are done; known limits in `docs/gpu-tessellation-limitations.md` |
 | P10 | CTS correctness: A 64-bit subgroup arithmetic, B attachment without location, C transform feedback with primitive restart, D shared binary semaphore, E queries, F depth/fragment ops, G intermittent timestamp, H long-run crashes and DEVICE_LOST | n/a | PENDING | one minimal case each |
 | P11 | WSI assertion, power-of-two and STRIDE layouts | n/a | PENDING | cause unknown; minimal program first |
 | P12 | Game performance (Terraria world pass, blend/fill rate) | n/a | PENDING | measure first |

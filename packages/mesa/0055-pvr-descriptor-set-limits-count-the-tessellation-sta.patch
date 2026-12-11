@@ -1,0 +1,49 @@
+From 5552b1fe4f4049eea813276d6657f7efdafcf98f Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 14:47:27 -0300
+Subject: [PATCH 3/3] pvr: descriptor set limits count the tessellation stages
+
+With tessellationShader the Vulkan limits validation of the CTS requires the
+per-set descriptor limits for five shader stages (samplers 80, uniform buffers
+60, storage buffers 20, sampled images 80, storage images 20) instead of the
+three the driver reported. The limits only bound what a layout may declare; the
+per-stage limits, which the hardware sets, are unchanged. Found by running
+api.info.* and info.* with the tessellation gate on: info.device_properties and
+vulkan1p2_limits_validation.general failed, and pass again.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_physical_device.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 87156d39c7b..d99349a2e66 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -713,13 +713,18 @@ static bool pvr_physical_device_get_properties(
+       .maxPerStageDescriptorStorageImages = 4,
+       .maxPerStageDescriptorInputAttachments = 4,
+       .maxPerStageResources = 57,
+-      .maxDescriptorSetSamplers = 3U * 16U,
+-      .maxDescriptorSetUniformBuffers = 3U * 12U,
++      /* The set limits are the per-stage minimums times the number of shader
++       * stages the device exposes: vertex, fragment and compute, plus the two
++       * tessellation stages (the CTS requires 5 stages with tessellation, 6
++       * once the geometry stage exists). The limits only bound what a layout
++       * may declare; the per-stage limits above are what the hardware sets. */
++      .maxDescriptorSetSamplers = 5U * 16U,
++      .maxDescriptorSetUniformBuffers = 5U * 12U,
+       .maxDescriptorSetUniformBuffersDynamic = 8U,
+-      .maxDescriptorSetStorageBuffers = 3U * 4U,
++      .maxDescriptorSetStorageBuffers = 5U * 4U,
+       .maxDescriptorSetStorageBuffersDynamic = 4U,
+-      .maxDescriptorSetSampledImages = 3U * 16U,
+-      .maxDescriptorSetStorageImages = 3U * 4U,
++      .maxDescriptorSetSampledImages = 5U * 16U,
++      .maxDescriptorSetStorageImages = 5U * 4U,
+       .maxDescriptorSetInputAttachments = 4U,
+ 
+       /* Vertex Shader Limits */
+-- 
+2.55.0
+

@@ -1,0 +1,164 @@
+From ca68822d6279befb7ec7ae42c324f15099428fc0 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 14:47:26 -0300
+Subject: [PATCH 2/3] pvr: tessellation out-of-memory causes go to the debug
+ messengers as well as stderr
+
+A tessellated draw that cannot be backed with memory fails the submission.
+The Mesa runtime turns any failed driver submit into VK_ERROR_DEVICE_LOST
+(allowed for vkQueueSubmit), so the application only learns why from the
+message. Print it on stderr always and report it through vk_errorf, so that
+VK_EXT_debug_utils and VK_EXT_debug_report messengers receive it. The error
+known while recording stays an error of the command buffer.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_tess.c | 88 ++++++++++++++++----------
+ 1 file changed, 54 insertions(+), 34 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index 6877df457ce..1259ffa5176 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -22,6 +22,7 @@
+ #include <inttypes.h>
+ #include <stdbool.h>
+ #include <stdint.h>
++#include <stdio.h>
+ #include <string.h>
+ #include <vulkan/vulkan.h>
+ 
+@@ -208,6 +209,22 @@ void PVR_PER_ARCH(tess_wait_previous_use)(struct pvr_device *device,
+    }
+ }
+ 
++
++/* A tessellated draw that cannot be backed with memory fails with
++ * VK_ERROR_OUT_OF_DEVICE_MEMORY. The cause is reported twice: always on
++ * stderr, because the Vulkan runtime turns any failed queue submission into
++ * VK_ERROR_DEVICE_LOST (permitted by the specification for vkQueueSubmit) and
++ * the application would otherwise never learn why, and to the application's
++ * VK_EXT_debug_utils / VK_EXT_debug_report messengers as an error, where the
++ * validation layers and debuggers collect it. */
++#define pvr_tess_oom(obj, ...)                                               \
++   ({                                                                        \
++      char _msg[320];                                                        \
++      snprintf(_msg, sizeof(_msg), __VA_ARGS__);                             \
++      mesa_loge("%s", _msg);                                                 \
++      vk_errorf(obj, VK_ERROR_OUT_OF_DEVICE_MEMORY, "%s", _msg);             \
++   })
++
+ /* Called by the queue after the setup pass of an indirect draw has been
+  * submitted. Waits for it, reads the size of the draw it found, and backs the
+  * work buffers (vertex shader output, control shader output, coordinates and
+@@ -229,15 +246,16 @@ VkResult PVR_PER_ARCH(tess_fixup_apply_prep)(struct pvr_device *device,
+       return result;
+ 
+    if (f->out_draws[PVR_TESS_DESC_REJECT]) {
+-      mesa_loge("tessellation: an indirect draw asks for %s%u vertices, more "
+-                "than the %u its address ranges were reserved for (a call "
+-                "with many draws shares a fixed budget); the submission fails",
+-                f->out_draws[PVR_TESS_DESC_REQUESTED] == UINT32_MAX
+-                   ? "at least "
+-                   : "",
+-                f->out_draws[PVR_TESS_DESC_REQUESTED],
+-                f->max_vertices);
+-      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++      return pvr_tess_oom(device,
++                       "tessellation: an indirect draw asks for %s%u vertices, "
++                       "more than the %u its address ranges were reserved for "
++                       "(a call with many draws shares a fixed budget); the "
++                       "submission fails",
++                       f->out_draws[PVR_TESS_DESC_REQUESTED] == UINT32_MAX
++                          ? "at least "
++                          : "",
++                       f->out_draws[PVR_TESS_DESC_REQUESTED],
++                       f->max_vertices);
+    }
+ 
+    const uint64_t verts = f->out_draws[PVR_TESS_DESC_VERTS];
+@@ -253,13 +271,13 @@ VkResult PVR_PER_ARCH(tess_fixup_apply_prep)(struct pvr_device *device,
+ 
+    uint64_t avail = 0;
+    if (os_get_available_system_memory(&avail) && need > avail / 4 * 3) {
+-      mesa_loge("tessellation: an indirect draw needs %" PRIu64 " MiB of work "
+-                "buffers for %u vertices, %" PRIu64 " MiB are free; the "
+-                "submission fails",
+-                need >> 20,
+-                (unsigned)verts,
+-                avail >> 20);
+-      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++      return pvr_tess_oom(device,
++                       "tessellation: an indirect draw needs %" PRIu64
++                       " MiB of work buffers for %u vertices, %" PRIu64
++                       " MiB are free; the submission fails",
++                       need >> 20,
++                       (unsigned)verts,
++                       avail >> 20);
+    }
+ 
+    /* Any previous submission of the same command buffer has finished
+@@ -323,13 +341,13 @@ VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
+     * reserved ranges hold, or more than the system can back with memory, the
+     * submission fails with an out-of-memory error and says why. */
+    if (too_many) {
+-      mesa_loge("tessellation: a draw needs %s%u indices, more than the %" PRIu64
+-                " one draw can hold; the submission fails",
+-                too_many == UINT32_MAX ? "at least " : "",
+-                too_many,
+-                f->max_indices);
+       f->tp->nr_patches = 0;
+-      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++      return pvr_tess_oom(device,
++                       "tessellation: a draw needs %s%u indices, more than the "
++                       "%" PRIu64 " one draw can hold; the submission fails",
++                       too_many == UINT32_MAX ? "at least " : "",
++                       too_many,
++                       f->max_indices);
+    }
+ 
+    {
+@@ -338,13 +356,14 @@ VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
+ 
+       /* Leave a quarter of the free memory to everything else. */
+       if (os_get_available_system_memory(&avail) && need > avail / 4 * 3) {
+-         mesa_loge("tessellation: a draw needs %" PRIu64 " MiB for %u indices, "
+-                   "%" PRIu64 " MiB are free; the submission fails",
+-                   need >> 20,
+-                   total,
+-                   avail >> 20);
+          f->tp->nr_patches = 0;
+-         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++         return pvr_tess_oom(device,
++                          "tessellation: a draw needs %" PRIu64 " MiB for %u "
++                          "indices, %" PRIu64 " MiB are free; the submission "
++                          "fails",
++                          need >> 20,
++                          total,
++                          avail >> 20);
+       }
+    }
+ 
+@@ -460,12 +479,13 @@ VkResult PVR_PER_ARCH(tess_prepare)(struct pvr_cmd_buffer *cmd_buffer,
+       return VK_SUCCESS;
+    }
+    if (unrolled64 > UINT32_MAX / 64) {
+-      mesa_loge("tessellation: a draw of %u patches and %u instances is too "
+-                "large",
+-                patches,
+-                instance_count);
+-      return vk_command_buffer_set_error(&cmd_buffer->vk,
+-                                         VK_ERROR_OUT_OF_DEVICE_MEMORY);
++      return vk_command_buffer_set_error(
++         &cmd_buffer->vk,
++         pvr_tess_oom(cmd_buffer,
++                   "tessellation: a draw of %u patches and %u instances is too "
++                   "large",
++                   patches,
++                   instance_count));
+    }
+    const uint32_t unrolled_patches = (uint32_t)unrolled64;
+ 
+-- 
+2.55.0
+
