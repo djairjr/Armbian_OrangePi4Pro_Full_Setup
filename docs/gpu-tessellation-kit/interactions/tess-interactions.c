@@ -279,18 +279,18 @@ int main(int argc, char **argv) {
     CK(vkCreateQueryPool(dev, &pqi, NULL, &pq));
     VkBuffer cbuf; VkDeviceMemory cm; void *cp; MKBUF(cbuf, cm, cp, 4096, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT);
     memset(cp, 0, 256);
-    VkDeviceSize zero = 0;
+    VkDeviceSize zero = argc > 2 ? strtoull(argv[2], NULL, 0) : 0; /* counter buffer offset (CTS: 16, 244, 508) */
     CK(vkBeginCommandBuffer(cb, &bb)); vkCmdResetQueryPool(cb, pq, 0, 1); vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[3]); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
     vkCmdBindTransformFeedbackBuffersEXT(cb, 0, 1, &xb, &off, &xsz);
     vkCmdBeginTransformFeedbackEXT(cb, 0, 0, NULL, NULL); vkCmdDraw(cb, 6, 1, 0, 0); vkCmdEndTransformFeedbackEXT(cb, 0, 1, &cbuf, &zero); /* 6 vertices * 8 bytes = 48 */
-    vkCmdBeginQuery(cb, pq, 0, 0); dbc(cb, 2, 0, cbuf, 0, 0, 8); vkCmdEndQuery(cb, pq, 0);                                                 /* 6 vertices, 2 instances = 4 triangles */
+    vkCmdBeginQuery(cb, pq, 0, 0); dbc(cb, 2, 0, cbuf, zero, 0, 8); vkCmdEndQuery(cb, pq, 0);                                                 /* 6 vertices, 2 instances = 4 triangles */
     vkCmdEndRenderPass(cb);
     SUBMIT();
     uint64_t g = 0; VkResult gr = vkGetQueryPoolResults(dev, pq, 0, 1, sizeof g, &g, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
-    uint32_t counter = ((uint32_t *)cp)[0];
-    int ok = gr == VK_SUCCESS && g == 4;
-    printf("RESULT bcnt %s generated=%llu (expect 4) counter_buffer=%u (expect 48)\n", ok ? "OK" : "FAIL", (unsigned long long)g, counter);
+    uint32_t counter = ((uint32_t *)((char *)cp + zero))[0];
+    int ok = gr == VK_SUCCESS && g == 4 && counter == 48;
+    printf("RESULT bcnt %s offset=%llu generated=%llu (expect 4) counter_buffer=%u (expect 48)\n", ok ? "OK" : "FAIL", (unsigned long long)zero, (unsigned long long)g, counter);
     return ok ? 0 : 1;
   }
   if (!strcmp(mode, "sec")) {
