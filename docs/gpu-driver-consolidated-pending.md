@@ -51,8 +51,16 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      eight placements (before_draw, after_pipelines, between_pipelines, cmd_buffer_start, before_good_static, two/three_draws_dynamic, two_draws_static) and
      `tessellation.misc_draw.switch_domain_origin_*` Pass; 0 Fail, 0 FW resets. NotSupported (11): geometryShader (6), `VK_EXT_shader_object` (2),
      `VK_EXT_graphics_pipeline_library` (2), meshShader (1); the `pipeline_library`, `fast_linked_library` and `shader_object` variants were not run.
-   - T3 Interactions never exercised: point size (`shaderTessellationAndGeometryPointSize` needs the geometry stage too), transform feedback, pipeline statistics
-     and occlusion queries with tessellation, multiview (`multiviewTessellationShader`), secondary command buffers, `VK_EXT_conditional_rendering` (not advertised).
+   - T3 Interactions with other features (2026-12-11). FACT (board, gated library `lib5`, program `docs/gpu-tessellation-kit/interactions/tess-interactions.c`, each result computed
+     independently, 0 FW resets): transform feedback of the evaluation shader output `xfb` OK (72 records, 19 distinct coordinates, all positions equal the interpolation of
+     the patch), two draws in one capture `xfb2` OK (90 records in draw order, no hole), precise occlusion queries `occ` OK (tessellated 20 808 samples = the same triangle
+     without tessellation; a patch with level 0 gives 0; two tessellated draws in one query give 2x), secondary command buffer `sec` OK and two secondary command buffers
+     `sec2` OK (images identical to the inline recording). Contract notes (not defects): `shaderTessellationAndGeometryPointSize` is OPTIONAL even with tessellation (it says
+     whether `PointSize` may be written in the tessellation and geometry stages), so false is conformant until the geometry stage exists; `multiviewTessellationShader` and
+     `conditional rendering` and `pipelineStatisticsQuery` are optional features that are false or not advertised, so there is nothing to implement for them to advertise tessellation;
+     the day `pipelineStatisticsQuery` or `VK_EXT_conditional_rendering` is added (P20) the compute passes of a tessellated draw must be counted/skipped too. Mistake of mine
+     found on the way: `vkCmdBeginTransformFeedbackEXT` with no pipeline bound crashed the driver (null `gfx_pipeline`); the specification requires a bound graphics pipeline
+     there, so that was invalid usage of my test, not a defect. CTS `query_pool.*` and `transform_feedback.*` with the gate: run `t3a` (152 995 cases), see below.
    - T4 Run with the gate on the CTS groups that touch the stage and were never run with it: `api.info.*` (limits validation of the reported limits: level 64,
      patch 32, 64/64/120/2048/64/64 components), `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
      Classify Pass / Fail / NotSupported / Crash / Timeout / Device Lost separately; every Fail gets its own minimal case.
