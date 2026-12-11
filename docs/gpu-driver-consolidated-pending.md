@@ -75,7 +75,19 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      gate: `sampled_image ... null_descriptor` (comp, frag, vert; 108 Fail in the partial count) and `vertex_attribute_fetch ... null_descriptor ... vert` (3 CRASH, a process
      crash). The driver advertises `nullDescriptor = true` (`pvr_physical_device.c:430`) while these cases fail: a feature announced without validation. New item, cause
      not yet investigated (see section 2.5 list once the run ends).
-     The run was restarted from zero (`t4b`, library with series 0056) so that one run covers every case with the final code. Still to run: `pipeline.*` (1.17 M cases, needs a cut).
+     RESULT of the full run `t4b` (library `tessm1/lib5` = series 0029-0056 with the gate; 2026-12-11 15:14-17:00, 106 min, groups `clipping`, `rasterization`,
+     `dynamic_state`, `draw`, `robustness`; 144 249 cases): 19 048 Pass, 123 217 NotSupported, 1 948 Fail, 36 CRASH, 0 Timeout, 0 Device Lost, 0 firmware resets during the
+     run. Every one of the 1 984 Fail/Crash is NOT a tessellation defect:
+       - 4 Fail `draw.renderpass.depth_bias.depth_bias_{patch_list_tri,triangle_list}_{line,point}`: depth bias in line/point mode, open item P22 (the plain `triangle_list`
+         cases fail without tessellation).
+       - 1 980 `robustness.robustness2.*null_descriptor*` (1 944 Fail, 36 CRASH): `sampled_image` in the vertex, fragment and compute stages (648 each) and
+         `vertex_attribute_fetch` in the vertex stage (36 CRASH). All 1 980 contain `null_descriptor`. The four reproduced alone with the installed library and no gate fail
+         the same way, so they are independent of tessellation. NEW pending item: the driver advertises `nullDescriptor = true` while these fail; cause not investigated.
+     The clip distance Fails of the first pass (28) are gone: the fix of series 0056 holds in the full run.
+     Not covered yet: (1) group `renderpasses` (81 687 cases; the CTS names it so, my earlier globs `renderpass*` matched nothing and it never ran; run `t4c` started
+     2026-12-11 17:02); (2) `pipeline.*` (1.17 M cases, needs a cut: monolithic, no `shader_object`/library variants, tessellation-related names first); (3) groups that touch the
+     interactions of T3: `transform_feedback` (133 719), `query_pool` (19 276), `multiview` (inside `renderpasses`/`draw`), `conditional_rendering`, `shader_object` (243 853,
+     NotSupported without the extension).
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
 2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
    `gl_ViewportIndex` above 0 cannot be honoured (multiViewport closed); `gl_Layer` is to be checked (`GS_RTA_SUPPORT`).
