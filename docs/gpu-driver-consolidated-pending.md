@@ -518,7 +518,25 @@ FACT, measured on the board with library `lib6` (CTS runs `t3h`, `t3i`, `t3j`; i
      Measured with a temporary print (begin saw topology 0, the draw 4). The capture is now started again at the first draw when the vertices per primitive differ (the init program is idempotent before any draw).
   After the three fixes the whole group `dEQP-VK.transform_feedback.*` (133 719 cases, run `t3p`, 127 s) gives 10 414 Pass, 123 305 NotSupported, 0 Fail, 0 Crash. The NotSupported cases need
   geometryShader (stage variants), `transformFeedbackRasterizationStreamSelect` or non-zero streams; they are not defects of the implemented features and are measured only after those exist.
-- Item 3 (`pipelineStatisticsQuery`) is the next query item.
+- Item 3 (`pipelineStatisticsQuery`) is the next query item. Analysis of 2026-12-11 (before any code):
+  - Contract (Vulkan refpage `VkQueryPipelineStatisticFlagBits`, CTS `vktQueryPoolStatisticsTests.cpp`): 11 bits, one 32/64-bit word per enabled bit in bit order, then availability; the CTS checks every graphics
+    counter with a LOWER BOUND only (vertex, IA, clipping, fragment, tessellation) and compute invocations with EXACT equality; the specification says "various device architectures will count these values differently",
+    clipping primitives is "implementation-dependent" with only two conditions (one or more when a vertex is inside the clip volume and a sample is inside the primitive, zero or more otherwise), and
+    `COMPUTE_SHADER_INVOCATIONS` is the only bit with an explicit "may skip/execute additional" allowance. The geometry/tessellation bits are not feature-gated by the specification (the CTS gates them per test).
+  - Sources, one per bit (FACT = code/spec; INFERENCE marked):
+    IA vertices / IA primitives / VS invocations: draw parameters (constants for direct draws; GPU-known for indirect, restart-indexed and ByteCount draws, handled by the existing counting kernel). VS invocations are
+    the logical count (one per index); that the VDM does not reuse vertices is an INFERENCE, to be tested against an instrumented vertex shader (an atomic add per invocation) before advertising.
+    Clipping invocations and clipping primitives: the primitives that leave the last pre-rasterization stage, which is what the primitives generated query already counts (same kernels); every input primitive counted once
+    satisfies both conditions of the specification for clipping primitives.
+    Tessellation control patches / evaluation invocations: our own compute passes know patch count and domain point count.
+    Compute invocations: workgroup count x workgroup size (direct), a kernel for indirect dispatch.
+    Fragment shader invocations: the DDK 1.18 HWPerf has blocks (ISP, TPU, USC, PBE, no per-counter table), read through the firmware, not through a query; no documented register. Source chosen: the fragment shader
+    itself, instrumented with an atomic add (`fragmentStoresAndAtomics` is already true), compiled in only when the device was created with `pipelineStatisticsQuery`; the counter is folded into the query by a
+    query sub-command that runs after the render job (the occlusion query path already closes that way), so availability is set only after the fragment job.
+  - Machinery: the PDS `pgq_add` program updates 2 result words only, so statistics queries use compute kernels: begin zeroes the result words and availability, constants of direct draws are summed in the command
+    buffer state and applied once at end, GPU-known counts are added by kernels, end sets availability. Not advertised until every bit has a validated source; gate `PVR_TEST_STATS` in the working copy only.
+  - Not covered by the first iteration (stays documented, not hidden): `inheritedQueries` (a secondary executed inside an active statistics query needs the query known at secondary record time).
+
 
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
 
