@@ -27,8 +27,16 @@ State in six lines (FACT, details in sections 1 to 1.3):
 Work queue, in order (the order follows what unblocks what; every item is mine to do, none waits for a decision):
 
 1. **Finish tessellation so that it can be advertised** (the gate stays until all of T1-T5 hold):
-   - T1 A draw that needs more than 64M indices (`PVR_TESS_MAX_INDICES_PER_DRAW`) is dropped with an error message; a valid draw must never vanish. Split it into
-     windows of patches (the P15 window/group mechanism and the `pvr_tess_fixup` of series 0047 are the starting points), also for indirect draws.
+   - T1 PARTLY DONE (2026-12-11, series 0051, branch `tess-m5`, not yet in a package): a direct draw is no longer dropped at 64M indices. The cap now only sizes
+     reserved address space (1G indices, no memory behind it); the prefix sum saturates instead of wrapping; at submit a draw that needs more than three quarters of the
+     free memory fails the submission with a message (no silent drop). FACT (board, library with the gate): 4000 and 6000 level-64 patches (73M and 110M indices,
+     previously dropped) draw and are byte-identical to the same patches split in 20 and 30 draws (md5 `07fc781d...`, `e891a01b...`), images not blank; 20000 and 40000
+     patches (368M and 737M indices) print `needs 4219 MiB ... 4848 MiB are free` and fail, 0 hangs, 0 FW resets; `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported.
+     Still open in T1: (a) the indirect draw limit of 64K vertices (`PVR_TESS_INDIRECT_MAX_VERTICES`) still drops a larger draw silently: the buffers of the setup
+     pass are sized at record time, so it needs the same reserve-then-map scheme after the prepare pass; (b) the application sees the failed submit as device lost
+     (the fence wait returned -4 after 10 s), not as out of device memory; (c) no real windows with buffer reuse: a draw above the free memory fails instead of
+     being split (it would need an offset for `gl_PrimitiveID` and `gl_InstanceID` per window in the poly kernels); (d) the prefix sum runs serially in one
+     invocation over all patches (UNKNOWN cost for millions of patches).
    - T2 `extendedDynamicState2PatchControlPoints` and `extendedDynamicState3TessellationDomainOrigin` are false: implement them (the patch size is baked in
      the pipeline today) and run the CTS dynamic-state groups.
    - T3 Interactions never exercised: point size (`shaderTessellationAndGeometryPointSize` needs the geometry stage too), transform feedback, pipeline statistics
@@ -376,6 +384,27 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
 - Board: the PackageKit CPU burst after login is unexplained; cold starts on the new kernel are not counted; the
   headers installed on the board belong to the old kernel.
 - `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` have local edits that are not committed.
+
+### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
+
+Method (FACT): CTS groups `api.info.*`, `api.version_check.*`, `info.*` run on the board with `~/ctsrun/go_native.sh` (installed library, no
+`PVR_TEST_*`), once at the native version and once with `MESA_VK_VERSION_OVERRIDE=1.3` (`go_native13.sh`). Results in `~/ctsrun/conf_info` and
+`~/ctsrun/conf_info13` on the board.
+
+- At the native version (the driver reports 1.2.363): 10 516 cases, 6 896 Pass, 3 619 NotSupported, 1 Fail. `info.device_mandatory_features` PASSES, so the
+  Vulkan 1.2 feature requirements are met. All `vulkan1p3.*` and `vulkan1p4.*` cases are NotSupported only because the version is 1.2.
+- With the 1.3 override, the three Fails are the whole list of what blocks a 1.3 claim in these groups:
+  1. `info.device_mandatory_features`: `vulkanMemoryModel` and `vulkanMemoryModelDeviceScope` are not supported. They are the only mandatory 1.3 features
+     missing. This is P9-B (`nir_lower_memory_model`); it is also the reason the driver stays at 1.2 (P16).
+  2. `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` Fail: `maxInlineUniformTotalSize` is 0 (P7).
+  3. `info.device_extension_dependencies` Fail (also at 1.2): `VK_KHR_swapchain_maintenance1` is advertised but `VK_KHR_surface_maintenance1` is not
+     in the instance extension list of the board (only `VK_EXT_surface_maintenance1`), although `pvr_instance.c` sets `.KHR_surface_maintenance1`.
+     UNKNOWN why the instance does not list it (not yet read: the common WSI gating). A conformance defect that is not in any earlier list.
+- Not measured here, and needed before any claim: the full CTS run (all groups, one run at the end). The correctness items of P10 (64-bit subgroup
+  arithmetic, attachment without location, transform feedback with primitive restart, shared binary semaphore, queries, depth/fragment ops,
+  intermittent timestamp, DEVICE_LOST/crashes, the 5 `i64/u64` HANG cases) fail or hang on features the driver ALREADY advertises, so they block
+  conformance at any version. Features that are not advertised only produce NotSupported and do not block it.
+- Next action: fix 3 (small, independent), then P7, then P9-B; then the P10 cases one by one with a minimal program each.
 
 ## 3. Rules that apply to every item
 

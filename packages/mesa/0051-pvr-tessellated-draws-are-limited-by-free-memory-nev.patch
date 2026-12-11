@@ -1,0 +1,136 @@
+From 12ecd880f23c73512622ed698944c85711eae844 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 10:38:24 -0300
+Subject: [PATCH] pvr: tessellated draws are limited by free memory, never
+ dropped silently
+
+A tessellated draw that generated more than 64M indices was dropped with a
+log message, so a valid draw could vanish. The cap only sizes address ranges
+that are reserved when the draw is recorded (no memory behind them), so it
+can be raised to 1G indices. The memory behind the ranges stays exactly what
+the draw generated.
+
+- The prefix sum saturates instead of wrapping at 32 bits, so a huge total
+  can no longer look small and pass the size check.
+- At submit, a draw that needs more memory than three quarters of what the
+  system has free, or more than the reserved ranges, fails the submission
+  with VK_ERROR_OUT_OF_DEVICE_MEMORY and a message saying how much it needs
+  and how much is free.
+
+Board (BXM-4-64, 6 GiB): 4000 and 6000 level-64 patches (73M and 110M
+indices) draw, byte-identical to the same patches split in 20 and 30 draws;
+20000 and 40000 patches fail with the message, no hang, no firmware reset;
+CTS tessellation.*: 340 Pass, 0 Fail, 774 NotSupported, as before.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h     | 15 ++++++-----
+ src/imagination/pco/usclib/tess.cl     |  5 +++-
+ src/imagination/vulkan/pvr_arch_tess.c | 37 +++++++++++++++++++-------
+ 3 files changed, 41 insertions(+), 16 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 97dc7fba3a4..151554f9b4f 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -18,12 +18,15 @@
+  * load_vertex_param_buffer_poly. The first 64 bytes are struct
+  * poly_vertex_params.
+  */
+-/* Most indices one tessellated draw can generate in total (a quarter of a GiB
+- * of index buffer), and the most one patch can generate (64 x 64 quads of two
+- * triangles at the largest tessellation level, rounded up). The index and heap
+- * buffers of a draw are address ranges of that size; the memory behind them is
+- * exactly what the draw generated. */
+-#define PVR_TESS_MAX_INDICES_PER_DRAW (64u * 1024u * 1024u)
++/* Most indices one tessellated draw can generate in total, and the most one
++ * patch can generate (64 x 64 quads of two triangles at the largest
++ * tessellation level, rounded up). The index and heap buffers of a draw are
++ * address ranges of that size: only address space (the general heap has
++ * 128 GiB), no memory. The memory behind them is exactly what the draw
++ * generated, and it is limited by the memory the system has free when the draw
++ * is submitted (see pvr_tess_fixup_apply), not by this constant. A draw that
++ * needs 12 bytes per index (index plus heap) cannot reach it on this board. */
++#define PVR_TESS_MAX_INDICES_PER_DRAW (1024u * 1024u * 1024u)
+ #define PVR_TESS_MAX_INDICES_PER_PATCH 32768u
+ 
+ #define PVR_SW_VS_FIRST_VERTEX_OFFSET 64u
+diff --git a/src/imagination/pco/usclib/tess.cl b/src/imagination/pco/usclib/tess.cl
+index 2e1bb3cd215..28d0db57114 100644
+--- a/src/imagination/pco/usclib/tess.cl
++++ b/src/imagination/pco/usclib/tess.cl
+@@ -51,7 +51,10 @@ cs_tess_prefix_sum_common(global struct poly_tess_params *p)
+ {
+    uint sum = 0;
+    for (uint i = 0; i < p->nr_patches; ++i) {
+-      sum += p->counts[i];
++      uint c = p->counts[i];
++      /* Saturate instead of wrapping: a wrapped total would look small and
++       * pass the size check below. */
++      sum = (c > 0xffffffffu - sum) ? 0xffffffffu : sum + c;
+       p->counts[i] = sum;
+    }
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_tess.c b/src/imagination/vulkan/pvr_arch_tess.c
+index 17d5d02d30a..a503114658d 100644
+--- a/src/imagination/vulkan/pvr_arch_tess.c
++++ b/src/imagination/vulkan/pvr_arch_tess.c
+@@ -43,6 +43,7 @@
+ #include "pvr_queue.h"
+ #include "vk_sync.h"
+ #include "util/log.h"
++#include "util/os_misc.h"
+ #include "winsys/pvr_winsys.h"
+ 
+ static VkResult pvr_tess_alloc_uncleared(struct pvr_cmd_buffer *cmd_buffer,
+@@ -205,20 +206,38 @@ VkResult PVR_PER_ARCH(tess_fixup_apply)(struct pvr_device *device,
+    const uint32_t total = f->out_draws[0];
+    const uint32_t too_many = f->out_draws[6];
+ 
+-   /* A draw that is dropped must not run the tessellator again: it would
+-    * write its indices past the end of the memory mapped below. */
+-   if (too_many)
+-      f->tp->nr_patches = 0;
+-   else if (f->direct_patches)
+-      f->tp->nr_patches = f->direct_patches;
+-
++   /* A draw is never dropped silently. When it generates more than the
++    * reserved ranges hold, or more than the system can back with memory, the
++    * submission fails with an out-of-memory error and says why. */
+    if (too_many) {
+-      mesa_loge("tessellation generated %u indices, more than the %" PRIu64
+-                " one draw can hold: the draw is dropped",
++      mesa_loge("tessellation: a draw needs %s%u indices, more than the %" PRIu64
++                " one draw can hold; the submission fails",
++                too_many == UINT32_MAX ? "at least " : "",
+                 too_many,
+                 f->max_indices);
++      f->tp->nr_patches = 0;
++      return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+ 
++   {
++      const uint64_t need = (uint64_t)total * 12 + f->max_patches * 48;
++      uint64_t avail = 0;
++
++      /* Leave a quarter of the free memory to everything else. */
++      if (os_get_available_system_memory(&avail) && need > avail / 4 * 3) {
++         mesa_loge("tessellation: a draw needs %" PRIu64 " MiB for %u indices, "
++                   "%" PRIu64 " MiB are free; the submission fails",
++                   need >> 20,
++                   total,
++                   avail >> 20);
++         f->tp->nr_patches = 0;
++         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
++      }
++   }
++
++   if (f->direct_patches)
++      f->tp->nr_patches = f->direct_patches;
++
+    f->used = true;
+    /* Any previous submission of the same command buffer has finished
+     * (pvr_tess_wait_previous_use). */
+-- 
+2.55.0
+
