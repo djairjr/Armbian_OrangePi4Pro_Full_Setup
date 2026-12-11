@@ -459,6 +459,24 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
 - Repository: the local edits of `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` were already committed (8c19a47, 33e8c26); the tree is clean and
   `main` was pushed to `origin` on 2026-12-11 (4 commits, up to 3ac9752).
 
+### 2.4.1 Why the extensions that the CTS reports NotSupported are absent (checked 2026-12-11; code + `bxm-4-64.h` + DDK 1.18 headers)
+
+Rule applied: "not implemented yet" unless official BVNC documentation says the hardware cannot do it. Neither the DDK `rgxcore_km_36.56.104.183.h` (errata and enhancements only) nor `rgx_bvnc_table_km.h`
+nor `bxm-4-64.h` lists a feature that rules any of these out; the absence of a feature flag in that table is not a statement that the hardware lacks the capability.
+
+| Feature (NotSupported cases in `t3a`) | State in the driver (FACT) | Hardware | Verdict |
+|---|---|---|---|
+| `VK_EXT_primitives_generated_query` (107 866) | not implemented; XFB itself works | the BVNC has `has_transform_feedback_query_bits` (counter width used by `pvr_xfb.h`); a counter for primitives generated is UNKNOWN | NOT IMPLEMENTED; pieces exist (stream query below) |
+| `transformFeedbackQueries` (flag false) | `VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT` exists in `pvr_query.c` (create, begin/end, results) and `pvr_arch_xfb.c` adds each segment's primitive counts to the active stream query | counters read through `transform_feedback_query_bits` | IMPLEMENTED, NOT VALIDATED nor ADVERTISED: run the CTS queries, then flip the flag |
+| `pipelineStatisticsQuery` (18 767) | no code at all (no `PIPELINE_STATISTICS` in `pvr_*`) | no counter table for it was found in the local DDK headers; UNKNOWN | NOT IMPLEMENTED. Some counters need no hardware: input assembly vertices/primitives from the draw parameters, compute invocations from the dispatch, and the tessellation counters from our own compute passes; fragment-shader invocations and clipping counters need a hardware source (UNKNOWN) |
+| `VK_EXT_graphics_pipeline_library` (15 778), `VK_EXT_shader_object` (the 243 853-case group) | not implemented | none: it is how the driver splits compile and link of pipelines | NOT IMPLEMENTED; independent of the hardware |
+| `geometryShader` (2 927) and `transformFeedbackRasterizationStreamSelect` (5 645) | not implemented (analysis and milestones M0-M5 in section 2.2.0 P9-E); stream select needs geometry streams | the table shows no geometry-stage feature, only `has_gs_rta_support` (render target array index from the geometry path) | NOT IMPLEMENTED; the route is lowering to compute, which the tessellation work proves viable |
+| `shaderFloat64` (362) | flag false | no FP64 feature in the table; the Imagination documents were not checked for it (UNKNOWN) | NOT IMPLEMENTED; NIR can lower doubles to integer operations (what Mesa drivers without FP64 hardware do), at a cost in speed |
+| `VK_KHR_maintenance9` (48), `VK_EXT_conditional_rendering`, `inheritedQueries` | not implemented | none: runtime/driver logic | NOT IMPLEMENTED |
+
+Nothing above is a proven hardware limit. Three items to look at first because they are cheap or unblock many cases: the XFB stream query validation, then `primitives_generated_query`, then the
+`pipelineStatisticsQuery` counters that need no hardware.
+
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
 
 Method (FACT): CTS groups `api.info.*`, `api.version_check.*`, `info.*` run on the board with `~/ctsrun/go_native.sh` (installed library, no
