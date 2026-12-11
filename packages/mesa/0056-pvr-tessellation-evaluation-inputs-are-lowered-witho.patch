@@ -1,0 +1,44 @@
+From e05421e788a6d91ddcb28eb398c17fe3dbb747cf Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 15:08:43 -0300
+Subject: [PATCH] pvr: tessellation evaluation inputs are lowered without
+ indirect array indexing
+
+The evaluation shader's inputs are lowered with nir_lower_io before
+pco_preprocess_nir unrolls its loops (the vertex and control shaders are
+preprocessed first). An input array indexed by a loop counter, such as
+gl_in[k].gl_ClipDistance[i], is a compact array and was lowered with a wrong
+offset: clipping.user_defined.clip_distance_dynamic_index.vert_tess.2..8 and
+clip_cull_distance_dynamic_index.vert_tess.* (28 cases) rendered wrong images,
+while a one element array and constant indices were correct. Turn the indirect
+input accesses into if/else trees on constant indices before the lowering.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index f6e47027019..141aef0148e 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4265,6 +4265,16 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+             nir_lower_patch_vertices,
+             tess->output_patch_size,
+             NULL);
++   /* The inputs are lowered here, before pco_preprocess_nir unrolls the
++    * loops (the vertex and control shaders are preprocessed first). An input
++    * array indexed by a loop counter, such as gl_in[k].gl_ClipDistance[i], is
++    * a compact array: lowering it with an indirect index gives wrong offsets.
++    * Turn the indirect accesses into constant ones first. */
++   NIR_PASS(_,
++            tes,
++            nir_lower_indirect_derefs_to_if_else_trees,
++            nir_var_shader_in,
++            UINT32_MAX);
+    NIR_PASS(_,
+             tes,
+             nir_lower_io,
+-- 
+2.55.0
+
