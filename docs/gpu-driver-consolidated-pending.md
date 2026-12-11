@@ -14,6 +14,49 @@ This document merges three sources and does not replace them:
 Labels: FACT (measured or read in code), INFERENCE (derived, not tested), UNKNOWN. A feature is advertised only after
 the implementation is complete and the relevant CTS groups pass. The full CTS is run once at the end.
 
+## 0. START HERE (written 2026-12-10 night for the session of 2026-12-11)
+
+State in six lines (FACT, details in sections 1 to 1.3):
+- Installed and verified: kernel #20, modules 1.2.2, Mesa a733.20 (series 0001-0050). `verify-a733.sh` 0 failures, `xtest-xorg-zink.sh` passes, 0 FW resets.
+- `tessellationShader` works behind the local gate `PVR_TEST_TESS` and is NOT advertised; the owner ruled that it cannot be advertised in its current state.
+- `geometryShader`: analysis and milestones M0-M5 written (section 2.2.0 P9-E); no code yet.
+- `multiViewport` is CLOSED, `P6` is FIXED, `vertexPipelineStoresAndAtomics` is ON (section 1.2). Do not reopen them without new evidence.
+- Two trees carry a local gate that must never be committed or packaged: `mesa` (`PVR_TEST_SMALL_TYPES`) and `mesa-tess` (`PVR_TEST_TESS`).
+- To confirm with the owner: that the picture appeared on the TV after the 2026-12-10 reboot.
+
+Work queue, in order (the order follows what unblocks what; every item is mine to do, none waits for a decision):
+
+1. **Finish tessellation so that it can be advertised** (the gate stays until all of T1-T5 hold):
+   - T1 A draw that needs more than 64M indices (`PVR_TESS_MAX_INDICES_PER_DRAW`) is dropped with an error message; a valid draw must never vanish. Split it into
+     windows of patches (the P15 window/group mechanism and the `pvr_tess_fixup` of series 0047 are the starting points), also for indirect draws.
+   - T2 `extendedDynamicState2PatchControlPoints` and `extendedDynamicState3TessellationDomainOrigin` are false: implement them (the patch size is baked in
+     the pipeline today) and run the CTS dynamic-state groups.
+   - T3 Interactions never exercised: point size (`shaderTessellationAndGeometryPointSize` needs the geometry stage too), transform feedback, pipeline statistics
+     and occlusion queries with tessellation, multiview (`multiviewTessellationShader`), secondary command buffers, `VK_EXT_conditional_rendering` (not advertised).
+   - T4 Run with the gate on the CTS groups that touch the stage and were never run with it: `api.info.*` (limits validation of the reported limits: level 64,
+     patch 32, 64/64/120/2048/64/64 components), `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
+     Classify Pass / Fail / NotSupported / Crash / Timeout / Device Lost separately; every Fail gets its own minimal case.
+   - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).
+2. **`geometryShader`** (section 2.2.0 P9-E): M0 compile the GS kernels of `geometry.cl` through the PCO OpenCL path and add the missing system values; then M1-M5.
+   `gl_ViewportIndex` above 0 cannot be honoured (multiViewport closed); `gl_Layer` is to be checked (`GS_RTA_SUPPORT`).
+3. The untouched rows of the table in section 2.2 (P1 small types, P2, P4, P5, P7, P8, P9-B/C/D, P10, P11, P12, P13, P14) and sections 2.3 (P16-P25); the full
+   CTS stays for the end.
+4. Open board items: kernel `UPDATE_STATS` is installed already (module 1.2.2); `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` have local edits
+   (section 2.4); the repository is not pushed.
+
+How to work (all of it was learned the hard way, see sections 3, 4 and 4.1):
+- Method per item: contract, hardware documents for BVNC 36.56.104.183, code path, other drivers, hypothesis marked INFERENCE, smallest experiment, then the CTS
+  (`CLAUDE.md` section 3). Image proof against an independent reference (lavapipe) for anything that draws; a count of passes proves nothing.
+- Board tests: always detached (`systemd-run --user --working-directory=<abs path>`), with absolute paths, watching `journalctl -k | grep "FW context reset"`.
+  The gated test library is separate from the installed one: `~/tessm1/lib2/libvulkan_powervr_mesa.so` with `~/icd-test/tess2.json` and `PVR_TEST_TESS=1`
+  (built from `mesa-tess` with `/srv/OrangePi4Pro/mesa-rebase/bld-tess-drv.sh`); the installed library has no gates. Tessellation test tools: `docs/gpu-tessellation-kit/`
+  (the big-draw tool `tessdraw-large.c` takes `G`, `SPLIT`, `RPS`, `FILL`, `CULLBACK`, `CULLFRONT`, `SIM`, `SUBMITS`); CTS runs: `~/ctsrun/go_clean.sh <name> 150 "<filter>"`.
+- Root on the board: `ssh -t 192.168.15.12 'sudo bash ~/script.sh'` in a Terminal tab; the owner types the password. Name the exact tab.
+- Firmware trace without rebuilding anything: `fw_trace_mask` in `/sys/kernel/debug/dri/1/pvr_params/` (value `0x542` = MAIN, PM, SPM, HWR), read `/sys/kernel/debug/dri/1/pvr_fw/trace_0`
+  (script `mesa-rebase/fwtrace.sh`); this is how the out-of-memory events of the parameter buffer were found.
+- Before ranking or recommending an item, read its investigation section in this document, not only its table row. On 2026-12-10 `multiViewport` was proposed as the
+  next item after its closure had been recorded only in a paragraph of a section titled "not solved"; the closure now sits in sections 1.2, the code comment (series 0050) and the table.
+
 ## 1. Where the driver stands
 
 FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
@@ -24,28 +67,29 @@ FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
   source blend, depth clamp, timestamps, occlusion with multiview, pipeline cache, vertex input dynamic state, the
   image group (9 471 cases), memory/`maintenance6` (2 645), `robustImageAccess`, `ssbo.phys.layout` (27/27). The rest
   of each group is NotSupported, that is, features not implemented yet.
-- Repository series (`packages/mesa/`): 0001-0050 (2026-12-10 night). Installed package a733.19 = 0001-0041. Not packaged: 0042-0049 (tessellation
-  through compute: descriptor data of the evaluation shader, merged tessellation state, front-face reversal, `firstInstance`, indirect draws, output sized by
-  what the draw generates, parameter buffer sized by memory, 16 MiB free-list growth) and 0050 (comment only: why `multiViewport` is off). Earlier: 0028
-  (8/16-bit integer lowering), 0029 (tessellator kernel), 0030 (private memory for precompiled kernels), 0031-0036 (tessellation M0-M3), 0037-0041.
+- Repository series (`packages/mesa/`): 0001-0050; ALL of it is installed (package a733.20). Highlights: 0028 (8/16-bit integer lowering), 0029-0036 (tessellation
+  through compute, M0-M3), 0037-0041 (tessellation draw fixes, `vertexPipelineStoresAndAtomics`, robust store rule, `variablePointers*`), 0042-0049 (tessellation:
+  descriptor data of the evaluation shader, merged tessellation state, front-face reversal, `firstInstance`, indirect draws, output sized by what the draw
+  generates, parameter buffer sized by memory, 16 MiB free-list growth), 0050 (comment only: why `multiViewport` is off). Kernel module patches
+  (`packages/powervr-kernel-module/`): 0001 (port), 0002 (job-timeout fence), 0003 (`UPDATE_STATS`); all in module 1.2.2.
   `tessellationShader` is still NOT advertised: it works only behind the local, never-committed gate `PVR_TEST_TESS` (`docs/gpu-tessellation-kit/tess-test-gate.diff`).
-- Source trees (checked 2026-12-10): `mesa` (branch `a733-on-fork`, at 0045) has the uncommitted gate `PVR_TEST_SMALL_TYPES`; `mesa-tess` (branch `tess-m5`,
-  4 commits after `a733-on-fork` = 0046-0049, plus 0050 on top) has the uncommitted gate `PVR_TEST_TESS`; `mesa-a18` (branch `pkg/a733.19`) is clean and is what
-  was packaged. Neither gate may be committed or packaged. Kernel module patches are in `packages/powervr-kernel-module/` (module `a733-powervr-modules 1.2.1`). The repository
-  `main` is 24+ commits ahead of `origin` (not pushed).
+- Source trees (checked 2026-12-10 night): `mesa` (branch `a733-on-fork`, at 0045) has the uncommitted gate `PVR_TEST_SMALL_TYPES`; `mesa-tess` (branch `tess-m5`,
+  = 0050) has the uncommitted gate `PVR_TEST_TESS`; `mesa-a18` (branch `pkg/a733.20`, = 0050, no gates) is the clean tree that was packaged. Neither gate may be
+  committed or packaged. The repository `main` is about 30 commits ahead of `origin` (not pushed).
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays.
 
-## 1.1 Installed on the board (2026-12-09, FACT)
+## 1.1 Installed on the board (2026-12-10 night, FACT)
 
-Kernel `6.6.98-vendor-sun60iw2 #20` (config: ACL on tmpfs, `FHANDLE`, `PSI`, `UNIX_DIAG`, `PACKET_DIAG`, uinput; this fixed GNOME not
-seeing the Bluetooth controller), `a733-powervr-modules 1.2.0`, `a733-mesa-open a733.18` (patches 0001-0027, library md5
-`f64954d8b9773b9b79410849212fc4f2`). Details, commands and the lessons of the day: `notes/PENDING-NEXT-SESSION.md`, block
-"READ FIRST (2026-12-09 noon)"; evidence rows in `docs/testing.md`.
-
-Update 2026-12-10: `a733-mesa-open a733.19` (0001-0041) and `a733-powervr-modules 1.2.1` (kernel patch 0002, the job-timeout fence fix, P6) are installed;
-the board was rebooted by the owner and `verify-a733.sh` passes. Still open from the package gate: `xtest-xorg-zink.sh` (stops gdm; the owner runs it).
-A kernel change that is built but NOT installed: `process_fwccb_command` accepts `FWCCB_CMD_UPDATE_STATS` silently (the `unknown FWCCB command 2abc006b`
-message); module in `/srv/OrangePi4Pro/kbuild.Hzz9/powervr/powervr.ko`, source `powervr-port/powervr/pvr_ccb.c`, built in `ktree-clean`. Installing it needs a reboot.
+Kernel `6.6.98-vendor-sun60iw2 #20`, `a733-powervr-modules 1.2.2` (patches 0001-0003), `a733-mesa-open a733.20` (series 0001-0050, library md5
+`5f219babe510dcb25e963d63bed4e35e`, built from the clean worktree `mesa-a18` branch `pkg/a733.20`, no `PVR_*` test strings). Installed with
+`sudo bash ~/inst20.sh` (owner types the password in a Terminal tab), which rebooted the board. After the reboot (FACT): `verify-a733.sh` 0 failures
+(kernel, module, firmware, packages and holds, library md5, gnome-shell with the open stack, `vulkaninfo`); `xtest-xorg-zink.sh`: Xorg alive, glxgears
+59.7 FPS, 0 SIGSEGV, gdm active; 0 firmware context resets and 0 `unknown FWCCB` messages in the journal since the boot. NOT yet confirmed: the owner
+seeing the picture on the TV after this reboot (physical output counts only when the owner confirms it).
+Backups of earlier packages: `/srv/OrangePi4Pro/packages/debs/` (a733.17-.20) and `powervr-build-20/out/` (modules 1.2.1). Build flow of the Mesa
+package: `packages/build-scripts/mesa-cross/` (host tools, cross build of the full stack in docker `a733-mesa-build:trixie`) then
+`WORK_DIR=/srv/OrangePi4Pro BUILD_TAG=a20 REV=20 packages/build-scripts/build-a733-mesa-open-rebase-deb.sh`; modules:
+`MODULE_DIR=<dir with the 4 .ko and the firmware> VERSION=1.2.2 packages/powervr-kernel-module/build-a733-powervr-modules-deb.sh`.
 
 ## 1.2 Decisions taken and investigations closed (do not reopen without new evidence)
 
@@ -66,7 +110,7 @@ message); module in `/srv/OrangePi4Pro/kbuild.Hzz9/powervr/powervr.ko`, source `
 |---|---|---|
 | `multiViewport`, `shaderOutputViewportIndex` | closed decision above. `shaderOutputLayer`: not investigated separately (the DDK lists `GS_RTA_SUPPORT`; UNKNOWN) | P9-A |
 | `geometryShader`, `multiviewGeometryShader`, `shaderTessellationAndGeometryPointSize` | not implemented yet; analysis and milestones M0-M5 written, no code; lowering to compute with `src/poly` | P9-E |
-| `tessellationShader`, `multiviewTessellationShader`, `extendedDynamicState2PatchControlPoints`, `extendedDynamicState3TessellationDomainOrigin` | implemented behind `PVR_TEST_TESS`; CTS `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported, no new FW reset. Advertising is a pending decision (the groups that need `geometryShader` or `multiViewport` stay NotSupported) | P17 |
+| `tessellationShader`, `multiviewTessellationShader`, `extendedDynamicState2PatchControlPoints`, `extendedDynamicState3TessellationDomainOrigin` | implemented behind `PVR_TEST_TESS`; CTS `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported. NOT advertisable yet: see the blockers T1-T5 in section 0 | P17 |
 | `shaderInt16`, `shaderInt8`, `storageBuffer16/8BitAccess`, `uniformAndStorageBuffer16/8BitAccess`, `storagePushConstant16/8`, `storageInputOutput16`, `shaderFloat16` | partial behind `PVR_TEST_SMALL_TYPES`; Float16 is a separate front | P1 |
 | `descriptorIndexing` and the `*NonUniformIndexing`, `*UpdateAfterBind` members | off on purpose until complete | P9-D |
 | `vulkanMemoryModel*` | not implemented yet (`nir_lower_memory_model`) | P9-B |
@@ -91,6 +135,7 @@ section E first, then the roadmap order.
 | P15 | Polygon mode LINE/POINT with culling | DONE and installed (patch 0026, Mesa `8783ec9cc6f`) | none; open sub-items: depth bias in line/point mode, `polygonModePointSize`, `FRONT_AND_BACK` (P22) | FACT: `rasterization.*` plus indirect/restart/secondary draw groups, 22 602 cases, no regressions, the 4 `rasterization.culling.*_line` cases Fail -> Pass |
 | P0 | Package a733.18 (0024-0027) | DONE and installed 2026-12-09 together with kernel `#20` and `a733-powervr-modules 1.2.0` | the full CTS stays for the end | FACT: reboot, owner saw the picture from the logo to the desktop; `xtest-xorg-zink.sh` Xorg alive, 59.9 FPS, 0 SIGSEGV; library md5 `f64954d8...` equals the build; no `PVR_TEST_SMALL_TYPES`, `PVR_TRACE_P`, `PVR_DUMP_FRAG` in the library; `verify-a733.sh`: 0 failures |
 | P0b | Package a733.19 (0001-0041: tessellation draw chain not advertised, `vertexPipelineStoresAndAtomics`, robust store rule, `variablePointers*`) | Installed 2026-12-10; `a733-mesa-open` a733.19, library md5 `1ba7f80e23feb9e325d21de367c79792`, built from the clean worktree `mesa-rebase/mesa-a18` branch `pkg/a733.19` (= `a733-on-fork` at `d25a8c65bac`), no `PVR_TEST_*` strings | Board rebooted by the owner; `verify-a733.sh` as non-root: all kernel, package and userspace checks pass, `vulkaninfo` shows BXM-4-64 MC1 with the session environment, 0 firmware resets. `verify-a733.sh` as root: all checks pass (the library hash in the run was the old one, script updated); owner confirmed the picture after the reboot. Still open: `xtest-xorg-zink.sh` (stops gdm, owner to run) |
+| P0c | Package a733.20 (0001-0050) and modules 1.2.2 (kernel patches 0001-0003) | DONE and installed 2026-12-10 night; Mesa library md5 `5f219babe510dcb25e963d63bed4e35e` from `mesa-a18` branch `pkg/a733.20`, no `PVR_*` test strings | tessellation stays off; the owner confirms the picture on the TV | FACT: reboot, `verify-a733.sh` 0 failures, `xtest-xorg-zink.sh` Xorg alive, glxgears 59.7 FPS, 0 SIGSEGV, 0 FW resets, 0 `unknown FWCCB` since the boot |
 
 P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 
@@ -120,7 +165,7 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 | P7 | `maxInlineUniformTotalSize` reports 0 (minimum 256) | 1 | PENDING | `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` |
 | P8 | BC1-BC7 black output | n/a | PENDING | compare against working ETC2 texture state; each BC format separately |
 | P9 | DXVK blockers | n/a | MIXED, one row per sub-item below | A `multiViewport`: CLOSED (section 1.2). B `vulkanMemoryModel`: PENDING. C `robustBufferAccess2`: PENDING. D `descriptorIndexing`: off on purpose until complete. E `geometryShader`: analysis written, no code (section 2.2.0 P9-E), the largest item |
-| P17 | `tessellationShader` | 1 098 cases (CTS `tessellation.*` without the 16 indirect ones, plus indirect) | IMPLEMENTED behind the test gate, not advertised, not packaged (series 0029-0049) | CTS 340 Pass, 0 Fail, 774 NotSupported; image proofs against references; known limit: a draw above 64M indices is dropped; simultaneous submissions of a command buffer are serialised. Decide when to advertise |
+| P17 | `tessellationShader` | 1 098 cases (CTS `tessellation.*`) | IMPLEMENTED behind the test gate, installed but OFF (series 0029-0049 are in a733.20) | CTS 340 Pass, 0 Fail, 774 NotSupported (cases not run). Blocked from advertising by T1-T5 (section 0): a draw above 64M indices is dropped (spec violation), dynamic state members and several interactions untested or missing, no run of the other CTS groups with it on |
 | P10 | CTS correctness: A 64-bit subgroup arithmetic, B attachment without location, C transform feedback with primitive restart, D shared binary semaphore, E queries, F depth/fragment ops, G intermittent timestamp, H long-run crashes and DEVICE_LOST | n/a | PENDING | one minimal case each |
 | P11 | WSI assertion, power-of-two and STRIDE layouts | n/a | PENDING | cause unknown; minimal program first |
 | P12 | Game performance (Terraria world pass, blend/fill rate) | n/a | PENDING | measure first |

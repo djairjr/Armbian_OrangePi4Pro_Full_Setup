@@ -5,7 +5,8 @@
 set -euo pipefail
 R=${WORK_DIR}/mesa-rebase; REV=${REV:-1}; VERSION="27.0.0~git202610251245.e737139f66+a733.${REV}"
 OUT=${WORK_DIR}/packages/debs; PKG="a733-mesa-open_${VERSION}_arm64"
-TREE=$R/out/tfull-install/opt/a733-mesa; VK=$R/out/tfull-build/src/imagination/vulkan/libvulkan_powervr_mesa.so
+TAG=${BUILD_TAG:-tfull}   # out/<TAG>-build and out/<TAG>-install (a733.19: a19, a733.20: a20)
+TREE=$R/out/${TAG}-install/opt/a733-mesa; VK=$R/out/${TAG}-build/src/imagination/vulkan/libvulkan_powervr_mesa.so
 STAGE=$(mktemp -d ${WORK_DIR}/packages/build/stage.XXXXXX); trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/opt/a733-mesa"
 rsync -a --exclude=include --exclude=pkgconfig --exclude='*.a' "$TREE/" "$STAGE/opt/a733-mesa/"
