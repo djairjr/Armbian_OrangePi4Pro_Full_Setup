@@ -399,12 +399,18 @@ Same sample, by blocker: Tessellation 7 188, Geometry 3 594, `vertexPipelineStor
 
 ### 2.4 Administrative and board items (not driver work)
 
-- Armbian PR #11740 awaits re-review, #11729 awaits a maintainer; #11731 and #11750 await reviews.
+- Armbian PRs (checked 2026-12-11 with `gh`): #11729, #11731, #11750 and #11792 are MERGED and approved; #11740 ("board defaults and NVMe recovery in the image") is OPEN,
+  review required (reviewer EvilOlaf, last comments 2026-12-07; author and CodeRabbit replied through 2026-12-10). Nothing left to do on our side until a maintainer answers.
 - Imagination forum: the first question (face culling of LINE/POINT_FILLED) is posted; the owner has not given the thread
   URL. Questions Q2-Q15 are drafted in `notes/FORUM-QUESTIONS-DRAFT.md` and are posted by the owner.
-- Board: the PackageKit CPU burst after login is unexplained; cold starts on the new kernel are not counted; the
-  headers installed on the board belong to the old kernel.
-- `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` have local edits that are not committed.
+- Board, headers: RESOLVED, the item was stale. The installed `linux-headers-vendor-sun60iw2` (27.02.0-trunk) has a `Module.symvers` byte-identical to the one of the running
+  kernel (`#20`, built 2026-12-09 11:55), so the headers belong to the current kernel.
+- Board, PackageKit burst after login: explained (FACT, journal of the boot of 2026-12-11): `gnome-software` of the logged-in user starts about 45 s after the session
+  (10:07:49), asks PackageKit to refresh the cache (cancelled by priority) and then issues dozens of `resolve` transactions of about 1.3 s each; `armbian-apt-updates`
+  runs from cron at the same minute. It is GNOME Software's start-up work, not the driver or the kernel. No change made on the board (turning it off is a board setting;
+  the owner decides). Cold starts on the new kernel are still not counted.
+- Repository: the local edits of `docs/armbian-upstream.md` and `docs/gpu-polygon-mode-culling.md` were already committed (8c19a47, 33e8c26); the tree is clean and
+  `main` was pushed to `origin` on 2026-12-11 (4 commits, up to 3ac9752).
 
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
 
