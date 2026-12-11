@@ -5,6 +5,7 @@
  *   indirect: two indirect draw commands in one query
  *   restart: an indexed strip with a restart index, two instances
  *   dispatch, dispatch_indirect: compute shader invocations (4x2 workgroups)
+ *   tess (when tessellationShader is offered): a direct draw, a two instance draw and an indirect draw of level 4 patches
  *   copy: the result of the first query read back with vkCmdCopyQueryPoolResults (32 and 64 bit)
  * usage: pstat   (SPV = directory of t.vert.spv and t.frag.spv; the device must offer pipelineStatisticsQuery)
  * The statistic bits that the driver supports are requested together; one 32-bit word each, in bit order. */
@@ -38,7 +39,7 @@ int main(void) {
   uint32_t n = 8; VkPhysicalDevice pds[8]; vkEnumeratePhysicalDevices(inst, &n, pds); VkPhysicalDevice pd = pds[0];
   VkPhysicalDeviceFeatures f; vkGetPhysicalDeviceFeatures(pd, &f);
   if (!f.pipelineStatisticsQuery) { puts("NO_PIPELINE_STATISTICS"); return 3; }
-  VkPhysicalDeviceFeatures en = {.pipelineStatisticsQuery = VK_TRUE};
+  VkPhysicalDeviceFeatures en = {.pipelineStatisticsQuery = VK_TRUE, .tessellationShader = f.tessellationShader};
   float prio = 1; VkDeviceQueueCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueCount = 1, .pQueuePriorities = &prio};
   VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi, .pEnabledFeatures = &en};
   CK(vkCreateDevice(pd, &dci, NULL, &dev)); gdpa = vkGetDeviceProcAddr;
@@ -46,7 +47,7 @@ int main(void) {
   D(vkGetDeviceQueue); D(vkCreateBuffer); D(vkGetBufferMemoryRequirements); D(vkAllocateMemory); D(vkBindBufferMemory); D(vkMapMemory); D(vkCreateImage); D(vkGetImageMemoryRequirements);
   D(vkBindImageMemory); D(vkCreateImageView); D(vkCreateRenderPass); D(vkCreateFramebuffer); D(vkCreatePipelineLayout); D(vkCreateGraphicsPipelines); D(vkCreateCommandPool);
   D(vkAllocateCommandBuffers); D(vkCreateFence); D(vkCreateQueryPool); D(vkGetQueryPoolResults); D(vkCmdBindPipeline); D(vkCmdBeginRenderPass); D(vkCmdEndRenderPass);
-  D(vkCmdBindVertexBuffers); D(vkCmdDraw); D(vkCmdDrawIndirect); D(vkCmdDrawIndexed); D(vkCmdBindIndexBuffer); D(vkCreateComputePipelines); D(vkCmdDispatch); D(vkCmdDispatchIndirect); D(vkCmdBeginQuery); D(vkCmdEndQuery); D(vkCmdResetQueryPool); D(vkCmdCopyQueryPoolResults); D(vkBeginCommandBuffer);
+  D(vkCmdBindVertexBuffers); D(vkCmdDraw); D(vkCmdDrawIndirect); D(vkCmdDrawIndexed); D(vkCmdBindIndexBuffer); D(vkCreateComputePipelines); D(vkCmdDispatch); D(vkCmdDispatchIndirect); D(vkCmdPushConstants); D(vkCmdBeginQuery); D(vkCmdEndQuery); D(vkCmdResetQueryPool); D(vkCmdCopyQueryPoolResults); D(vkBeginCommandBuffer);
   D(vkEndCommandBuffer); D(vkQueueSubmit); D(vkWaitForFences); D(vkResetFences);
   VkQueue q; vkGetDeviceQueue(dev, 0, 0, &q); VkPhysicalDeviceMemoryProperties mp; vkGetPhysicalDeviceMemoryProperties(pd, &mp);
   uint32_t host = ~0u; for (uint32_t i = 0; i < mp.memoryTypeCount; i++) if ((mp.memoryTypes[i].propertyFlags & 6) == 6) { host = i; break; }
@@ -90,6 +91,18 @@ int main(void) {
     .pViewportState = &vps, .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cbs, .layout = pl, .renderPass = rp};
   VkPipeline pipe, pipe_strip; CK(vkCreateGraphicsPipelines(dev, NULL, 1, &gpi, NULL, &pipe));
   ias.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP; ias.primitiveRestartEnable = VK_TRUE; CK(vkCreateGraphicsPipelines(dev, NULL, 1, &gpi, NULL, &pipe_strip));
+  VkPipeline tpipe = NULL; VkPipelineLayout tpl = NULL;
+  if (f.tessellationShader) {
+    VkPushConstantRange pcr = {VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, 4}; VkPipelineLayoutCreateInfo tli = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .pushConstantRangeCount = 1, .pPushConstantRanges = &pcr};
+    CK(vkCreatePipelineLayout(dev, &tli, NULL, &tpl));
+    VkPipelineShaderStageCreateInfo ts4[4] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, mv, "main", NULL},
+      {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, mod(dir, "t.tesc"), "main", NULL},
+      {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, mod(dir, "t.tese"), "main", NULL},
+      {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, mf, "main", NULL}};
+    VkPipelineTessellationStateCreateInfo tsi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, .patchControlPoints = 3};
+    ias.topology = VK_PRIMITIVE_TOPOLOGY_PATCH_LIST; ias.primitiveRestartEnable = VK_FALSE; gpi.stageCount = 4; gpi.pStages = ts4; gpi.pTessellationState = &tsi; gpi.layout = tpl;
+    CK(vkCreateGraphicsPipelines(dev, NULL, 1, &gpi, NULL, &tpipe));
+  }
   VkPipeline cpipe; { VkComputePipelineCreateInfo cpci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = pl,
     .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod(dir, "p.comp"), "main", NULL}}; CK(vkCreateComputePipelines(dev, NULL, 1, &cpci, NULL, &cpipe)); }
   VkCommandPoolCreateInfo cpi = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT}; VkCommandPool cp; CK(vkCreateCommandPool(dev, &cpi, NULL, &cp));
@@ -100,6 +113,8 @@ int main(void) {
     VK_QUERY_PIPELINE_STATISTIC_VERTEX_SHADER_INVOCATIONS_BIT | VK_QUERY_PIPELINE_STATISTIC_CLIPPING_INVOCATIONS_BIT | VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT;
   const int NW = 6;
   VkQueryPool qp; VkQueryPoolCreateInfo qpi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = 7, .pipelineStatistics = bits}; CK(vkCreateQueryPool(dev, &qpi, NULL, &qp));
+  VkQueryPool tp = NULL; if (tpipe) { VkQueryPoolCreateInfo tqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS, .queryCount = 3,
+    .pipelineStatistics = bits | VK_QUERY_PIPELINE_STATISTIC_TESSELLATION_CONTROL_SHADER_PATCHES_BIT | VK_QUERY_PIPELINE_STATISTIC_TESSELLATION_EVALUATION_SHADER_INVOCATIONS_BIT}; CK(vkCreateQueryPool(dev, &tqi, NULL, &tp)); }
   VkClearValue cv = {.color = {{0, 0, 0, 1}}}; VkDeviceSize off = 0;
   VkRenderPassBeginInfo rb = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, W}}, .clearValueCount = 1, .pClearValues = &cv};
   VkCommandBufferBeginInfo bb = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -126,6 +141,16 @@ int main(void) {
   vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, cpipe);
   vkCmdBeginQuery(cb, qp, 5, 0); vkCmdDispatch(cb, 3, 2, 1); vkCmdEndQuery(cb, qp, 5);
   vkCmdBeginQuery(cb, qp, 6, 0); vkCmdDispatchIndirect(cb, dib, 0); vkCmdEndQuery(cb, qp, 6);
+  if (tpipe) { /* tessellation: patches of 3 control points, level 4; queries 0..2 of the second pool */
+    float level = 4.0f;
+    vkCmdResetQueryPool(cb, tp, 0, 3);
+    vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, tpipe); vkCmdBindVertexBuffers(cb, 0, 1, &vb, &off);
+    vkCmdPushConstants(cb, tpl, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, 0, 4, &level);
+    vkCmdBeginQuery(cb, tp, 0, 0); vkCmdDraw(cb, 3, 1, 0, 0); vkCmdEndQuery(cb, tp, 0);
+    vkCmdBeginQuery(cb, tp, 1, 0); vkCmdDraw(cb, 6, 2, 0, 0); vkCmdEndQuery(cb, tp, 1);
+    vkCmdBeginQuery(cb, tp, 2, 0); vkCmdDrawIndirect(cb, indb, sizeof(VkDrawIndirectCommand), 1, sizeof(VkDrawIndirectCommand)); vkCmdEndQuery(cb, tp, 2);
+    vkCmdEndRenderPass(cb);
+  }
   /* copy: the first two queries, 64 bit, with availability */
   vkCmdCopyQueryPoolResults(cb, qp, 0, 2, cpb, 0, 8 * (NW + 1), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT | VK_QUERY_RESULT_WAIT_BIT);
   CK(vkEndCommandBuffer(cb)); CK(vkQueueSubmit(q, 1, &si, fence));
@@ -137,6 +162,18 @@ int main(void) {
     if (g || r[NW] != 1) { printf("  query %d: result %d availability %u\n", qn, g, r[NW]); bad++; }
     printf("  query %d: %u %u %u %u %u %u (expect %u %u %u %u %u %u)\n", qn, r[0], r[1], r[2], r[3], r[4], r[5], want[qn][0], want[qn][1], want[qn][2], want[qn][3], want[qn][4], want[qn][5]);
     expect(qn == 0 ? "in" : qn == 1 ? "span" : qn == 2 ? "two" : qn == 3 ? "indirect" : qn == 4 ? "restart" : qn == 5 ? "dispatch" : "dispatch_indirect", r, want[qn], NW);
+  }
+  if (tpipe) { /* words by statistic bit: IA vertices, IA primitives, VS, clipping invocations, clipping primitives, TCS patches, TES invocations, compute */
+    /* a level 4 triangle patch (outer = inner = 4) generates 12 + 6 + 6 = 24 triangles: 72 evaluation shader invocations */
+    const uint32_t patches[3] = { 1, 4, 2 };
+    for (int qn = 0; qn < 3; qn++) {
+      uint32_t r[10] = {0}, P = patches[qn]; VkResult g = vkGetQueryPoolResults(dev, tp, qn, 1, sizeof r, r, sizeof r, VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+      const uint32_t want_t[8] = { 3 * P, P, 3 * P, 24 * P, 24 * P, P, 72 * P, 0 };
+      printf("  tess query %d: %u %u %u %u %u %u %u %u (expect %u %u %u %u %u %u %u %u)\n", qn, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7],
+             want_t[0], want_t[1], want_t[2], want_t[3], want_t[4], want_t[5], want_t[6], want_t[7]);
+      if (g || r[8] != 1) { printf("  tess query %d: result %d availability %u\n", qn, g, r[8]); bad++; }
+      expect(qn == 0 ? "tess" : qn == 1 ? "tess_instanced" : "tess_indirect", r, want_t, 8);
+    }
   }
   const uint64_t *c = cp_;
   for (int qn = 0; qn < 2; qn++) for (int i = 0; i < NW; i++) if (c[qn * (NW + 1) + i] != want[qn][i]) { printf("  copy query %d word %d: got %lu expected %u\n", qn, i, (unsigned long)c[qn * (NW + 1) + i], want[qn][i]); bad++; }
