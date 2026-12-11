@@ -128,6 +128,36 @@ VK_KHR_shader_untyped_pointers 66, VK_KHR_variable_pointers 1. None of them is a
 
 - Sweep of the viewport words (2026-12-10), view_port_count=1 (2 viewports), noidx and index-writing shaders. FACT: with the PPP state carrying only the 6 words of ONE viewport transform (header count still 1) the TA draws, and draws that viewport correctly (the quadrant of viewport 0 in the right place); primitives whose index selects viewport 1 or higher are dropped. FACT: with 12 words (two transforms, per-viewport or word-interleaved), 5, 4 or 2 words per viewport, or a zeroed second viewport, nothing is drawn or the firmware resets (2 words); 3 words per viewport is just 6 words in total and behaves like the one-transform case. FACT: the firmware does not hang with one transform. INFERENCE: the PPP state update accepts a single viewport transform; there is no evidence of storage for a second one, which together with the closed driver (multiViewport=false), the DDK feature list and the free firmware (no viewport feature) points to one viewport on this part. UNKNOWN (open, no official source): whether other viewports are fed some other way (e.g. the ISP object type VIEWPORT_OBJECT in ppp.xml, never tested). Decision: P9-A closed as "not implemented, strong indication of a one-viewport hardware limit, no official document"; PVR_MAX_VIEWPORTS stays 1 and multiViewport stays off. The experiment is kept in out/mvp-experiment.diff.
 
+### 2.2.0 P9-E geometryShader: analysis of 2026-12-10 (before any code)
+
+- Current state (FACT): `geometryShader = false` (`pvr_physical_device.c`); pipeline creation hits `UNREACHABLE("Unsupported stage.")` for the geometry stage
+  (`pvr_arch_pipeline.c`). Hardware (FACT, DDK 1.18 BVNC list): `GS_RTA_SUPPORT` and `VDM_DRAWINDIRECT` exist; there is no geometry shader block in the Rogue
+  configs, so the stage is a lowering to compute, like tessellation.
+- Contract: per input primitive (point, line, triangle, lines/triangles with adjacency; `invocations` up to 32 per primitive), the shader emits up to
+  `max_vertices` vertices in 1 to 4 streams (`EmitVertex`, `EndPrimitive`), output topology points, line strip or triangle strip; `gl_PrimitiveID`,
+  `gl_InvocationID`, `gl_Layer`, `gl_ViewportIndex` (see the multiViewport note below) are outputs; transform feedback and the geometry statistics queries
+  observe it. Output order must follow input order.
+- Reference (FACT, local tree): `src/poly/nir/poly_nir_lower_gs.c` (1 504 lines) splits the shader into four programs, as `hk_shader.c:1373` shows:
+  the main GS (compute, one thread per input primitive and instance, writes vertices to a heap and strips to an index buffer), the count GS (only for
+  transform feedback and queries), the pre-GS (one thread: xfb offsets and query counters) and the rasterization shader (a hardware vertex shader that reads
+  the vertex written by the GS, selected by the index buffer). The vertex shader before it runs as compute writing a buffer (`poly_nir_lower_vs_before_gs`),
+  the same mechanism `pco_nir_sw_vs.c` already has for tessellation. Dispatch order (`hk_launch_gs_prerast`): VS compute, [count, prefix sum, pre-GS],
+  GS compute, then an indexed draw (shape `POLY_GS_SHAPE_DYNAMIC_INDEXED`, 4-byte indices, or the static shapes without an index buffer).
+- What the PCO driver already has (FACT): `poly` is built for Imagination (M0 of tessellation); the sw VS (`pco_nir_sw_vs.c`); compute passes before a render
+  (`pvr_arch_add_precompute_pass`, `pvr_arch_tess.c`), indirect indexed draws, windows of reserved memory sized at submit (series 0047), a threaded submit.
+  What it lacks (FACT): the system values of the GS lowering (`load_geometry_param_buffer_poly`, `load_input_topology_poly`, `load_stat_query_address_poly`;
+  `pco_trans_nir.c:2928` handles only the vertex and tess parameter buffers), the library functions of `geometry.cl` in the PCO OpenCL library (`usclib` has
+  only `tess.cl`), the GS stage in the pipeline (`pvr_arch_pipeline.c`), and the command buffer plumbing (stage mask, state, draw dispatch).
+- multiViewport (FACT, section 2.2.0 P9-A above): closed, PPP takes one viewport transform. A GS that writes `gl_ViewportIndex` therefore cannot be honoured
+  for indices above 0; `gl_Layer` is a separate matter (`GS_RTA_SUPPORT`, to be checked). The CTS cases that need `multiViewport` stay NotSupported.
+- Milestones (same discipline as tessellation; image proof against an independent reference at every step):
+  M0 compile the GS kernels of `geometry.cl` (`poly_pre_gs`, setup indirect, prefix sum) through the PCO OpenCL path and add the missing system values;
+  M1 one GS that copies a triangle (points, lines, triangles in; triangle strip out), direct non-indexed draw, compared with lavapipe;
+  M2 `EndPrimitive`, `max_vertices` above the input, `invocations`, instancing, `gl_PrimitiveID`, indexed and restart draws;
+  M3 adjacency topologies and `gl_Layer`; M4 indirect draws, transform feedback and the GS queries (count GS, prefix sum, pre-GS);
+  M5 CTS `geometry.*` and the cases of other groups that need the stage (`tessellation` with GS, `clipping`), then advertise `geometryShader`.
+- Next action: M0.
+
 ### 2.2.0 P3 vertexPipelineStoresAndAtomics and the buffer robustness fix (2026-12-10)
 
 - FACT: `false` since the upstream split of pvr_physical_device.c; no comment, no hardware reason in the code, DDK, firmware or the closed driver notes.
