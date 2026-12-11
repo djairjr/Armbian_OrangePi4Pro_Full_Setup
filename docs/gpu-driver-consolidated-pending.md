@@ -516,7 +516,8 @@ FACT, measured on the board with library `lib6` (CTS runs `t3h`, `t3i`, `t3j`; i
   3. `primitive_restart.{static,dynamic}_primitive_restart_dynamic_primitive_topology` (2 Fail). The primitive type of the stream-out unit (`primtype` in the SRC3 ptemp, 1, 2 or 3 vertices) is set when the capture
      starts, from the dynamic topology of that moment; the test calls `vkCmdSetPrimitiveTopology` after `vkCmdBeginTransformFeedbackEXT`, so the first draw ran with the default POINT_LIST (1 vertex per primitive).
      Measured with a temporary print (begin saw topology 0, the draw 4). The capture is now started again at the first draw when the vertices per primitive differ (the init program is idempotent before any draw).
-  After the three fixes: `transform_feedback.simple.*` and `primitive_restart.*` have 305 Pass and no Fail or Crash.
+  After the three fixes the whole group `dEQP-VK.transform_feedback.*` (133 719 cases, run `t3p`, 127 s) gives 10 414 Pass, 123 305 NotSupported, 0 Fail, 0 Crash. The NotSupported cases need
+  geometryShader (stage variants), `transformFeedbackRasterizationStreamSelect` or non-zero streams; they are not defects of the implemented features and are measured only after those exist.
 - Item 3 (`pipelineStatisticsQuery`) is the next query item.
 
 ### 2.5 What is missing for Vulkan conformance (measured 2026-12-11, installed a733.20, no test gates)
