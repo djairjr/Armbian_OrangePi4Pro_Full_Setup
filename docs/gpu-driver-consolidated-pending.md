@@ -38,7 +38,7 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      Left over from T1 (not blockers; full table, reporting channels considered and rejected alternatives in `docs/gpu-tessellation-limitations.md`): (a) the application sees a
      failed submit as device lost (the fence wait returns -4 after 10 s) because the shared Mesa runtime (`vk_queue.c` lines 713 and 774) turns any failed `driver_submit` into
      `VK_ERROR_DEVICE_LOST`, which the specification allows for `vkQueueSubmit`; not changed (common code). Since series 0054 the cause is always on stderr and also goes to
-     `VK_EXT_debug_utils`/`debug_report` messengers through `vk_errorf` (messenger path built, not exercised with a messenger); an error known while recording
+     `VK_EXT_debug_utils`/`debug_report` messengers through `vk_errorf` (FACT, board: `tessdraw-large` with `DBG=1` installs a `VK_EXT_debug_utils` messenger and receives the cause as an error, then the runtime's "queue::driver_submit failed" with `VK_ERROR_DEVICE_LOST`); an error known while recording
      stays an error of the command buffer (`vkEndCommandBuffer` returns out of device memory); (b) no windows with buffer reuse, so a draw above the free memory (about 4 GiB here) fails instead of being split (it would need an offset for
      `gl_PrimitiveID` and `gl_InstanceID` per window in the poly kernels); (c) the prefix sum runs serially in one invocation over all patches (cost for millions of patches
      UNKNOWN); (d) `tessdraw-large INDEXED_INDIRECT` with more indices than the tool's 12-entry index buffer resets the firmware on the old and the new library alike (the
@@ -60,7 +60,8 @@ Work queue, in order (the order follows what unblocks what; every item is mine t
      NotSupported, 5 Fail, 0 FW resets. Two Fails were new with the gate: `info.device_properties` and `api.info.vulkan1p2_limits_validation.general`. Cause (FACT, CTS log):
      with `tessellationShader` the CTS requires the per-set descriptor limits for 5 stages (`maxDescriptorSetSamplers` 80, UBO 60, SSBO 20, sampled images 80, storage images
      20) and the driver reported 3 stages (48/36/12/48/12; the numbers are only reported, nothing in the driver uses them). Series 0055 raises them to 5 stages (6 will be needed
-     with the geometry stage). After it, the Fails are the 3 known ones and none touches tessellation: P7 `max_inline_uniform_total_size`, `device_extension_dependencies`
+     with the geometry stage). Control (FACT, board, the two tests alone): installed library without gate Pass/Pass; gate with the old limits (`lib3`) Fail/Fail; gate with the new limits (`lib4`) Pass/Pass.
+     the Fails are the 3 known ones and none touches tessellation: P7 `max_inline_uniform_total_size`, `device_extension_dependencies`
      (`VK_KHR_swapchain_maintenance1`), `device_mandatory_features` (`vulkanMemoryModel`). `api.info` limits of tessellation (level 64, patch 32, 64/64/120/2048/64/64) validate.
      Still to run: `pipeline.*`, `draw.*`, `clipping.*`, `rasterization.*`, `renderpass*`, `dynamic_state.*`, `robustness.*`.
    - T5 Only then: a patch that replaces the gate by fixed values, a package, the package gate (install, reboot, login, `xtest-xorg-zink.sh`, `verify-a733.sh`).

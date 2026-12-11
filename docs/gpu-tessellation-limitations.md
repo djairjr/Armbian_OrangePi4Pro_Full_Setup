@@ -56,7 +56,10 @@ specification or with the other Mesa drivers.
    application's `VK_EXT_debug_utils` / `VK_EXT_debug_report` messengers through
    `vk_errorf` on the device or the command buffer, so the validation layers and
    debuggers collect it. A release build of the Mesa runtime sends nothing to a messenger
-   unless one is installed, which is why stderr is kept.
+   unless one is installed, which is why stderr is kept. Verified on the board with a real
+   messenger (`tessdraw-large` with `DBG=1`): it receives the cause as an error (severity
+   0x100, the amount asked for and the memory free), then the runtime's "queue::driver_submit
+   failed" (`VK_ERROR_DEVICE_LOST`).
 2. **Errors that are known while recording are reported while recording** (L5): the
    command buffer goes to the error state and `vkEndCommandBuffer` returns
    `VK_ERROR_OUT_OF_DEVICE_MEMORY`, as the specification allows. Nothing is deferred to
