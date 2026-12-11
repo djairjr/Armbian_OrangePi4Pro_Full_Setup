@@ -1,7 +1,7 @@
 From bd99a5284fbcb14e64073980449082a3748b19e7 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 13:49:15 -0300
-Subject: [PATCH 10/10] pvr: share per-instance spill/scratch memory across
+Subject: [PATCH 10/66] pvr: share per-instance spill/scratch memory across
  draws
 
 Every draw whose PDS program had a SPILL_INFO or SCRATCH_INFO special buffer
@@ -192,6 +192,3 @@ index d0236ff412e..b0935187023 100644
     /* Compiled SPM end-of-tile programs, keyed by their properties (they only
      * depend on the framebuffer size, sample count, formats and scratch buffer
      * address). With dynamic rendering a render state is built on every
--- 
-2.55.0
-

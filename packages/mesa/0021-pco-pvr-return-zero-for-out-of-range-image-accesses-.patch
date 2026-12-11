@@ -1,8 +1,8 @@
 From f79c9e7b19ec44de5dde16630c968294c2f17586 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sun, 6 Dec 2026 12:50:05 -0300
-Subject: [PATCH] pco, pvr: return zero for out-of-range image accesses and
- expose robustImageAccess
+Subject: [PATCH 21/66] pco, pvr: return zero for out-of-range image accesses
+ and expose robustImageAccess
 
 With robustImageAccess an out-of-range access to an image must return zero
 (or the documented value) and must not touch memory outside the image.
@@ -229,6 +229,3 @@ index ef51776343f..f06579bb80c 100644
        /* VK_EXT_shader_replicated_composites */
        .shaderReplicatedComposites = true,
  
--- 
-2.55.0
-

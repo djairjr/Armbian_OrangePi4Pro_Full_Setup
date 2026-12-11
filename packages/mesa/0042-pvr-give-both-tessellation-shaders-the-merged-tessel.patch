@@ -1,7 +1,7 @@
-From 9b20ef71031b61fb5fbc49a6d475d1886bebdd02 Mon Sep 17 00:00:00 2001
+From 99f79548aa4dddceddd3ee689dc9157140b52cd4 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Thu, 10 Dec 2026 11:58:29 -0300
-Subject: [PATCH 43/45] pvr: give both tessellation shaders the merged
+Subject: [PATCH 42/66] pvr: give both tessellation shaders the merged
  tessellation mode
 
 Either shader may declare the primitive mode, spacing, winding and point
@@ -45,6 +45,3 @@ index 539cb833a1f..f6e47027019 100644
  }
  
  /* Builds the stages of a tessellation pipeline. On return nir_shaders holds
--- 
-2.55.0
-

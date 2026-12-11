@@ -1,8 +1,8 @@
-From 94161e1d5f3d43c4e42809a173000f978b49cf86 Mon Sep 17 00:00:00 2001
+From 137b36fb35a28667d136cd22bd3e429c6d3e1d97 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 14:42:22 -0300
-Subject: [PATCH] pvr: patch control points and tessellation domain origin are
- dynamic state
+Subject: [PATCH 52/66] pvr: patch control points and tessellation domain
+ origin are dynamic state
 
 The tessellation lowering already reads both at draw time: the patch size
 goes to the tessellation parameter buffer (input_patch_size, read by the
@@ -33,6 +33,3 @@ index 5ede4c5d839..87156d39c7b 100644
        .extendedDynamicState3DepthClampEnable = false,
        .extendedDynamicState3PolygonMode = false,
        .extendedDynamicState3RasterizationSamples = true,
--- 
-2.55.0
-

@@ -1,7 +1,7 @@
 From c8e11cb4d0b6be9f074292be1ab85cc8615824c9 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 9 Dec 2026 18:29:36 -0300
-Subject: [PATCH 31/36] pvr: pass the poly vertex and tessellation parameter
+Subject: [PATCH 31/66] pvr: pass the poly vertex and tessellation parameter
  buffer addresses to shaders
 
 A new special buffer type (PVR_BUFFER_TYPE_POLY_PARAMS) loads four shared
@@ -198,6 +198,3 @@ index 4852f93d9e4..57d8ff5d831 100644
     VkFormat depth_format;
  
     struct {
--- 
-2.55.0
-

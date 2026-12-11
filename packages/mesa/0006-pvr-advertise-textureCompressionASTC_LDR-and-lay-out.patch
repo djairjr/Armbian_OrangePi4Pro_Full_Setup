@@ -1,7 +1,7 @@
 From 61643e2a62dd77d293512d7cf9c442dadaaaf1ab Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 09:38:35 -0300
-Subject: [PATCH 6/6] pvr: advertise textureCompressionASTC_LDR and lay out
+Subject: [PATCH 06/66] pvr: advertise textureCompressionASTC_LDR and lay out
  block-compressed twiddled images in blocks
 
 The BXM-4-64 device info sets has_astc and the texture state defines the 14 ASTC
@@ -140,6 +140,3 @@ index 7929824e1b4..25e8426a3a9 100644
        .textureCompressionBC = false,
        .occlusionQueryPrecise = true,
        .pipelineStatisticsQuery = false,
--- 
-2.55.0
-

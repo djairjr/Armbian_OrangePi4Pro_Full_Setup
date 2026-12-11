@@ -1,7 +1,7 @@
-From c8a947780f8fbd5be4d691b4e048b9ee3e52e6a8 Mon Sep 17 00:00:00 2001
+From 974519084c3497bbd60e12c7c0fe0353d9533ca4 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Thu, 10 Dec 2026 12:07:47 -0300
-Subject: [PATCH] pvr: support indirect draws with tessellation shaders
+Subject: [PATCH 45/66] pvr: support indirect draws with tessellation shaders
 
 A GPU kernel (cs_tess_indirect_prepare) reads the application's draw
 command and writes the vertex and tessellator parameters and the dispatch
@@ -719,6 +719,3 @@ index fb73fa83db6..b736b0f4c87 100644
  };
  
  #endif /* PVR_TESS_H */
--- 
-2.55.0
-

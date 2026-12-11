@@ -1,8 +1,8 @@
 From 2fb3404209d8747f6ee457a9d6d623db16e0ce0a Mon Sep 17 00:00:00 2001
-From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+From: Djair Guilherme <djairguilherme@djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 16:53:00 -0300
-Subject: [PATCH] pvr: keep timestamp slots ordered with the GPU jobs that
- reset them
+Subject: [PATCH 15/66] pvr: keep timestamp slots ordered with the GPU jobs
+ that reset them
 
 TOP_OF_PIPE timestamps with no following job were written by the CPU at submit,
 and the GPU query-reset job that runs later zeroed them again, so
@@ -101,6 +101,3 @@ index 5310d4af41a..56d070f93f2 100644
  
     list_for_each_entry_safe (struct pvr_sub_cmd,
                               sub_cmd,
--- 
-2.55.0
-

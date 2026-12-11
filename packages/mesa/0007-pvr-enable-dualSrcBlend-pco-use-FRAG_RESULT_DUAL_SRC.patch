@@ -1,7 +1,7 @@
 From 66e17a5294376ce8fe146082ea679a645d732943 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 09:58:51 -0300
-Subject: [PATCH 7/8] pvr: enable dualSrcBlend; pco: use
+Subject: [PATCH 07/66] pvr: enable dualSrcBlend; pco: use
  FRAG_RESULT_DUAL_SRC_BLEND for dual-source outputs
 
 PCO runs nir_opt_vectorize_io on fragment outputs, which groups stores by
@@ -62,6 +62,3 @@ index 25e8426a3a9..7add670b02b 100644
        .maxFragmentCombinedOutputResources = 4U,
  
        /* Compute Shader Limits */
--- 
-2.55.0
-

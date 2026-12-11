@@ -1,8 +1,8 @@
 From 8783ec9cc6fb5daae5c9fda33b209e15a3b3a8a7 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 9 Dec 2026 11:07:57 -0300
-Subject: [PATCH] pvr: draw polygon mode LINE and POINT with the kept face
- clockwise exactly
+Subject: [PATCH 26/66] pvr: draw polygon mode LINE and POINT with the kept
+ face clockwise exactly
 
 The ISP draws LINE_FILLED and POINT_FILLED triangles only when they are
 clockwise on screen and the PPP does not cull them, so with front or back
@@ -1308,6 +1308,3 @@ index b5e7d5c2beb..d9861347857 100644
  
     /* Timestamp buffer shared by all timestamp query pools: the firmware writes
      * CLOCK_MONOTONIC nanoseconds into 64-bit slots; a slot is 0 until written.
--- 
-2.55.0
-

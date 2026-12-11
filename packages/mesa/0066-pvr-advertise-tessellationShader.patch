@@ -1,0 +1,55 @@
+From 9bf36c030d334958acc2aa7083cbee751d1fc4bc Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 20:33:06 -0300
+Subject: [PATCH 66/66] pvr: advertise tessellationShader
+
+Replaces the local test gate by fixed values: tessellationShader true and the
+limits the compute kernels support (generation level 64, patch size 32, 64/64
+per-vertex components, 120 per-patch, 2048 total, 64/64 evaluation). CTS
+tessellation.*: 340 Pass, 0 Fail; the interactions and the other groups that
+touch the stage are recorded in docs/gpu-driver-consolidated-pending.md.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_physical_device.c | 21 ++++++++++----------
+ 1 file changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 0afa78e3cb9..f1d20a395f7 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -260,7 +260,7 @@ static void pvr_physical_device_get_supported_features(
+       .imageCubeArray = true,
+       .independentBlend = true,
+       .geometryShader = false,
+-      .tessellationShader = false,
++      .tessellationShader = true,
+       .sampleRateShading = true,
+       .dualSrcBlend = true,
+       .logicOp = true,
+@@ -741,15 +741,16 @@ static bool pvr_physical_device_get_properties(
+       .maxVertexOutputComponents = 64U,
+ 
+       /* Tessellation Limits */
+-      /* Requires tessellationShader */
+-      .maxTessellationGenerationLevel = 0U,
+-      .maxTessellationPatchSize = 0U,
+-      .maxTessellationControlPerVertexInputComponents = 0U,
+-      .maxTessellationControlPerVertexOutputComponents = 0U,
+-      .maxTessellationControlPerPatchOutputComponents = 0U,
+-      .maxTessellationControlTotalOutputComponents = 0U,
+-      .maxTessellationEvaluationInputComponents = 0U,
+-      .maxTessellationEvaluationOutputComponents = 0U,
++      /* Requires tessellationShader. The stages run as compute kernels (see
++       * pvr_arch_tess.c); the limits are what those kernels support. */
++      .maxTessellationGenerationLevel = 64U,
++      .maxTessellationPatchSize = 32U,
++      .maxTessellationControlPerVertexInputComponents = 64U,
++      .maxTessellationControlPerVertexOutputComponents = 64U,
++      .maxTessellationControlPerPatchOutputComponents = 120U,
++      .maxTessellationControlTotalOutputComponents = 2048U,
++      .maxTessellationEvaluationInputComponents = 64U,
++      .maxTessellationEvaluationOutputComponents = 64U,
+ 
+       /* Geometry Shader Limits */
+       /* Requires geometryShader */

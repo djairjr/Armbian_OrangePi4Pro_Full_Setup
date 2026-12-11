@@ -1,0 +1,325 @@
+From 96586026f66c60d610396a03a6c191636e0ddbc2 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 19:38:11 -0300
+Subject: [PATCH 62/66] pvr: pipeline statistics of tessellated draws (patches,
+ control and evaluation shader counts)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h            |   5 +
+ src/imagination/pco/usclib/common.cl          |  26 +++-
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  34 ++++--
+ src/imagination/vulkan/pvr_arch_cmd_query.c   | 111 ++++++++++++++++--
+ .../vulkan/pvr_arch_query_compute.c           |   4 +-
+ src/imagination/vulkan/pvr_cmd_buffer.h       |  28 ++++-
+ 6 files changed, 182 insertions(+), 26 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 9fb39adf7d3..69f542ae83d 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -139,6 +139,11 @@ enum pvr_pgq_count_data {
+    /** Block of 11 words indexed by pipeline statistic bit (0 when none). */
+    PVR_PGQ_COUNT_DATA_STATS_LO,
+    PVR_PGQ_COUNT_DATA_STATS_HI,
++   /** 0: a plain draw; 1: the draw the tessellator generated (evaluation
++    * invocations and clipping); 2: patches of a tessellated draw (input
++    * assembly, vertex shader and control shader patches).
++    */
++   PVR_PGQ_COUNT_DATA_STATS_MODE,
+ 
+    _PVR_PGQ_COUNT_DATA_COUNT,
+ };
+diff --git a/src/imagination/pco/usclib/common.cl b/src/imagination/pco/usclib/common.cl
+index 560167dede5..d290c74e442 100644
+--- a/src/imagination/pco/usclib/common.cl
++++ b/src/imagination/pco/usclib/common.cl
+@@ -544,6 +544,7 @@ cs_pgq_count_common(void)
+    uint out_hi = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_OUT_HI, 0);
+    uint stats_lo = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_STATS_LO, 0);
+    uint stats_hi = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_STATS_HI, 0);
++   uint stats_mode = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_STATS_MODE, 0);
+ 
+    if (query_calc_global_id() == 0) {
+       uint total = 0;
+@@ -591,11 +592,26 @@ cs_pgq_count_common(void)
+       if (stats_lo != 0 || stats_hi != 0) {
+          for (uint b = 0; b < 11; ++b)
+             rev_st32(stats_lo, stats_hi, b * 4, 0);
+-         rev_st32(stats_lo, stats_hi, 0, total_verts);
+-         rev_st32(stats_lo, stats_hi, 4, total);
+-         rev_st32(stats_lo, stats_hi, 8, total_verts);
+-         rev_st32(stats_lo, stats_hi, 20, total);
+-         rev_st32(stats_lo, stats_hi, 24, total);
++         if (stats_mode == 1) {
++            /* Output of the tessellator: evaluation shader invocations (one
++             * per generated index) and the primitives that reach clipping. */
++            rev_st32(stats_lo, stats_hi, 20, total);
++            rev_st32(stats_lo, stats_hi, 24, total);
++            rev_st32(stats_lo, stats_hi, 36, total_verts);
++         } else if (stats_mode == 2) {
++            /* Patches: control points are the input vertices, each patch is a
++             * primitive of the input assembly and one control shader patch. */
++            rev_st32(stats_lo, stats_hi, 0, total_verts);
++            rev_st32(stats_lo, stats_hi, 4, total);
++            rev_st32(stats_lo, stats_hi, 8, total_verts);
++            rev_st32(stats_lo, stats_hi, 32, total);
++         } else {
++            rev_st32(stats_lo, stats_hi, 0, total_verts);
++            rev_st32(stats_lo, stats_hi, 4, total);
++            rev_st32(stats_lo, stats_hi, 8, total_verts);
++            rev_st32(stats_lo, stats_hi, 20, total);
++            rev_st32(stats_lo, stats_hi, 24, total);
++         }
+       }
+ 
+       /* Two pairs (word 0, word 1): the first adds to result word 0, the
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index afa6aeb6ddb..c83adb3cdec 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -10070,15 +10070,31 @@ static void pvr_cmd_tess_draw(struct pvr_cmd_buffer *cmd_buffer,
+ 
+    /* The tessellator wrote the draw: count what it generates. */
+    if (result == VK_SUCCESS && pvr_arch_pgq_needs_accounting(cmd_buffer)) {
+-      result = pvr_arch_pgq_account_cmds(cmd_buffer,
+-                                         draw.out_draws,
+-                                         5U * sizeof(uint32_t),
+-                                         1U,
+-                                         true,
+-                                         draw.topology,
+-                                         false,
+-                                         PVR_DEV_ADDR_INVALID,
+-                                         0U);
++      result = pvr_arch_pgq_account_tess_cmds(cmd_buffer,
++                                              draw.out_draws,
++                                              5U * sizeof(uint32_t),
++                                              1U,
++                                              true,
++                                              draw.topology);
++   }
++
++   /* The patches the draw was given. */
++   if (result == VK_SUCCESS && state->stats.active) {
++      const uint32_t patch_size = dynamic_state->ts.patch_control_points;
++
++      if (indirect_cmd.addr) {
++         result = pvr_arch_stats_account_patch_cmds(
++            cmd_buffer,
++            indirect_cmd,
++            indexed ? sizeof(VkDrawIndexedIndirectCommand)
++                    : sizeof(VkDrawIndirectCommand),
++            patch_size);
++      } else {
++         pvr_arch_stats_account_patches(cmd_buffer,
++                                        count,
++                                        patch_size,
++                                        instance_count);
++      }
+    }
+ 
+    if (result == VK_SUCCESS) {
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_query.c b/src/imagination/vulkan/pvr_arch_cmd_query.c
+index d434cf9a643..b052180cc78 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_query.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_query.c
+@@ -488,15 +488,16 @@ static bool pvr_pgq_topology_shape(VkPrimitiveTopology topology,
+  * runs before the geometry job and writes the totals, and PDS programs add
+  * them to the queries (at the end of the capture when one is active).
+  */
+-VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+-                                        pvr_dev_addr_t cmds,
+-                                        uint32_t cmd_stride,
+-                                        uint32_t draw_count,
+-                                        bool indexed,
+-                                        VkPrimitiveTopology topology,
+-                                        bool restart,
+-                                        pvr_dev_addr_t index_addr,
+-                                        uint32_t index_size)
++static VkResult pvr_pgq_account_cmds_impl(struct pvr_cmd_buffer *cmd_buffer,
++                                          pvr_dev_addr_t cmds,
++                                          uint32_t cmd_stride,
++                                          uint32_t draw_count,
++                                          bool indexed,
++                                          VkPrimitiveTopology topology,
++                                          bool restart,
++                                          pvr_dev_addr_t index_addr,
++                                          uint32_t index_size,
++                                          uint32_t stats_mode)
+ {
+    const struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+    const struct pvr_query_pool *xfb_pool =
+@@ -531,7 +532,8 @@ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+                                         out,
+                                         state->stats.active
+                                            ? PVR_DEV_ADDR(out.addr + 64)
+-                                           : PVR_DEV_ADDR_INVALID);
++                                           : PVR_DEV_ADDR_INVALID,
++                                        stats_mode);
+    if (result != VK_SUCCESS)
+       return result;
+ 
+@@ -575,6 +577,95 @@ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+    return VK_SUCCESS;
+ }
+ 
++VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
++                                        pvr_dev_addr_t cmds,
++                                        uint32_t cmd_stride,
++                                        uint32_t draw_count,
++                                        bool indexed,
++                                        VkPrimitiveTopology topology,
++                                        bool restart,
++                                        pvr_dev_addr_t index_addr,
++                                        uint32_t index_size)
++{
++   return pvr_pgq_account_cmds_impl(cmd_buffer, cmds, cmd_stride, draw_count,
++                                    indexed, topology, restart, index_addr,
++                                    index_size, 0);
++}
++
++/* The draw the tessellator generated: its indices are evaluation shader
++ * invocations, its primitives reach the clipper.
++ */
++VkResult PVR_PER_ARCH(pgq_account_tess_cmds)(struct pvr_cmd_buffer *cmd_buffer,
++                                             pvr_dev_addr_t cmds,
++                                             uint32_t cmd_stride,
++                                             uint32_t draw_count,
++                                             bool indexed,
++                                             VkPrimitiveTopology topology)
++{
++   return pvr_pgq_account_cmds_impl(cmd_buffer, cmds, cmd_stride, draw_count,
++                                    indexed, topology, false,
++                                    PVR_DEV_ADDR_INVALID, 0, 1);
++}
++
++/* The patches of a tessellated draw recorded as an indirect command: input
++ * assembly vertices (control points), primitives (patches), vertex shader
++ * invocations and control shader patches, counted on the GPU.
++ */
++VkResult PVR_PER_ARCH(stats_account_patch_cmds)(
++   struct pvr_cmd_buffer *cmd_buffer,
++   pvr_dev_addr_t cmds,
++   uint32_t cmd_stride,
++   uint32_t patch_size)
++{
++   const struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++   struct pvr_suballoc_bo *bo;
++   VkResult result;
++
++   if (!state->stats.active || !patch_size)
++      return VK_SUCCESS;
++
++   result = pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
++                                          cmd_buffer->device->heaps.general_heap,
++                                          128,
++                                          &bo);
++   if (result != VK_SUCCESS)
++      return result;
++
++   const pvr_dev_addr_t out = PVR_DEV_ADDR(ALIGN_POT(bo->dev_addr.addr, 16));
++
++   result = pvr_arch_add_pgq_count_pass(cmd_buffer, cmds, cmd_stride, 1, false,
++                                        patch_size, patch_size, false, 0,
++                                        PVR_DEV_ADDR_INVALID, out,
++                                        PVR_DEV_ADDR(out.addr + 64), 2);
++   if (result != VK_SUCCESS)
++      return result;
++
++   return pvr_arch_add_stats_apply_pass(cmd_buffer, state->stats.pool,
++                                        state->stats.query, out.addr + 64,
++                                        PVR_STATS_APPLY_ADD, 0);
++}
++
++/* The patches of a tessellated draw whose sizes are known when it is
++ * recorded.
++ */
++void PVR_PER_ARCH(stats_account_patches)(struct pvr_cmd_buffer *cmd_buffer,
++                                         uint64_t vertices,
++                                         uint32_t patch_size,
++                                         uint32_t instances)
++{
++   uint32_t *v = cmd_buffer->state.stats.values;
++
++   if (!cmd_buffer->state.stats.active || !patch_size)
++      return;
++
++   const uint64_t patches = (vertices / patch_size) * instances;
++
++   v[PVR_STATS_BIT_IA_VERTICES] += vertices * instances;
++   v[PVR_STATS_BIT_VS_INVOCATIONS] += vertices * instances;
++   v[PVR_STATS_BIT_IA_PRIMITIVES] += patches;
++   v[PVR_STATS_BIT_TCS_PATCHES] += patches;
++}
++
+ static void pvr_pgq_begin(struct pvr_cmd_buffer *cmd_buffer,
+                           struct pvr_query_pool *pool,
+                           uint32_t query)
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 7c9b49294b2..21f7f3d5a0f 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -1033,7 +1033,8 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                           uint32_t index_size,
+                                           pvr_dev_addr_t index_addr,
+                                           pvr_dev_addr_t out,
+-                                          pvr_dev_addr_t stats_out)
++                                          pvr_dev_addr_t stats_out,
++                                          uint32_t stats_mode)
+ {
+    uint32_t cb[_PVR_PGQ_COUNT_DATA_COUNT];
+ 
+@@ -1052,6 +1053,7 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+    cb[PVR_PGQ_COUNT_DATA_OUT_HI] = out.addr >> 32;
+    cb[PVR_PGQ_COUNT_DATA_STATS_LO] = stats_out.addr & 0xffffffff;
+    cb[PVR_PGQ_COUNT_DATA_STATS_HI] = stats_out.addr >> 32;
++   cb[PVR_PGQ_COUNT_DATA_STATS_MODE] = stats_mode;
+ 
+    return pvr_arch_add_precompute_pass(cmd_buffer,
+                                        &cmd_buffer->device->pgq_count_shader,
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 1821a47d71d..2596a370c14 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -907,7 +907,8 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                           uint32_t index_size,
+                                           pvr_dev_addr_t index_addr,
+                                           pvr_dev_addr_t out,
+-                                          pvr_dev_addr_t stats_out);
++                                          pvr_dev_addr_t stats_out,
++                                          uint32_t stats_mode);
+ 
+ #   define pvr_arch_add_pgq_count_pass PVR_PER_ARCH(add_pgq_count_pass)
+ 
+@@ -951,6 +952,31 @@ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #   define pvr_arch_pgq_account_cmds PVR_PER_ARCH(pgq_account_cmds)
+ 
++VkResult PVR_PER_ARCH(pgq_account_tess_cmds)(struct pvr_cmd_buffer *cmd_buffer,
++                                             pvr_dev_addr_t cmds,
++                                             uint32_t cmd_stride,
++                                             uint32_t draw_count,
++                                             bool indexed,
++                                             VkPrimitiveTopology topology);
++
++#   define pvr_arch_pgq_account_tess_cmds PVR_PER_ARCH(pgq_account_tess_cmds)
++
++VkResult PVR_PER_ARCH(stats_account_patch_cmds)(
++   struct pvr_cmd_buffer *cmd_buffer,
++   pvr_dev_addr_t cmds,
++   uint32_t cmd_stride,
++   uint32_t patch_size);
++
++#   define pvr_arch_stats_account_patch_cmds \
++      PVR_PER_ARCH(stats_account_patch_cmds)
++
++void PVR_PER_ARCH(stats_account_patches)(struct pvr_cmd_buffer *cmd_buffer,
++                                         uint64_t vertices,
++                                         uint32_t patch_size,
++                                         uint32_t instances);
++
++#   define pvr_arch_stats_account_patches PVR_PER_ARCH(stats_account_patches)
++
+ bool PVR_PER_ARCH(pgq_needs_accounting)(const struct pvr_cmd_buffer *cmd_buffer);
+ 
+ #   define pvr_arch_pgq_needs_accounting PVR_PER_ARCH(pgq_needs_accounting)

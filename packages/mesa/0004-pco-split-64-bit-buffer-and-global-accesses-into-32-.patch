@@ -1,8 +1,8 @@
 From 105d1de465d9a0bad652fadbf1d1b6d13fd16fc8 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sat, 28 Nov 2026 07:50:19 -0300
-Subject: [PATCH 4/6] pco: split 64-bit buffer and global accesses into 32-bit
- accesses
+Subject: [PATCH 04/66] pco: split 64-bit buffer and global accesses into
+ 32-bit accesses
 
 The translation to PCO handles only 32-bit data and asserted so, but the asserts are compiled out in release builds. A uint64_t read from a UBO, an SSBO or global memory, for example a buffer device address stored in a buffer, loaded only one word and the high half was garbage. The GPU then faulted and the firmware reset the context. Run nir_lower_mem_access_bit_sizes for UBO, SSBO and global, and split the 64-bit load_global_2x32 and store_global_2x32 that nir_lower_explicit_io already produced. Fixes 384 failing dEQP-VK.binding_model.buffer_device_address tests (convert, crossconvertp2u).
 ---
@@ -150,6 +150,3 @@ index 2db0f008942..6a88c971309 100644
     nir_move_options move_options = nir_move_load_global | nir_move_load_ubo |
                                     nir_move_load_ssbo | nir_move_load_input |
                                     nir_move_load_frag_coord | nir_move_alu |
--- 
-2.55.0
-

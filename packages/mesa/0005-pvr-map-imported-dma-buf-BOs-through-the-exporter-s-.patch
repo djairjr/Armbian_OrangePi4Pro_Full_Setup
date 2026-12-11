@@ -1,7 +1,7 @@
 From 1ba55c30d8ac2acf7ec75c232f34f74e5bc2483f Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Tue, 1 Dec 2026 10:45:39 -0300
-Subject: [PATCH 5/6] pvr: map imported dma-buf BOs through the exporter's
+Subject: [PATCH 05/66] pvr: map imported dma-buf BOs through the exporter's
  dma-buf
 
 The powervr kernel module refuses to mmap GEM objects that do not carry
@@ -129,6 +129,3 @@ index 15d4299f825..66cb4e54e07 100644
     result = pvr_munmap(bo->map, bo->size, reserve);
  
     VG(VALGRIND_FREELIKE_BLOCK(bo->map, 0));
--- 
-2.55.0
-

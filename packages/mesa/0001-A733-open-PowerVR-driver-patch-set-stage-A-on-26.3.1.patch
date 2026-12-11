@@ -1,7 +1,8 @@
 From 8232dfced32946bf4a2551fe12eaee8faf19d2e9 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sat, 28 Nov 2026 06:49:19 -0300
-Subject: [PATCH 1/6] A733: open PowerVR driver patch set (stage A, on 26.3.1)
+Subject: [PATCH 01/66] A733: open PowerVR driver patch set (stage A, on
+ 26.3.1)
 
 ---
  src/gallium/targets/dril/dril_target.c        |   1 +
@@ -3347,6 +3348,3 @@ index 31f6e1a7b40..2de0952bbfd 100644
  
     /* There is no real maximum */
     caps->surfaceCapabilities.maxImageCount = 0;
--- 
-2.55.0
-

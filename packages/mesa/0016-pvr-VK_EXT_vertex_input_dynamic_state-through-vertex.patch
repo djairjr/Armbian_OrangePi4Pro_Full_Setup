@@ -1,8 +1,8 @@
 From 888c91ed1b6632f07ebc025a8b56fe790ffa00a9 Mon Sep 17 00:00:00 2001
-From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+From: Djair Guilherme <djairguilherme@djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 19:44:16 -0300
-Subject: [PATCH] pvr: VK_EXT_vertex_input_dynamic_state through vertex shader
- variants
+Subject: [PATCH 16/66] pvr: VK_EXT_vertex_input_dynamic_state through vertex
+ shader variants
 
 The attribute formats are compiled into the vertex shader and the PDS attribute
 programs hold offsets, strides and rates, so a pipeline created with dynamic
@@ -828,6 +828,3 @@ index 2709838ebd9..3c3f67b916a 100644
 +#endif
 +
  #endif /* PVR_PIPELINE_H */
--- 
-2.55.0
-

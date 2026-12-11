@@ -1,0 +1,559 @@
+From 9dd38a00b3423d17184c9807db3e94ab9c66130c Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 19:42:52 -0300
+Subject: [PATCH 63/66] pvr: fragment shader invocations in pipeline statistics
+ queries
+
+The fragment shader adds one per non-helper invocation to a counter whose
+address the driver provides per draw (the poly parameter buffer grows a third
+address); the compiler only does it when the device was created with
+pipelineStatisticsQuery. The query is completed by a query sub command after the
+fragment job, as the occlusion query is.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h            |   4 +
+ src/imagination/pco/pco_data.h                |   3 +
+ src/imagination/pco/pco_nir.c                 |  29 ++++-
+ src/imagination/pco/pco_trans_nir.c           |  10 +-
+ src/imagination/pco/usclib/common.cl          |   9 ++
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  23 +++-
+ src/imagination/vulkan/pvr_arch_cmd_query.c   | 119 +++++++++++++++++-
+ src/imagination/vulkan/pvr_arch_pipeline.c    |   9 +-
+ .../vulkan/pvr_arch_query_compute.c           |   6 +-
+ src/imagination/vulkan/pvr_cmd_buffer.h       |  30 ++++-
+ src/imagination/vulkan/pvr_query.h            |   1 +
+ 11 files changed, 228 insertions(+), 15 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 69f542ae83d..f56e494e184 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -162,6 +162,9 @@ enum pvr_stats_apply_data {
+    PVR_STATS_APPLY_DATA_FLAGS,
+    /** Invocations of one workgroup (compute dispatch). */
+    PVR_STATS_APPLY_DATA_LOCAL_SIZE,
++   /** Accumulator of fragment shader invocations (0 when none). */
++   PVR_STATS_APPLY_DATA_ACC_LO,
++   PVR_STATS_APPLY_DATA_ACC_HI,
+ 
+    _PVR_STATS_APPLY_DATA_COUNT,
+ };
+@@ -170,6 +173,7 @@ enum pvr_stats_apply_data {
+ #define PVR_STATS_APPLY_ADD 2u /* add the source block to the result words */
+ #define PVR_STATS_APPLY_SET_AVAIL 4u /* write the availability word */
+ #define PVR_STATS_APPLY_AVAIL_VALUE 8u /* the availability value (1 when set) */
++#define PVR_STATS_APPLY_FOLD 32u /* add the fragment invocation accumulator to its word */
+ #define PVR_STATS_APPLY_DISPATCH 16u /* the source is a VkDispatchIndirectCommand: add its invocations */
+ 
+ /** Query reset shader data; shared registers. */
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index 8cddb6b0e40..b9a1950a8a2 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -127,6 +127,9 @@ typedef struct _pco_fs_data {
+       bool alpha_to_one;
+       bool sample_mask_check; /** Sample mask may be partial (dynamic or static). */
+       bool olchk_skip;
++      /** Input: count the invocations in the pipeline statistics query (the
++       * device was created with pipelineStatisticsQuery). */
++      bool stats;
+    } uses;
+ 
+    struct {
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index c0edec6061c..9a1b8bb2e51 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -407,7 +407,8 @@ static bool gather_common_data_pass(UNUSED struct nir_builder *b,
+    data->common.uses.atomics |= intr_op_is_atomic(intr->intrinsic);
+    data->common.uses.poly_params |=
+       intr->intrinsic == nir_intrinsic_load_vertex_param_buffer_poly ||
+-      intr->intrinsic == nir_intrinsic_load_tess_param_buffer_poly;
++      intr->intrinsic == nir_intrinsic_load_tess_param_buffer_poly ||
++      intr->intrinsic == nir_intrinsic_load_stat_query_address_poly;
+    gather_common_store_data(intr, &data->common);
+ 
+    return false;
+@@ -1186,10 +1187,36 @@ static bool check_mem_writes(nir_builder *b,
+  * \param[in,out] nir NIR shader.
+  * \param[in,out] data Shader data.
+  */
++/* Fragment shader invocations of a pipeline statistics query: every
++ * invocation adds one to the counter whose address the driver provides per
++ * draw (a scratch word when no query is active). The atomic is a side effect,
++ * so the depth test happens after the shader and every covered fragment is
++ * counted, as the specification describes. */
++static bool pco_nir_lower_stats_fs(nir_shader *s)
++{
++   nir_builder b = nir_builder_at(nir_before_impl(nir_shader_get_entrypoint(s)));
++
++   /* Helper invocations only exist to feed derivatives: they are not
++    * fragments the rasterizer produced. */
++   nir_push_if(&b, nir_inot(&b, nir_is_helper_invocation(&b, 1)));
++   /* PIPE_STAT_QUERY_PS_INVOCATIONS */
++   nir_def *addr = nir_load_stat_query_address_poly(&b, .base = 7);
++   nir_global_atomic(&b, 32, addr, nir_imm_int(&b, 1),
++                     .atomic_op = nir_atomic_op_iadd);
++   nir_pop_if(&b, NULL);
++
++   return nir_progress(true, nir_shader_get_entrypoint(s),
++                       nir_metadata_control_flow);
++}
++
+ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ {
+    bool internal = nir->info.internal;
+ 
++   if (nir->info.stage == MESA_SHADER_FRAGMENT && !internal &&
++       data->fs.uses.stats)
++      NIR_PASS(_, nir, pco_nir_lower_stats_fs);
++
+    if (nir->info.stage == MESA_SHADER_FRAGMENT)
+       nir_shader_intrinsics_pass(nir, check_mem_writes, nir_metadata_all, NULL);
+ 
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 9e5daf8fba6..f8bfd5be3e8 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2926,8 +2926,9 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+    }
+ 
+    case nir_intrinsic_load_vertex_param_buffer_poly:
+-   case nir_intrinsic_load_tess_param_buffer_poly: {
+-      assert(tctx->shader->data.common.poly_params.count == 4);
++   case nir_intrinsic_load_tess_param_buffer_poly:
++   case nir_intrinsic_load_stat_query_address_poly: {
++      assert(tctx->shader->data.common.poly_params.count == 6);
+ 
+       /* The sysvals are 64-bit pointers: two consecutive 32-bit registers (the
+        * allocator sizes a definition from its channel count).
+@@ -2936,7 +2937,10 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+ 
+       unsigned first = tctx->shader->data.common.poly_params.start +
+                        (intr->intrinsic ==
+-                              nir_intrinsic_load_tess_param_buffer_poly
++                              nir_intrinsic_load_stat_query_address_poly
++                           ? 4
++                           : intr->intrinsic ==
++                                nir_intrinsic_load_tess_param_buffer_poly
+                            ? 2
+                            : 0);
+ 
+diff --git a/src/imagination/pco/usclib/common.cl b/src/imagination/pco/usclib/common.cl
+index d290c74e442..42fbb87c1e0 100644
+--- a/src/imagination/pco/usclib/common.cl
++++ b/src/imagination/pco/usclib/common.cl
+@@ -640,6 +640,8 @@ cs_stats_apply(void)
+    uint mask = nir_load_preamble(1, PVR_STATS_APPLY_DATA_MASK, 0);
+    uint flags = nir_load_preamble(1, PVR_STATS_APPLY_DATA_FLAGS, 0);
+    uint local_size = nir_load_preamble(1, PVR_STATS_APPLY_DATA_LOCAL_SIZE, 0);
++   uint acc_lo = nir_load_preamble(1, PVR_STATS_APPLY_DATA_ACC_LO, 0);
++   uint acc_hi = nir_load_preamble(1, PVR_STATS_APPLY_DATA_ACC_HI, 0);
+ 
+    if (query_calc_global_id() == 0) {
+       uint w = 0;
+@@ -653,6 +655,10 @@ cs_stats_apply(void)
+             if (flags & 2u)
+                v += rev_ld32(src_lo, src_hi, b * 4);
+ 
++            /* Fragment shader invocations counted by the shaders. */
++            if ((flags & 32u) && b == 7)
++               v += rev_ld32(acc_lo, acc_hi, 0);
++
+             /* Compute shader invocations of an indirect dispatch. */
+             if ((flags & 16u) && b == 10) {
+                v += rev_ld32(src_lo, src_hi, 0) * rev_ld32(src_lo, src_hi, 4) *
+@@ -664,6 +670,9 @@ cs_stats_apply(void)
+          }
+       }
+ 
++      if ((flags & 1u) && (acc_lo != 0 || acc_hi != 0))
++         rev_st32(acc_lo, acc_hi, 0, 0);
++
+       if (flags & 4u)
+          rev_st32(av_lo, av_hi, 0, (flags & 8u) ? 1u : 0u);
+    }
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index c83adb3cdec..ff4145efcef 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -206,6 +206,7 @@ static void pvr_cmd_buffer_free_resources(struct pvr_cmd_buffer *cmd_buffer)
+    pvr_cmd_buffer_clear_values_free(cmd_buffer);
+ 
+    util_dynarray_fini(&cmd_buffer->state.query_indices);
++   util_dynarray_fini(&cmd_buffer->state.stats_finalize);
+    util_dynarray_fini(&cmd_buffer->state.pgq_pending);
+    util_dynarray_fini(&cmd_buffer->state.ts_cpu_slots);
+    util_dynarray_fini(&cmd_buffer->state.ts_resets);
+@@ -2632,6 +2633,17 @@ VkResult pvr_arch_cmd_buffer_end_sub_cmd(struct pvr_cmd_buffer *cmd_buffer)
+          return pvr_cmd_buffer_set_error_unwarned(cmd_buffer, result);
+    }
+ 
++   if (sub_cmd->type == PVR_SUB_CMD_TYPE_GRAPHICS &&
++       !(cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY &&
++         (cmd_buffer->usage_flags &
++          VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) &&
++       util_dynarray_num_elements(&state->stats_finalize,
++                                  struct pvr_stats_finalize)) {
++      result = pvr_arch_stats_flush_finalize(cmd_buffer);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
+    if (query_pool) {
+       struct pvr_query_info query_info;
+ 
+@@ -5468,6 +5480,7 @@ PVR_PER_ARCH(BeginCommandBuffer)(VkCommandBuffer commandBuffer,
+    }
+ 
+    state->query_indices = UTIL_DYNARRAY_INIT;
++   state->stats_finalize = UTIL_DYNARRAY_INIT;
+    state->pgq_pending = UTIL_DYNARRAY_INIT;
+    state->ts_cpu_slots = UTIL_DYNARRAY_INIT;
+    state->ts_resets = UTIL_DYNARRAY_INIT;
+@@ -6414,9 +6427,17 @@ static VkResult pvr_setup_descriptor_mappings(
+ 
+          case PVR_BUFFER_TYPE_POLY_PARAMS: {
+             struct pvr_suballoc_bo *poly_params_bo;
+-            const uint64_t params[2] = {
++
++            if (!cmd_buffer->state.stats.fs_counter_addr) {
++               result = pvr_arch_stats_fs_use_scratch(cmd_buffer);
++               if (result != VK_SUCCESS)
++                  return result;
++            }
++
++            const uint64_t params[3] = {
+                cmd_buffer->state.poly_vertex_params,
+                cmd_buffer->state.poly_tess_params,
++               cmd_buffer->state.stats.fs_counter_addr,
+             };
+ 
+             result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_query.c b/src/imagination/vulkan/pvr_arch_cmd_query.c
+index b052180cc78..6c8b69b8907 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_query.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_query.c
+@@ -543,6 +543,7 @@ static VkResult pvr_pgq_account_cmds_impl(struct pvr_cmd_buffer *cmd_buffer,
+                                              state->stats.query,
+                                              out.addr + 64,
+                                              PVR_STATS_APPLY_ADD,
++                                             0,
+                                              0);
+       if (result != VK_SUCCESS)
+          return result;
+@@ -642,7 +643,7 @@ VkResult PVR_PER_ARCH(stats_account_patch_cmds)(
+ 
+    return pvr_arch_add_stats_apply_pass(cmd_buffer, state->stats.pool,
+                                         state->stats.query, out.addr + 64,
+-                                        PVR_STATS_APPLY_ADD, 0);
++                                        PVR_STATS_APPLY_ADD, 0, 0);
+ }
+ 
+ /* The patches of a tessellated draw whose sizes are known when it is
+@@ -704,11 +705,52 @@ static void pvr_pgq_end(struct pvr_cmd_buffer *cmd_buffer)
+ 
+ /* Pipeline statistics queries. */
+ 
++VkResult PVR_PER_ARCH(stats_fs_use_scratch)(struct pvr_cmd_buffer *cmd_buffer)
++{
++   struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++   struct pvr_suballoc_bo *bo;
++   VkResult result;
++
++   if (!state->stats.fs_scratch_addr) {
++      result = pvr_arch_cmd_buffer_alloc_mem(
++         cmd_buffer, cmd_buffer->device->heaps.general_heap, 16, &bo);
++      if (result != VK_SUCCESS)
++         return result;
++
++      state->stats.fs_scratch_addr = bo->dev_addr.addr;
++   }
++
++   state->stats.fs_counter_addr = state->stats.fs_scratch_addr;
++   return VK_SUCCESS;
++}
++
++/* The shaders add to a different counter now: the descriptors that carry its
++ * address are written again for the next draw.
++ */
++static void pvr_stats_fs_set_counter(struct pvr_cmd_buffer *cmd_buffer,
++                                     uint64_t addr)
++{
++   cmd_buffer->state.stats.fs_counter_addr = addr;
++   cmd_buffer->state.dirty.gfx_desc_dirty = true;
++}
++
+ static void pvr_stats_begin(struct pvr_cmd_buffer *cmd_buffer,
+                             struct pvr_query_pool *pool,
+                             uint32_t query)
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++   uint64_t acc = 0;
++
++   if (pool->pipeline_statistics & VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT) {
++      struct pvr_suballoc_bo *bo;
++
++      if (pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
++                                        cmd_buffer->device->heaps.general_heap,
++                                        16,
++                                        &bo) != VK_SUCCESS)
++         return;
++      acc = bo->dev_addr.addr;
++   }
+ 
+    if (pvr_arch_add_stats_apply_pass(cmd_buffer,
+                                      pool,
+@@ -716,20 +758,26 @@ static void pvr_stats_begin(struct pvr_cmd_buffer *cmd_buffer,
+                                      0,
+                                      PVR_STATS_APPLY_ZERO |
+                                         PVR_STATS_APPLY_SET_AVAIL,
+-                                     0) !=
+-       VK_SUCCESS)
++                                     0,
++                                     acc) != VK_SUCCESS)
+       return;
+ 
+    state->stats.active = true;
+    state->stats.pool = pool;
+    state->stats.query = query;
++   state->stats.fs_accumulator_addr = acc;
+    memset(state->stats.values, 0, sizeof(state->stats.values));
++
++   if (acc)
++      pvr_stats_fs_set_counter(cmd_buffer, acc);
+ }
+ 
+ static void pvr_stats_end(struct pvr_cmd_buffer *cmd_buffer)
+ {
+    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+    struct pvr_suballoc_bo *values_bo;
++   const uint64_t acc = state->stats.fs_accumulator_addr;
++   const struct pvr_sub_cmd *sub_cmd = state->current_sub_cmd;
+ 
+    if (!state->stats.active)
+       return;
+@@ -738,18 +786,76 @@ static void pvr_stats_end(struct pvr_cmd_buffer *cmd_buffer)
+                                           state->stats.values,
+                                           sizeof(state->stats.values),
+                                           &values_bo) == VK_SUCCESS) {
++      /* With fragment invocations the query is completed after the fragment
++       * job that adds them; the rest is applied now. */
+       pvr_arch_add_stats_apply_pass(cmd_buffer,
+                                     state->stats.pool,
+                                     state->stats.query,
+                                     values_bo->dev_addr.addr,
+                                     PVR_STATS_APPLY_ADD |
+-                                       PVR_STATS_APPLY_SET_AVAIL |
+-                                       PVR_STATS_APPLY_AVAIL_VALUE,
++                                       (acc ? 0
++                                            : PVR_STATS_APPLY_SET_AVAIL |
++                                                 PVR_STATS_APPLY_AVAIL_VALUE),
++                                    0,
+                                     0);
+    }
+ 
++   if (acc) {
++      const struct pvr_stats_finalize fin = {
++         .pool = state->stats.pool,
++         .query = state->stats.query,
++         .acc_addr = acc,
++      };
++
++      util_dynarray_append(&state->stats_finalize, fin);
++
++      /* Outside a render pass nothing will end a render sub command for it. */
++      if (!sub_cmd || sub_cmd->type != PVR_SUB_CMD_TYPE_GRAPHICS)
++         pvr_arch_stats_flush_finalize(cmd_buffer);
++
++      if (pvr_arch_stats_fs_use_scratch(cmd_buffer) == VK_SUCCESS)
++         cmd_buffer->state.dirty.gfx_desc_dirty = true;
++   }
++
+    state->stats.active = false;
+    state->stats.pool = NULL;
++   state->stats.fs_accumulator_addr = 0;
++}
++
++VkResult PVR_PER_ARCH(stats_flush_finalize)(struct pvr_cmd_buffer *cmd_buffer)
++{
++   struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++   VkResult result;
++
++   /* Wait for the fragment job, then run the query programs in order. */
++   result = pvr_arch_cmd_buffer_start_sub_cmd(cmd_buffer, PVR_SUB_CMD_TYPE_EVENT);
++   if (result != VK_SUCCESS)
++      return result;
++
++   cmd_buffer->state.current_sub_cmd->event = (struct pvr_sub_cmd_event){
++      .type = PVR_EVENT_TYPE_BARRIER,
++      .barrier = {
++         .wait_for_stage_mask = PVR_PIPELINE_STAGE_FRAG_BIT,
++         .wait_at_stage_mask = PVR_PIPELINE_STAGE_QUERY_BIT,
++      },
++   };
++
++   util_dynarray_foreach (&state->stats_finalize, struct pvr_stats_finalize, f) {
++      result = pvr_arch_add_stats_apply_pass(cmd_buffer,
++                                             f->pool,
++                                             f->query,
++                                             0,
++                                             PVR_STATS_APPLY_FOLD |
++                                                PVR_STATS_APPLY_SET_AVAIL |
++                                                PVR_STATS_APPLY_AVAIL_VALUE,
++                                             0,
++                                             f->acc_addr);
++      if (result != VK_SUCCESS)
++         break;
++   }
++
++   util_dynarray_clear(&state->stats_finalize);
++   return result;
+ }
+ 
+ /* A draw whose sizes are known when it is recorded: the vertices and
+@@ -799,7 +905,8 @@ void PVR_PER_ARCH(stats_account_dispatch_indirect)(
+                                  state->stats.query,
+                                  args.addr,
+                                  PVR_STATS_APPLY_DISPATCH,
+-                                 local_size);
++                                 local_size,
++                                 0);
+ }
+ 
+ static inline const uint32_t
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 141aef0148e..23180cdfd46 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -3166,12 +3166,14 @@ static void pvr_setup_descriptors(pco_data *data,
+ 
+    if (data->common.uses.poly_params) {
+       data->common.shareds = ALIGN_POT(data->common.shareds, 2);
++      /* Vertex and tessellation parameter addresses, then the address of the
++       * pipeline statistics counter of fragment invocations. */
+       data->common.poly_params = (pco_range){
+          .start = data->common.shareds,
+-         .count = 4,
++         .count = 6,
+       };
+ 
+-      data->common.shareds += 4;
++      data->common.shareds += 6;
+    }
+ 
+    if (true || data->common.spilled_temps) {
+@@ -3370,6 +3372,9 @@ static void pvr_early_init_shader_data(pco_data *data,
+    data->common.robust_buffer_access =
+       device->vk.enabled_features.robustBufferAccess;
+ 
++   if (nir->info.stage == MESA_SHADER_FRAGMENT)
++      data->fs.uses.stats = device->vk.enabled_features.pipelineStatisticsQuery;
++
+    data->common.null_descriptor = device->vk.enabled_features.nullDescriptor;
+ 
+    data->common.image_2d_view_of_3d =
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 21f7f3d5a0f..2c49b54761e 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -534,6 +534,8 @@ static void pvr_fill_stats_apply_data(uint32_t *cb,
+    cb[PVR_STATS_APPLY_DATA_MASK] = pool->pipeline_statistics;
+    cb[PVR_STATS_APPLY_DATA_FLAGS] = query_info->stats_apply.flags;
+    cb[PVR_STATS_APPLY_DATA_LOCAL_SIZE] = query_info->stats_apply.local_size;
++   cb[PVR_STATS_APPLY_DATA_ACC_LO] = query_info->stats_apply.acc_addr & 0xffffffff;
++   cb[PVR_STATS_APPLY_DATA_ACC_HI] = query_info->stats_apply.acc_addr >> 32;
+ }
+ 
+ /* Applies statistics to a pipeline statistics query. Inside a render pass the
+@@ -545,7 +547,8 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                             uint32_t query,
+                                             uint64_t src_addr,
+                                             uint32_t flags,
+-                                            uint32_t local_size)
++                                            uint32_t local_size,
++                                            uint64_t acc_addr)
+ {
+    struct pvr_query_info query_info = {
+       .type = PVR_QUERY_TYPE_STATS_APPLY,
+@@ -555,6 +558,7 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+          .src_addr = src_addr,
+          .flags = flags,
+          .local_size = local_size,
++         .acc_addr = acc_addr,
+       },
+    };
+    const struct pvr_sub_cmd *sub_cmd = cmd_buffer->state.current_sub_cmd;
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 2596a370c14..f82aadb2fc3 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -478,6 +478,12 @@ struct pvr_program_info {
+    struct pvr_pds_upload pds_program;
+ };
+ 
++struct pvr_stats_finalize {
++   const struct pvr_query_pool *pool;
++   uint32_t query;
++   uint64_t acc_addr;
++};
++
+ struct pvr_cmd_buffer_xfb_state {
+    /* Whether transform feedback is currently active for the cmd_buffer. */
+    bool is_active;
+@@ -625,8 +631,19 @@ struct pvr_cmd_buffer_state {
+       const struct pvr_query_pool *pool;
+       uint32_t query;
+       uint32_t values[PVR_STATS_BIT_COUNT];
++      /* Counter of fragment shader invocations that the shaders add to: the
++       * accumulator of the active query, or a scratch word otherwise. */
++      uint64_t fs_counter_addr;
++      uint64_t fs_accumulator_addr;
++      uint64_t fs_scratch_addr;
+    } stats;
+ 
++   /* Statistics queries that ended in a render pass and wait for its fragment
++    * job: the counters of the fragment shader invocations are added, and the
++    * queries made available, by a query sub command after the job.
++    */
++   struct util_dynarray stats_finalize;
++
+    /* Result updates of primitives generated and transform feedback queries
+     * that wait for the end of the transform feedback capture: a PDS program
+     * run in the middle of a capture clears the counters of the stream out unit.
+@@ -917,10 +934,21 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                             uint32_t query,
+                                             uint64_t src_addr,
+                                             uint32_t flags,
+-                                            uint32_t local_size);
++                                            uint32_t local_size,
++                                            uint64_t acc_addr);
+ 
+ #   define pvr_arch_add_stats_apply_pass PVR_PER_ARCH(add_stats_apply_pass)
+ 
++/* A fragment invocation counter exists so that shaders have a valid address. */
++VkResult PVR_PER_ARCH(stats_fs_use_scratch)(struct pvr_cmd_buffer *cmd_buffer);
++
++#   define pvr_arch_stats_fs_use_scratch PVR_PER_ARCH(stats_fs_use_scratch)
++
++/* After a render: wait for its fragment job, then complete the queries. */
++VkResult PVR_PER_ARCH(stats_flush_finalize)(struct pvr_cmd_buffer *cmd_buffer);
++
++#   define pvr_arch_stats_flush_finalize PVR_PER_ARCH(stats_flush_finalize)
++
+ void PVR_PER_ARCH(stats_account_draw)(struct pvr_cmd_buffer *cmd_buffer,
+                                       uint64_t vertices,
+                                       uint64_t primitives);
+diff --git a/src/imagination/vulkan/pvr_query.h b/src/imagination/vulkan/pvr_query.h
+index fcd9dd7e071..04c71e8a779 100644
+--- a/src/imagination/vulkan/pvr_query.h
++++ b/src/imagination/vulkan/pvr_query.h
+@@ -81,6 +81,7 @@ struct pvr_query_info {
+          uint64_t src_addr;
+          uint32_t flags;
+          uint32_t local_size;
++         uint64_t acc_addr;
+       } stats_apply;
+ 
+       struct {

@@ -1,0 +1,45 @@
+From 0f8bcb841718246baf668d8bd4736f7748181e11 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 20:02:09 -0300
+Subject: [PATCH 64/66] pvr: advertise pipelineStatisticsQuery
+
+Statistics queries of draws, dispatches (direct and indirect), tessellation and
+fragment shader invocations; queries ending in secondary command buffers wait
+for the render job of the primary. CTS query_pool.statistics_query: 6100 Pass,
+0 Fail; the rest is NotSupported for geometry shaders and inherited queries.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 5 +++++
+ src/imagination/vulkan/pvr_physical_device.c | 2 +-
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index ff4145efcef..58f7c25b4c9 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -11123,6 +11123,11 @@ void PVR_PER_ARCH(CmdExecuteCommands)(VkCommandBuffer commandBuffer,
+                                     &sec_cmd_buffer->state.ts_cpu_slots);
+       util_dynarray_append_dynarray(&state->ts_resets,
+                                     &sec_cmd_buffer->state.ts_resets);
++
++      /* Statistics queries that ended in the secondary wait for the fragment
++       * job of the render that the primary submits. */
++      util_dynarray_append_dynarray(&state->stats_finalize,
++                                    &sec_cmd_buffer->state.stats_finalize);
+    }
+ 
+    /* Reset the CPU copy of the most recent PPP state of the primary command
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index b1a6ae727fc..0afa78e3cb9 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -285,7 +285,7 @@ static void pvr_physical_device_get_supported_features(
+       .textureCompressionASTC_LDR = true,
+       .textureCompressionBC = false,
+       .occlusionQueryPrecise = true,
+-      .pipelineStatisticsQuery = false,
++      .pipelineStatisticsQuery = true,
+       .vertexPipelineStoresAndAtomics = true,
+       .fragmentStoresAndAtomics = true,
+       .shaderTessellationAndGeometryPointSize = false,

@@ -1,0 +1,40 @@
+From 52f3c47248c51ae706fa2ce41b3410f246b7d445 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 19:06:28 -0300
+Subject: [PATCH 58/66] pvr: count vkCmdDrawIndirectByteCountEXT draws in
+ primitives generated and transform feedback queries
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index da0b1ce5e7c..cc380515540 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -10588,6 +10588,24 @@ void PVR_PER_ARCH(CmdDrawIndirectByteCountEXT)(VkCommandBuffer commandBuffer,
+    if (result != VK_SUCCESS)
+       return;
+ 
++   /* The vertex count was computed by the program above, which the barrier
++    * event completed: the count kernel (run before this geometry job) reads
++    * the generated command.
++    */
++   if (pvr_arch_pgq_needs_accounting(cmd_buffer)) {
++      result = pvr_arch_pgq_account_cmds(cmd_buffer,
++                                         arg_buffer.dev_addr,
++                                         sizeof(VkDrawIndirectCommand),
++                                         1U,
++                                         false,
++                                         dynamic_state->ia.primitive_topology,
++                                         false,
++                                         PVR_DEV_ADDR_INVALID,
++                                         0U);
++      if (result != VK_SUCCESS)
++         return;
++   }
++
+    /* Write the VDM control stream for the primitive. */
+    pvr_emit_vdm_index_list(cmd_buffer,
+                            &state->current_sub_cmd->gfx,

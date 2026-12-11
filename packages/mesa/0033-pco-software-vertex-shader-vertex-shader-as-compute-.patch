@@ -1,7 +1,7 @@
 From 733ad03c6424bc9a404fa15ee92ff6e397f77e40 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 9 Dec 2026 18:33:02 -0300
-Subject: [PATCH 33/36] pco: software vertex shader (vertex shader as compute
+Subject: [PATCH 33/66] pco: software vertex shader (vertex shader as compute
  for tessellation)
 
 Fetches attributes from the vertex buffers with the existing format
@@ -392,6 +392,3 @@ index 00000000000..4437cd7ab94
 +   nir_shader_gather_info(vs, impl);
 +   return true;
 +}
--- 
-2.55.0
-

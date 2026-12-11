@@ -1,0 +1,352 @@
+From 863830066dc47aae79dc85eba70e7e327fe85d66 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 19:35:37 -0300
+Subject: [PATCH 61/66] pvr: pipeline statistics from indirect, restart-indexed
+ and indirect dispatch commands
+
+The primitive counting kernel also writes a block of statistics indexed by
+statistic bit (input assembly, vertex shader and clipping counts); the apply
+kernel adds a block, or the invocations of a VkDispatchIndirectCommand.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h            |  6 +++
+ src/imagination/pco/usclib/common.cl          | 29 ++++++++++++
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  | 10 ++++
+ src/imagination/vulkan/pvr_arch_cmd_query.c   | 47 +++++++++++++++++--
+ .../vulkan/pvr_arch_query_compute.c           | 10 +++-
+ src/imagination/vulkan/pvr_cmd_buffer.h       | 14 +++++-
+ src/imagination/vulkan/pvr_query.h            |  1 +
+ 7 files changed, 108 insertions(+), 9 deletions(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index 3dce24b7770..9fb39adf7d3 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -136,6 +136,9 @@ enum pvr_pgq_count_data {
+    PVR_PGQ_COUNT_DATA_INDEX_HI,
+    PVR_PGQ_COUNT_DATA_OUT_LO,
+    PVR_PGQ_COUNT_DATA_OUT_HI,
++   /** Block of 11 words indexed by pipeline statistic bit (0 when none). */
++   PVR_PGQ_COUNT_DATA_STATS_LO,
++   PVR_PGQ_COUNT_DATA_STATS_HI,
+ 
+    _PVR_PGQ_COUNT_DATA_COUNT,
+ };
+@@ -152,6 +155,8 @@ enum pvr_stats_apply_data {
+    /** Statistic bits enabled in the pool, one result word each in bit order. */
+    PVR_STATS_APPLY_DATA_MASK,
+    PVR_STATS_APPLY_DATA_FLAGS,
++   /** Invocations of one workgroup (compute dispatch). */
++   PVR_STATS_APPLY_DATA_LOCAL_SIZE,
+ 
+    _PVR_STATS_APPLY_DATA_COUNT,
+ };
+@@ -160,6 +165,7 @@ enum pvr_stats_apply_data {
+ #define PVR_STATS_APPLY_ADD 2u /* add the source block to the result words */
+ #define PVR_STATS_APPLY_SET_AVAIL 4u /* write the availability word */
+ #define PVR_STATS_APPLY_AVAIL_VALUE 8u /* the availability value (1 when set) */
++#define PVR_STATS_APPLY_DISPATCH 16u /* the source is a VkDispatchIndirectCommand: add its invocations */
+ 
+ /** Query reset shader data; shared registers. */
+ enum pvr_query_reset_data {
+diff --git a/src/imagination/pco/usclib/common.cl b/src/imagination/pco/usclib/common.cl
+index 25262e4c307..560167dede5 100644
+--- a/src/imagination/pco/usclib/common.cl
++++ b/src/imagination/pco/usclib/common.cl
+@@ -542,21 +542,27 @@ cs_pgq_count_common(void)
+    uint index_hi = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_INDEX_HI, 0);
+    uint out_lo = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_OUT_LO, 0);
+    uint out_hi = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_OUT_HI, 0);
++   uint stats_lo = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_STATS_LO, 0);
++   uint stats_hi = nir_load_preamble(1, PVR_PGQ_COUNT_DATA_STATS_HI, 0);
+ 
+    if (query_calc_global_id() == 0) {
+       uint total = 0;
++      uint total_verts = 0;
+ 
+       for (uint d = 0; d < draw_count; ++d) {
+          uint c = d * cmd_stride;
+          uint n = rev_ld32(cmd_lo, cmd_hi, c);
+          uint inst = rev_ld32(cmd_lo, cmd_hi, c + 4);
+          uint prims = 0;
++         uint valid = n;
+ 
+          if (indexed && restart) {
+             uint fi = rev_ld32(cmd_lo, cmd_hi, c + 8);
+             uint rv = index_size == 4 ? 0xffffffffu : (index_size == 2 ? 0xffffu : 0xffu);
+             uint len = 0;
+ 
++            /* The restart indices are not vertices. */
++            valid = 0;
+             for (uint p = 0; p < n; ++p) {
+                uint v = reverse_index_load(index_lo, index_hi, index_size, fi + p);
+                if (v == rv) {
+@@ -565,6 +571,7 @@ cs_pgq_count_common(void)
+                   len = 0;
+                } else {
+                   len++;
++                  valid++;
+                }
+             }
+             if (len >= verts)
+@@ -574,6 +581,21 @@ cs_pgq_count_common(void)
+          }
+ 
+          total += prims * inst;
++         total_verts += valid * inst;
++      }
++
++      /* Pipeline statistics, one word per statistic bit: input assembly
++       * vertices and primitives, vertex shader invocations, clipping
++       * invocations and primitives.
++       */
++      if (stats_lo != 0 || stats_hi != 0) {
++         for (uint b = 0; b < 11; ++b)
++            rev_st32(stats_lo, stats_hi, b * 4, 0);
++         rev_st32(stats_lo, stats_hi, 0, total_verts);
++         rev_st32(stats_lo, stats_hi, 4, total);
++         rev_st32(stats_lo, stats_hi, 8, total_verts);
++         rev_st32(stats_lo, stats_hi, 20, total);
++         rev_st32(stats_lo, stats_hi, 24, total);
+       }
+ 
+       /* Two pairs (word 0, word 1): the first adds to result word 0, the
+@@ -601,6 +623,7 @@ cs_stats_apply(void)
+    uint src_hi = nir_load_preamble(1, PVR_STATS_APPLY_DATA_SRC_HI, 0);
+    uint mask = nir_load_preamble(1, PVR_STATS_APPLY_DATA_MASK, 0);
+    uint flags = nir_load_preamble(1, PVR_STATS_APPLY_DATA_FLAGS, 0);
++   uint local_size = nir_load_preamble(1, PVR_STATS_APPLY_DATA_LOCAL_SIZE, 0);
+ 
+    if (query_calc_global_id() == 0) {
+       uint w = 0;
+@@ -614,6 +637,12 @@ cs_stats_apply(void)
+             if (flags & 2u)
+                v += rev_ld32(src_lo, src_hi, b * 4);
+ 
++            /* Compute shader invocations of an indirect dispatch. */
++            if ((flags & 16u) && b == 10) {
++               v += rev_ld32(src_lo, src_hi, 0) * rev_ld32(src_lo, src_hi, 4) *
++                    rev_ld32(src_lo, src_hi, 8) * local_size;
++            }
++
+             rev_st32(dst_lo, dst_hi, w * 4, v);
+             w++;
+          }
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 6e29fea70c5..afa6aeb6ddb 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -7064,6 +7064,16 @@ void PVR_PER_ARCH(CmdDispatchIndirect)(VkCommandBuffer commandBuffer,
+ 
+    PVR_CHECK_COMMAND_BUFFER_BUILDING_STATE(cmd_buffer);
+ 
++   if (cmd_buffer->state.stats.active && cmd_buffer->state.compute_pipeline) {
++      const uint32_t *ls =
++         cmd_buffer->state.compute_pipeline->cs_data.cs.workgroup_size;
++
++      pvr_arch_stats_account_dispatch_indirect(
++         cmd_buffer,
++         PVR_DEV_ADDR_OFFSET(buffer->dev_addr, offset),
++         ls[0] * ls[1] * ls[2]);
++   }
++
+    pvr_cmd_dispatch(cmd_buffer,
+                     PVR_DEV_ADDR_OFFSET(buffer->dev_addr, offset),
+                     (uint32_t[]){ 0, 0, 0 },
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_query.c b/src/imagination/vulkan/pvr_arch_cmd_query.c
+index ed3ebdf2766..d434cf9a643 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_query.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_query.c
+@@ -446,7 +446,7 @@ bool PVR_PER_ARCH(pgq_needs_accounting)(const struct pvr_cmd_buffer *cmd_buffer)
+ {
+    const struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+ 
+-   return state->pgq.active ||
++   return state->pgq.active || state->stats.active ||
+           (state->xfb_state.is_active &&
+            state->query_pools[PVR_QUERY_POOL_INDEX_XFB_STREAM_0]);
+ }
+@@ -510,7 +510,7 @@ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+    result = pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
+                                           cmd_buffer->device->heaps.general_heap,
+-                                          48,
++                                          128,
+                                           &bo);
+    if (result != VK_SUCCESS)
+       return result;
+@@ -528,10 +528,24 @@ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+                                         restart,
+                                         index_size,
+                                         index_addr,
+-                                        out);
++                                        out,
++                                        state->stats.active
++                                           ? PVR_DEV_ADDR(out.addr + 64)
++                                           : PVR_DEV_ADDR_INVALID);
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   if (state->stats.active) {
++      result = pvr_arch_add_stats_apply_pass(cmd_buffer,
++                                             state->stats.pool,
++                                             state->stats.query,
++                                             out.addr + 64,
++                                             PVR_STATS_APPLY_ADD,
++                                             0);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
+    if (state->pgq.active) {
+       const struct pvr_pgq_op op = {
+          .kind = PVR_PGQ_OP_ADD,
+@@ -610,7 +624,8 @@ static void pvr_stats_begin(struct pvr_cmd_buffer *cmd_buffer,
+                                      query,
+                                      0,
+                                      PVR_STATS_APPLY_ZERO |
+-                                        PVR_STATS_APPLY_SET_AVAIL) !=
++                                        PVR_STATS_APPLY_SET_AVAIL,
++                                     0) !=
+        VK_SUCCESS)
+       return;
+ 
+@@ -638,7 +653,8 @@ static void pvr_stats_end(struct pvr_cmd_buffer *cmd_buffer)
+                                     values_bo->dev_addr.addr,
+                                     PVR_STATS_APPLY_ADD |
+                                        PVR_STATS_APPLY_SET_AVAIL |
+-                                       PVR_STATS_APPLY_AVAIL_VALUE);
++                                       PVR_STATS_APPLY_AVAIL_VALUE,
++                                    0);
+    }
+ 
+    state->stats.active = false;
+@@ -674,6 +690,27 @@ void PVR_PER_ARCH(stats_account_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+    cmd_buffer->state.stats.values[PVR_STATS_BIT_CS_INVOCATIONS] += invocations;
+ }
+ 
++/* The group counts of an indirect dispatch are read on the GPU, when the
++ * dispatch is due (the kernel runs in command order before it).
++ */
++void PVR_PER_ARCH(stats_account_dispatch_indirect)(
++   struct pvr_cmd_buffer *cmd_buffer,
++   pvr_dev_addr_t args,
++   uint32_t local_size)
++{
++   const struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
++
++   if (!state->stats.active)
++      return;
++
++   pvr_arch_add_stats_apply_pass(cmd_buffer,
++                                 state->stats.pool,
++                                 state->stats.query,
++                                 args.addr,
++                                 PVR_STATS_APPLY_DISPATCH,
++                                 local_size);
++}
++
+ static inline const uint32_t
+ pvr_cmd_buffer_state_get_view_count(const struct pvr_cmd_buffer_state *state)
+ {
+diff --git a/src/imagination/vulkan/pvr_arch_query_compute.c b/src/imagination/vulkan/pvr_arch_query_compute.c
+index 8c9c82dda9c..7c9b49294b2 100644
+--- a/src/imagination/vulkan/pvr_arch_query_compute.c
++++ b/src/imagination/vulkan/pvr_arch_query_compute.c
+@@ -533,6 +533,7 @@ static void pvr_fill_stats_apply_data(uint32_t *cb,
+    cb[PVR_STATS_APPLY_DATA_SRC_HI] = src >> 32;
+    cb[PVR_STATS_APPLY_DATA_MASK] = pool->pipeline_statistics;
+    cb[PVR_STATS_APPLY_DATA_FLAGS] = query_info->stats_apply.flags;
++   cb[PVR_STATS_APPLY_DATA_LOCAL_SIZE] = query_info->stats_apply.local_size;
+ }
+ 
+ /* Applies statistics to a pipeline statistics query. Inside a render pass the
+@@ -543,7 +544,8 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                             const struct pvr_query_pool *pool,
+                                             uint32_t query,
+                                             uint64_t src_addr,
+-                                            uint32_t flags)
++                                            uint32_t flags,
++                                            uint32_t local_size)
+ {
+    struct pvr_query_info query_info = {
+       .type = PVR_QUERY_TYPE_STATS_APPLY,
+@@ -552,6 +554,7 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+          .query = query,
+          .src_addr = src_addr,
+          .flags = flags,
++         .local_size = local_size,
+       },
+    };
+    const struct pvr_sub_cmd *sub_cmd = cmd_buffer->state.current_sub_cmd;
+@@ -1029,7 +1032,8 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                           bool restart,
+                                           uint32_t index_size,
+                                           pvr_dev_addr_t index_addr,
+-                                          pvr_dev_addr_t out)
++                                          pvr_dev_addr_t out,
++                                          pvr_dev_addr_t stats_out)
+ {
+    uint32_t cb[_PVR_PGQ_COUNT_DATA_COUNT];
+ 
+@@ -1046,6 +1050,8 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+    cb[PVR_PGQ_COUNT_DATA_INDEX_HI] = index_addr.addr >> 32;
+    cb[PVR_PGQ_COUNT_DATA_OUT_LO] = out.addr & 0xffffffff;
+    cb[PVR_PGQ_COUNT_DATA_OUT_HI] = out.addr >> 32;
++   cb[PVR_PGQ_COUNT_DATA_STATS_LO] = stats_out.addr & 0xffffffff;
++   cb[PVR_PGQ_COUNT_DATA_STATS_HI] = stats_out.addr >> 32;
+ 
+    return pvr_arch_add_precompute_pass(cmd_buffer,
+                                        &cmd_buffer->device->pgq_count_shader,
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 5acd4b5517a..1821a47d71d 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -906,7 +906,8 @@ VkResult PVR_PER_ARCH(add_pgq_count_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                           bool restart,
+                                           uint32_t index_size,
+                                           pvr_dev_addr_t index_addr,
+-                                          pvr_dev_addr_t out);
++                                          pvr_dev_addr_t out,
++                                          pvr_dev_addr_t stats_out);
+ 
+ #   define pvr_arch_add_pgq_count_pass PVR_PER_ARCH(add_pgq_count_pass)
+ 
+@@ -914,7 +915,8 @@ VkResult PVR_PER_ARCH(add_stats_apply_pass)(struct pvr_cmd_buffer *cmd_buffer,
+                                             const struct pvr_query_pool *pool,
+                                             uint32_t query,
+                                             uint64_t src_addr,
+-                                            uint32_t flags);
++                                            uint32_t flags,
++                                            uint32_t local_size);
+ 
+ #   define pvr_arch_add_stats_apply_pass PVR_PER_ARCH(add_stats_apply_pass)
+ 
+@@ -929,6 +931,14 @@ void PVR_PER_ARCH(stats_account_dispatch)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #   define pvr_arch_stats_account_dispatch PVR_PER_ARCH(stats_account_dispatch)
+ 
++void PVR_PER_ARCH(stats_account_dispatch_indirect)(
++   struct pvr_cmd_buffer *cmd_buffer,
++   pvr_dev_addr_t args,
++   uint32_t local_size);
++
++#   define pvr_arch_stats_account_dispatch_indirect \
++      PVR_PER_ARCH(stats_account_dispatch_indirect)
++
+ VkResult PVR_PER_ARCH(pgq_account_cmds)(struct pvr_cmd_buffer *cmd_buffer,
+                                         pvr_dev_addr_t cmds,
+                                         uint32_t cmd_stride,
+diff --git a/src/imagination/vulkan/pvr_query.h b/src/imagination/vulkan/pvr_query.h
+index 9f6d2221848..fcd9dd7e071 100644
+--- a/src/imagination/vulkan/pvr_query.h
++++ b/src/imagination/vulkan/pvr_query.h
+@@ -80,6 +80,7 @@ struct pvr_query_info {
+          uint32_t query;
+          uint64_t src_addr;
+          uint32_t flags;
++         uint32_t local_size;
+       } stats_apply;
+ 
+       struct {

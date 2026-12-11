@@ -1,7 +1,7 @@
 From b2ed72f9fb42a5335fb7fa4a5d98c8e95ca1b335 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 14:56:44 -0300
-Subject: [PATCH 11/11] pvr/winsys: GPU timestamp buffers and per-job timestamp
+Subject: [PATCH 11/66] pvr/winsys: GPU timestamp buffers and per-job timestamp
  slots
 
 Mirror of the kernel timestamp UAPI (drm-uapi/pvr_drm.h): DRM_IOCTL_PVR_CREATE_
@@ -440,6 +440,3 @@ index 90b229244c6..37cd172a7b9 100644
     VkResult (*buffer_get_fd)(struct pvr_winsys_bo *bo, int *const fd_out);
  
     VkResult (*buffer_map)(struct pvr_winsys_bo *bo, void *addr);
--- 
-2.55.0
-

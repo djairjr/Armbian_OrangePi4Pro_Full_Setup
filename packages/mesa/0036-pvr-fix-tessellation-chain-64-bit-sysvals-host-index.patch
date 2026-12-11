@@ -1,7 +1,7 @@
 From a59d729abb3adc63a5af7c9c7b71ec5fc5821f7b Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Thu, 10 Dec 2026 08:56:04 -0300
-Subject: [PATCH 36/36] pvr: fix tessellation chain (64-bit sysvals, host index
+Subject: [PATCH 36/66] pvr: fix tessellation chain (64-bit sysvals, host index
  buffer)
 
 - pco: splitting/joining a 64-bit value is a register move; stop lowering
@@ -237,6 +237,3 @@ index 4992f406ad0..e8a9d6b5689 100644
        draw->tess_groups);
 +   return result;
  }
--- 
-2.55.0
-

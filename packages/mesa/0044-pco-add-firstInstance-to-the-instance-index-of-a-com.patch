@@ -1,7 +1,7 @@
-From 64b00e07a271372db8deb833222cac04a29b2c53 Mon Sep 17 00:00:00 2001
+From a8ef33afde3c803f64286a6eda44de0fdfa0f7b9 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Thu, 10 Dec 2026 11:58:29 -0300
-Subject: [PATCH 45/45] pco: add firstInstance to the instance index of a
+Subject: [PATCH 44/66] pco: add firstInstance to the instance index of a
  compute vertex shader
 
 The vertex shader of a tessellation pipeline runs as compute and its instance
@@ -53,6 +53,3 @@ index 6aa3f4ed50e..8e3c1e8896b 100644
     /* Attribute fetch from memory. */
     pco_nir_pvi_mem(vs, &data->vs, attribs);
  
--- 
-2.55.0
-
