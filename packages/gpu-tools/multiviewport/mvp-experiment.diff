@@ -1,0 +1,304 @@
+diff --git a/src/imagination/common/pvr_limits.h b/src/imagination/common/pvr_limits.h
+index fa602ef756e..271d6fa0060 100644
+--- a/src/imagination/common/pvr_limits.h
++++ b/src/imagination/common/pvr_limits.h
+@@ -34,7 +34,7 @@
+ 
+ #define PVR_MAX_COLOR_ATTACHMENTS PVR_NUM_PBE_EMIT_REGS
+ #define PVR_MAX_QUEUES 2U
+-#define PVR_MAX_VIEWPORTS 1U
++#define PVR_MAX_VIEWPORTS 16U
+ #define PVR_MAX_NEG_OFFSCREEN_OFFSET 4096U
+ #define PVR_MAX_MULTIVIEW 6U
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 2b553f4c4d3..1f9d0b59f1b 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -7731,12 +7731,27 @@ pvr_setup_isp_depth_bias_scissor_state(struct pvr_cmd_buffer *const cmd_buffer)
+       uint32_t left;
+       uint32_t top;
+ 
+-      /* We don't support multiple viewport calculations. */
+-      assert(dynamic_state->vp.viewport_count == 1);
+-      /* We don't support multiple scissor calculations. */
+-      assert(dynamic_state->vp.scissor_count == 1);
++      assert(dynamic_state->vp.viewport_count == dynamic_state->vp.scissor_count);
+ 
++      /* One region clip for the whole draw: the bounding box of every
++       * viewport clipped by its scissor. */
+       pvr_get_viewport_scissor_overlap(viewport, scissor, &overlap_rect);
++      for (uint32_t i = 1; i < dynamic_state->vp.viewport_count && !getenv("PVR_TEST_RC0"); i++) {
++         VkRect2D r;
++         pvr_get_viewport_scissor_overlap(&dynamic_state->vp.viewports[i],
++                                          &dynamic_state->vp.scissors[i],
++                                          &r);
++         const int32_t x0 = MIN2(overlap_rect.offset.x, r.offset.x);
++         const int32_t y0 = MIN2(overlap_rect.offset.y, r.offset.y);
++         const int32_t x1 = MAX2(overlap_rect.offset.x + overlap_rect.extent.width,
++                                 r.offset.x + r.extent.width);
++         const int32_t y1 = MAX2(overlap_rect.offset.y + overlap_rect.extent.height,
++                                 r.offset.y + r.extent.height);
++         overlap_rect.offset.x = x0;
++         overlap_rect.offset.y = y0;
++         overlap_rect.extent.width = x1 - x0;
++         overlap_rect.extent.height = y1 - y0;
++      }
+ 
+       x = overlap_rect.offset.x;
+       y = overlap_rect.offset.y;
+@@ -7753,7 +7768,8 @@ pvr_setup_isp_depth_bias_scissor_state(struct pvr_cmd_buffer *const cmd_buffer)
+          word1.scw1_ymin = y;
+       }
+ 
+-      if (cmd_buffer->scissor_array.size &&
++      if (dynamic_state->vp.viewport_count == 1 &&
++          cmd_buffer->scissor_array.size &&
+           cmd_buffer->scissor_words.w0 == scissor_words.w0 &&
+           cmd_buffer->scissor_words.w1 == scissor_words.w1) {
+          return;
+@@ -7792,12 +7808,56 @@ pvr_setup_isp_depth_bias_scissor_state(struct pvr_cmd_buffer *const cmd_buffer)
+          word1.top = top;
+       }
+ 
++      for (uint32_t i = 0; i < dynamic_state->vp.viewport_count; i++) {
++         VkRect2D r;
++         pvr_get_viewport_scissor_overlap(&dynamic_state->vp.viewports[i],
++                                          &dynamic_state->vp.scissors[i],
++                                          &r);
++         const uint32_t rl = r.offset.x / region_clip_align_size;
++         const uint32_t rt = r.offset.y / region_clip_align_size;
++         const uint32_t rx1 = r.offset.x + r.extent.width;
++         const uint32_t ry1 = r.offset.y + r.extent.height;
++         const uint32_t rr = rx1 ? DIV_ROUND_UP(rx1, region_clip_align_size) - 1 : 0;
++         const uint32_t rb = ry1 ? DIV_ROUND_UP(ry1, region_clip_align_size) - 1 : 0;
++
++         pvr_csb_pack (&ppp_state->region_clipping_vp[i].word0, TA_REGION_CLIP0, w0) {
++            w0.right = rr;
++            w0.left = rl;
++            w0.mode = ROGUE_TA_REGION_CLIP_MODE_OUTSIDE;
++         }
++         pvr_csb_pack (&ppp_state->region_clipping_vp[i].word1, TA_REGION_CLIP1, w1) {
++            w1.bottom = rb;
++            w1.top = rt;
++         }
++      }
++
+       ppp_state->depthbias_scissor_indices.scissor_index =
+          util_dynarray_num_elements(&cmd_buffer->scissor_array,
+                                     struct pvr_scissor_words);
+ 
+-      util_dynarray_append(&cmd_buffer->scissor_array,
+-                           cmd_buffer->scissor_words);
++      if (dynamic_state->vp.viewport_count > 1 && !getenv("PVR_TEST_SC1")) {
++         /* TEST: one table entry per viewport, consecutive, the first one
++          * being the index in the state word. */
++         for (uint32_t i = 0; i < dynamic_state->vp.viewport_count; i++) {
++            VkRect2D r;
++            struct pvr_scissor_words w;
++            pvr_get_viewport_scissor_overlap(&dynamic_state->vp.viewports[i],
++                                             &dynamic_state->vp.scissors[i],
++                                             &r);
++            pvr_csb_pack (&w.w0, IPF_SCISSOR_WORD_0, word0) {
++               word0.scw0_xmax = r.offset.x + r.extent.width;
++               word0.scw0_xmin = r.offset.x;
++            }
++            pvr_csb_pack (&w.w1, IPF_SCISSOR_WORD_1, word1) {
++               word1.scw1_ymax = r.offset.y + r.extent.height;
++               word1.scw1_ymin = r.offset.y;
++            }
++            util_dynarray_append(&cmd_buffer->scissor_array, w);
++         }
++      } else {
++         util_dynarray_append(&cmd_buffer->scissor_array,
++                              cmd_buffer->scissor_words);
++      }
+ 
+       header->pres_ispctl_dbsc = true;
+       header->pres_region_clip = true;
+@@ -8285,20 +8345,20 @@ static void pvr_setup_ppp_control(struct pvr_cmd_buffer *const cmd_buffer)
+    }
+ }
+ 
+-/* Largest valid PPP State update in words = 31
++/* Largest valid PPP State update in words = 25 + 6 per viewport
+  * 1 - Header
+  * 3 - Stream Out Config words 0, 1 and 2
+  * 1 - PPP Control word
+  * 3 - Varying Config words 0, 1 and 2
+  * 1 - Output Select
+  * 1 - WClamp
+- * 6 - Viewport Transform words
++ * 6 - Viewport Transform words (per viewport)
+  * 2 - Region Clip words
+  * 3 - PDS State for fragment phase (PDSSTATEPTR 1-3)
+  * 4 - PDS State for fragment phase (PDSSTATEPTR0)
+  * 6 - ISP Control Words
+  */
+-#define PVR_MAX_PPP_STATE_DWORDS 31
++#define PVR_MAX_PPP_STATE_DWORDS (25 + 6 * PVR_MAX_VIEWPORTS)
+ 
+ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
+                                    struct pvr_sub_cmd_gfx *const sub_cmd)
+@@ -8337,6 +8397,72 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
+       (ppp_state->viewport_count == 0) ? 0U : (ppp_state->viewport_count - 1);
+    header->pres_ispctl_fa = header->pres_ispctl;
+ 
++   if (header->pres_viewport && (ppp_state->viewport_count > 1 || getenv("PVR_TEST_SPLIT1")) &&
++       getenv("PVR_TEST_SPLITVP")) { /* TEST GATE */
++      /* The viewport words in a state update of their own. */
++      struct ROGUE_TA_STATE_HEADER mini = { 0 };
++      uint32_t vwords[1 + 8 * PVR_MAX_VIEWPORTS];
++      uint32_t n = 0;
++      struct pvr_suballoc_bo *vbo;
++
++      mini.pres_viewport = true;
++      const bool pkt1 = getenv("PVR_TEST_PKT1") && header->pres_region_clip;
++      mini.pres_region_clip = pkt1;
++      mini.view_port_count = getenv("PVR_TEST_VPCNT") ? atoi(getenv("PVR_TEST_VPCNT")) : ppp_state->viewport_count - 1;
++      pvr_cmd_pack(TA_STATE_HEADER)(&vwords[n++], &mini);
++      if (pkt1) {
++         const uint32_t kpairs = getenv("PVR_TEST_K") ? atoi(getenv("PVR_TEST_K")) : ppp_state->viewport_count;
++         for (uint32_t i = 0; i < kpairs; i++) {
++            vwords[n++] = ppp_state->region_clipping_vp[i].word0;
++            vwords[n++] = ppp_state->region_clipping_vp[i].word1;
++         }
++         header->pres_region_clip = false;
++      }
++      {
++         const uint32_t vpl = getenv("PVR_TEST_VPL") ? atoi(getenv("PVR_TEST_VPL")) : 0;
++         const uint32_t vps = getenv("PVR_TEST_VPS") ? atoi(getenv("PVR_TEST_VPS")) : 6;
++         uint32_t w[PVR_MAX_VIEWPORTS][6];
++         for (uint32_t i = 0; i < ppp_state->viewport_count; i++) {
++            w[i][0] = ppp_state->viewports[i].a0; w[i][1] = ppp_state->viewports[i].m0;
++            w[i][2] = ppp_state->viewports[i].a1; w[i][3] = ppp_state->viewports[i].m1;
++            w[i][4] = ppp_state->viewports[i].a2; w[i][5] = ppp_state->viewports[i].m2;
++         }
++         if (vpl == 2) {
++            for (uint32_t k = 0; k < 6; k++)
++               w[1][k] = 0;
++         }
++         const uint32_t nvw = getenv("PVR_TEST_NVW") ? atoi(getenv("PVR_TEST_NVW")) : ppp_state->viewport_count;
++         if (vpl == 1) {
++            for (uint32_t k = 0; k < vps; k++)
++               for (uint32_t i = 0; i < nvw; i++)
++                  vwords[n++] = w[i][k];
++         } else {
++            for (uint32_t i = 0; i < nvw; i++)
++               for (uint32_t k = 0; k < vps; k++)
++                  vwords[n++] = w[i][k];
++         }
++      }
++      result = pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
++                                             cmd_buffer->device->heaps.general_heap,
++                                             PVR_DW_TO_BYTES(n),
++                                             &vbo);
++      if (result != VK_SUCCESS)
++         return result;
++      memcpy(pvr_bo_suballoc_get_map_addr(vbo), vwords, PVR_DW_TO_BYTES(n));
++      pvr_csb_set_relocation_mark(control_stream);
++      pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE0, state0) {
++         state0.word_count = n;
++         state0.addrmsb = vbo->dev_addr;
++      }
++      pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE1, state1) {
++         state1.addrlsb = vbo->dev_addr;
++      }
++      pvr_csb_clear_relocation_mark(control_stream);
++      header->pres_viewport = false;
++      if (getenv("PVR_TEST_VPC0"))
++         header->view_port_count = 0;
++   }
++
+    /* If deferred_secondary is true then we do a separate state update
+     * which gets patched in vkCmdExecuteCommands().
+     */
+@@ -8440,6 +8566,15 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
+       pvr_csb_write_value(buffer_ptr,
+                           TA_REGION_CLIP1,
+                           ppp_state->region_clipping.word1);
++      if (ppp_state->viewport_count > 1 && getenv("PVR_TEST_RCN")) { /* TEST GATE */
++         /* The first pair was written above with the union; replace it by
++          * one pair per viewport. */
++         buffer_ptr -= 2;
++         for (uint32_t i = 0; i < ppp_state->viewport_count; i++) {
++            *buffer_ptr++ = ppp_state->region_clipping_vp[i].word0;
++            *buffer_ptr++ = ppp_state->region_clipping_vp[i].word1;
++         }
++      }
+ 
+       EMIT_MASK_SET(pres_region_clip, false);
+    }
+@@ -8537,6 +8672,12 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
+ 
+    ppp_state_words_count = buffer_ptr - ppp_state_words;
+    assert(ppp_state_words_count <= PVR_MAX_PPP_STATE_DWORDS);
++   if (getenv("PVR_DBG_PPP")) { /* TEST GATE */
++      fprintf(stderr, "PPPSTATE count=%u vpcount=%u:", ppp_state_words_count, ppp_state->viewport_count);
++      for (uint32_t i = 0; i < ppp_state_words_count; i++)
++         fprintf(stderr, " %08x", ppp_state_words[i]);
++      fprintf(stderr, "\n");
++   }
+ 
+    result =
+       pvr_arch_cmd_buffer_alloc_mem(cmd_buffer,
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index dcb155bca67..538cd16b52c 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -757,6 +757,7 @@ static void pvr_geom_state_stream_init(struct pvr_render_ctx *ctx,
+    pvr_csb_pack (stream_ptr, CR_PPP_CTRL, value) {
+       value.wclampen = true;
+       value.fixed_point_format = 1;
++      value.vpt_scissor = getenv("PVR_TEST_VPTSC") != NULL; /* TEST GATE */
+    }
+    stream_ptr += pvr_cmd_length(CR_PPP_CTRL);
+ 
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 8df3eaebd6d..2f05e2518e7 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -387,6 +387,12 @@ struct pvr_ppp_state {
+       uint32_t word1;
+    } region_clipping;
+ 
++   /* One region clip per viewport when there are several. */
++   struct {
++      uint32_t word0;
++      uint32_t word1;
++   } region_clipping_vp[PVR_MAX_VIEWPORTS];
++
+    struct {
+       uint32_t a0;
+       uint32_t m0;
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 5873b40f2e2..e3523dec9cd 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -272,7 +272,7 @@ static void pvr_physical_device_get_supported_features(
+       .wideLines = true,
+       .largePoints = true,
+       .alphaToOne = true,
+-      .multiViewport = false,
++      .multiViewport = true,
+       .samplerAnisotropy = true,
+       .textureCompressionETC2 = true,
+       .textureCompressionASTC_LDR = true,
+@@ -354,7 +354,7 @@ static void pvr_physical_device_get_supported_features(
+       .vulkanMemoryModel = false,
+       .vulkanMemoryModelDeviceScope = false,
+       .vulkanMemoryModelAvailabilityVisibilityChains = false,
+-      .shaderOutputViewportIndex = false,
++      .shaderOutputViewportIndex = true,
+       .shaderOutputLayer = false,
+       .subgroupBroadcastDynamicId = true,
+ 
+@@ -770,7 +770,7 @@ static bool pvr_physical_device_get_properties(
+       .maxDrawIndirectCount = 2U * 1024U * 1024U * 1024U,
+       .maxSamplerLodBias = 16.0f,
+       .maxSamplerAnisotropy = 16.0f, /* Requires samplerAnisotropy */
+-      .maxViewports = 1U, /* Requires multiViewport */
++      .maxViewports = PVR_MAX_VIEWPORTS,
+ 
+       .maxViewportDimensions[0] = 4096U,
+       .maxViewportDimensions[1] = 4096U,

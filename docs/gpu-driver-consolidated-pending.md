@@ -1,4 +1,4 @@
-# Open PowerVR Vulkan driver: consolidated pending work (2026-12-09)
+# Open PowerVR Vulkan driver: consolidated pending work (updated 2026-12-10 night)
 
 Scope: the open Vulkan driver for the PowerVR BXM-4-64 MC1 (Allwinner A733, BVNC 36.56.104.183): Mesa branch
 `a733-on-fork` (`/srv/OrangePi4Pro/mesa-rebase/mesa`) and the ported `drm/imagination` module.
@@ -24,11 +24,15 @@ FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
   source blend, depth clamp, timestamps, occlusion with multiview, pipeline cache, vertex input dynamic state, the
   image group (9 471 cases), memory/`maintenance6` (2 645), `robustImageAccess`, `ssbo.phys.layout` (27/27). The rest
   of each group is NotSupported, that is, features not implemented yet.
-- Repository series: 0001-0036. The installed package a733.18 contains 0001-0027. Not packaged yet: 0028 (8/16-bit integer lowering, P1 compiler part),
-  0029 (the generic tessellator compiled as a `usclib` kernel), 0030 (private memory for precompiled kernels) and 0031-0036 (tessellation through compute, M0-M3;
-  `tessellationShader` is still NOT advertised, the tree has no gate). The development tree
-  (`mesa`, branch `a733-on-fork`) is identical to the series (checked by applying the 30 patches on the base commit: empty diff) except the
-  local, uncommitted gate `PVR_TEST_SMALL_TYPES` in `pvr_physical_device.c`, which must never be committed or packaged.
+- Repository series (`packages/mesa/`): 0001-0050 (2026-12-10 night). Installed package a733.19 = 0001-0041. Not packaged: 0042-0049 (tessellation
+  through compute: descriptor data of the evaluation shader, merged tessellation state, front-face reversal, `firstInstance`, indirect draws, output sized by
+  what the draw generates, parameter buffer sized by memory, 16 MiB free-list growth) and 0050 (comment only: why `multiViewport` is off). Earlier: 0028
+  (8/16-bit integer lowering), 0029 (tessellator kernel), 0030 (private memory for precompiled kernels), 0031-0036 (tessellation M0-M3), 0037-0041.
+  `tessellationShader` is still NOT advertised: it works only behind the local, never-committed gate `PVR_TEST_TESS` (`docs/gpu-tessellation-kit/tess-test-gate.diff`).
+- Source trees (checked 2026-12-10): `mesa` (branch `a733-on-fork`, at 0045) has the uncommitted gate `PVR_TEST_SMALL_TYPES`; `mesa-tess` (branch `tess-m5`,
+  4 commits after `a733-on-fork` = 0046-0049, plus 0050 on top) has the uncommitted gate `PVR_TEST_TESS`; `mesa-a18` (branch `pkg/a733.19`) is clean and is what
+  was packaged. Neither gate may be committed or packaged. Kernel module patches are in `packages/powervr-kernel-module/` (module `a733-powervr-modules 1.2.1`). The repository
+  `main` is 24+ commits ahead of `origin` (not pushed).
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays.
 
 ## 1.1 Installed on the board (2026-12-09, FACT)
@@ -37,6 +41,43 @@ Kernel `6.6.98-vendor-sun60iw2 #20` (config: ACL on tmpfs, `FHANDLE`, `PSI`, `UN
 seeing the Bluetooth controller), `a733-powervr-modules 1.2.0`, `a733-mesa-open a733.18` (patches 0001-0027, library md5
 `f64954d8b9773b9b79410849212fc4f2`). Details, commands and the lessons of the day: `notes/PENDING-NEXT-SESSION.md`, block
 "READ FIRST (2026-12-09 noon)"; evidence rows in `docs/testing.md`.
+
+Update 2026-12-10: `a733-mesa-open a733.19` (0001-0041) and `a733-powervr-modules 1.2.1` (kernel patch 0002, the job-timeout fence fix, P6) are installed;
+the board was rebooted by the owner and `verify-a733.sh` passes. Still open from the package gate: `xtest-xorg-zink.sh` (stops gdm; the owner runs it).
+A kernel change that is built but NOT installed: `process_fwccb_command` accepts `FWCCB_CMD_UPDATE_STATS` silently (the `unknown FWCCB command 2abc006b`
+message); module in `/srv/OrangePi4Pro/kbuild.Hzz9/powervr/powervr.ko`, source `powervr-port/powervr/pvr_ccb.c`, built in `ktree-clean`. Installing it needs a reboot.
+
+## 1.2 Decisions taken and investigations closed (do not reopen without new evidence)
+
+| Item | Decision / result | Evidence (section) |
+|---|---|---|
+| `multiViewport` (P9-A) | CLOSED, not implemented: the PPP accepts one viewport transform; with 2 or more viewports the TA draws nothing (3 rounds, a 64-combination factorial, sweeps of the viewport words); the vendor Vulkan reports false; the DDK and firmware have no viewport feature. `PVR_MAX_VIEWPORTS` stays 1. Only untested lead: ISP object type `VIEWPORT_OBJECT` in `ppp.xml`. Marked in the code by series 0050 | 2.2.0 P9-A; `packages/gpu-tools/multiviewport/` (test, `mvp-experiment.diff`) |
+| Hardware tessellator | none in this BVNC (`RGX_FEATURE_TESSELLATION` only in Volcanic); tessellation is a lowering to compute (`src/poly`), implemented in series 0029-0049 | 2.2.1 |
+| Polygon mode LINE/POINT culling (P15) | worked around (series 0026), cause inside the ISP/TA UNKNOWN; DONE and installed | 2.1, `gpu-polygon-mode-culling.md` |
+| Job timeout leaves the fence unsignalled (P6) | FIXED in the kernel (`drm_sched_start(sched, true)`); the `Job timeout` message only means a job ran longer than 500 ms | P6 row, section 2.2.1 follow-up |
+| `unknown FWCCB command 2abc006b` | `FWCCB_CMD_UPDATE_STATS`, the firmware reporting out-of-memory and store counters; harmless; one event per free-list growth step | 2.2.1 follow-up |
+| `vertexPipelineStoresAndAtomics` (P3) | was off only because upstream never turned it on; ON since 0038 | 2.2.0 P3 |
+| `descriptorIndexing` | off on purpose until complete | P9-D |
+| Free list limit and growth | limit = RAM/6 between 256 MiB and 1 GiB; growth 16 MiB (series 0048, 0049) | 2.2.1 follow-up |
+
+## 1.3 Feature flags that are false, and why (code `pvr_physical_device.c`, checked 2026-12-10)
+
+| Flags | Disposition | Item |
+|---|---|---|
+| `multiViewport`, `shaderOutputViewportIndex` | closed decision above. `shaderOutputLayer`: not investigated separately (the DDK lists `GS_RTA_SUPPORT`; UNKNOWN) | P9-A |
+| `geometryShader`, `multiviewGeometryShader`, `shaderTessellationAndGeometryPointSize` | not implemented yet; analysis and milestones M0-M5 written, no code; lowering to compute with `src/poly` | P9-E |
+| `tessellationShader`, `multiviewTessellationShader`, `extendedDynamicState2PatchControlPoints`, `extendedDynamicState3TessellationDomainOrigin` | implemented behind `PVR_TEST_TESS`; CTS `tessellation.*` 340 Pass, 0 Fail, 774 NotSupported, no new FW reset. Advertising is a pending decision (the groups that need `geometryShader` or `multiViewport` stay NotSupported) | P17 |
+| `shaderInt16`, `shaderInt8`, `storageBuffer16/8BitAccess`, `uniformAndStorageBuffer16/8BitAccess`, `storagePushConstant16/8`, `storageInputOutput16`, `shaderFloat16` | partial behind `PVR_TEST_SMALL_TYPES`; Float16 is a separate front | P1 |
+| `descriptorIndexing` and the `*NonUniformIndexing`, `*UpdateAfterBind` members | off on purpose until complete | P9-D |
+| `vulkanMemoryModel*` | not implemented yet (`nir_lower_memory_model`) | P9-B |
+| `robustBufferAccess2`, `robustImageAccess2` | not implemented yet | P9-C |
+| `textureCompressionBC` | BC1-BC7 render black; cause not found | P8 |
+| `depthBounds` | not implemented; no hardware document found | P18 |
+| `drawIndirectCount` | not implemented yet | P5 |
+| `shaderBufferInt64Atomics`, `shaderSharedInt64Atomics`, `shaderFloat64`, `shaderFmaFloat16/64` | not investigated | P10-A, P20 |
+| `pipelineStatisticsQuery`, `inheritedQueries` | not investigated | P20, P10-E |
+| `sparse*`, `protectedMemory`, `variableMultisampleRate`, `shaderStorageImageMultisample`, `shaderResource*`, `samplerFilterMinmax` | not investigated | P20 |
+| other `extendedDynamicState3*` members | not investigated | P19, P20 |
 
 ## 2. Work item list
 
@@ -72,13 +113,14 @@ P15 details (2026-12-09, details and evidence in `gpu-polygon-mode-culling.md`):
 |---|---|---|---|---|
 | P1 | Small types: `shaderInt8/16`, `storageBuffer8/16BitAccess`, `shaderFloat16` | 4 643 (float16 group) | PARTIAL | stores/loads and 16-bit ALU lowering work in the working tree behind the TEMP gate `PVR_TEST_SMALL_TYPES` (never commit, never package); run `spirv_assembly` 8/16-bit, `shader_int16/int8`, `storage_buffer`, `shader_float16`, `zero_initialize_workgroup_memory`; then remove the gate and advertise. PDS `LIMM` is a 16-bit sign-extended immediate (found on 2026-12-09). The compiler part (8/16-bit ALU, loads, stores, `b2i8`/`b2i16`) is committed as series patch 0028; only the feature gate is local and uncommitted |
 | P2 | `VK_EXT_legacy_vertex_attributes` | about 4 080 | PENDING | extend the existing vertex input path (variants compile formats into the shader); compare RADV and ANV |
-| P3 | `vertexPipelineStoresAndAtomics` | about 1 622 | DONE (series 0038-0041, branch varptr in mesa-tess), not yet in a733-on-fork or installed; final regression 5 529 Pass, 0 Fail, 0 crash, 0 firmware resets | was false only because upstream never turned it on; see section 2.2.0 P3 |
+| P3 | `vertexPipelineStoresAndAtomics` | about 1 622 | DONE and installed (series 0038-0041, package a733.19); final regression 5 529 Pass, 0 Fail, 0 crash, 0 firmware resets | was false only because upstream never turned it on; see section 2.2.0 P3 |
 | P4 | Compute-only queue family | about 1 332 | PENDING | DDK has an independent compute context (`RGXFWIF_FWCOMPUTECTX`, DM_CDM); check the winsys and the kernel |
 | P5 | `memory_priority`, `draw_indirect_count`, `multi_draw`, `maintenance8/9/10` | small | PENDING | in that order; do not enable an extension because another driver enables it cheaply |
 | P6 | Kernel: job timeout leaves the fence unsignalled | `max_workgroups` | DONE on the board 2026-12-10 (kernel patch 0002, module `a733-powervr-modules 1.2.1`) | FACT: cause = `drm_sched_start(sched, false)` in `pvr_queue.c`; the vendor 6.6 scheduler then neither re-adds the completion callback nor re-arms the timeout, so the finished fence of a job longer than 500 ms never signalled. Fix: `true`. A minimal compute + draw test (`mesa-rebase/syncgap`): 4e6, 5e6, 2e7 loop jobs (0.7-2.9 s) never signalled before, all complete after; `compute.pipeline...max_workgroups.{x,y,z}` Pass (3 of the 9 `max_workgroups` cases; the 6 `shader_object_binary/spirv` ones are NotSupported because `VK_EXT_shader_object` is not implemented, see P19, and were not fixed by this); no FW reset. "Job timeout" is still logged once per long job (log only). The CTS skip entry on the board was removed; the full CTS stays for the end |
 | P7 | `maxInlineUniformTotalSize` reports 0 (minimum 256) | 1 | PENDING | `api.info.vulkan1p3_limits_validation.max_inline_uniform_total_size` |
 | P8 | BC1-BC7 black output | n/a | PENDING | compare against working ETC2 texture state; each BC format separately |
-| P9 | DXVK blockers: `multiViewport`, `vulkanMemoryModel`, `robustBufferAccess2`, `descriptorIndexing`, `geometryShader` | n/a | PENDING | `descriptorIndexing` is off on purpose until complete; `geometryShader` by lowering to compute (Asahi reference) is the largest item |
+| P9 | DXVK blockers | n/a | MIXED, one row per sub-item below | A `multiViewport`: CLOSED (section 1.2). B `vulkanMemoryModel`: PENDING. C `robustBufferAccess2`: PENDING. D `descriptorIndexing`: off on purpose until complete. E `geometryShader`: analysis written, no code (section 2.2.0 P9-E), the largest item |
+| P17 | `tessellationShader` | 1 098 cases (CTS `tessellation.*` without the 16 indirect ones, plus indirect) | IMPLEMENTED behind the test gate, not advertised, not packaged (series 0029-0049) | CTS 340 Pass, 0 Fail, 774 NotSupported; image proofs against references; known limit: a draw above 64M indices is dropped; simultaneous submissions of a command buffer are serialised. Decide when to advertise |
 | P10 | CTS correctness: A 64-bit subgroup arithmetic, B attachment without location, C transform feedback with primitive restart, D shared binary semaphore, E queries, F depth/fragment ops, G intermittent timestamp, H long-run crashes and DEVICE_LOST | n/a | PENDING | one minimal case each |
 | P11 | WSI assertion, power-of-two and STRIDE layouts | n/a | PENDING | cause unknown; minimal program first |
 | P12 | Game performance (Terraria world pass, blend/fill rate) | n/a | PENDING | measure first |

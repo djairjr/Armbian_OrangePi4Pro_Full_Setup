@@ -1,0 +1,36 @@
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index d00b050670f..6b7d6de15fe 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -259,7 +259,7 @@ static void pvr_physical_device_get_supported_features(
+       .imageCubeArray = true,
+       .independentBlend = true,
+       .geometryShader = false,
+-      .tessellationShader = false,
++      .tessellationShader = getenv("PVR_TEST_TESS") != NULL, /* TEST GATE */
+       .sampleRateShading = true,
+       .dualSrcBlend = true,
+       .logicOp = true,
+@@ -725,14 +725,14 @@ static bool pvr_physical_device_get_properties(
+ 
+       /* Tessellation Limits */
+       /* Requires tessellationShader */
+-      .maxTessellationGenerationLevel = 0U,
+-      .maxTessellationPatchSize = 0U,
+-      .maxTessellationControlPerVertexInputComponents = 0U,
+-      .maxTessellationControlPerVertexOutputComponents = 0U,
+-      .maxTessellationControlPerPatchOutputComponents = 0U,
+-      .maxTessellationControlTotalOutputComponents = 0U,
+-      .maxTessellationEvaluationInputComponents = 0U,
+-      .maxTessellationEvaluationOutputComponents = 0U,
++      .maxTessellationGenerationLevel = getenv("PVR_TEST_TESS") ? 64U : 0U, /* TEST GATE */
++      .maxTessellationPatchSize = getenv("PVR_TEST_TESS") ? 32U : 0U, /* TEST GATE */
++      .maxTessellationControlPerVertexInputComponents = getenv("PVR_TEST_TESS") ? 64U : 0U, /* TEST GATE */
++      .maxTessellationControlPerVertexOutputComponents = getenv("PVR_TEST_TESS") ? 64U : 0U, /* TEST GATE */
++      .maxTessellationControlPerPatchOutputComponents = getenv("PVR_TEST_TESS") ? 120U : 0U, /* TEST GATE */
++      .maxTessellationControlTotalOutputComponents = getenv("PVR_TEST_TESS") ? 2048U : 0U, /* TEST GATE */
++      .maxTessellationEvaluationInputComponents = getenv("PVR_TEST_TESS") ? 64U : 0U, /* TEST GATE */
++      .maxTessellationEvaluationOutputComponents = getenv("PVR_TEST_TESS") ? 64U : 0U, /* TEST GATE */
+ 
+       /* Geometry Shader Limits */
+       /* Requires geometryShader */

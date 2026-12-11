@@ -1,0 +1,56 @@
+From 75a1fc16499b44ff80961cae443c447fa9582b96 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 10 Dec 2026 21:02:53 -0300
+Subject: [PATCH] pvr: record in the code why multiViewport stays off
+
+Comment only. The investigation that closed it (three rounds, one viewport
+transform in the PPP) was recorded only in the documents, so nothing in the
+code told a reader that the flag is a decision and not a missing feature.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_limits.h          | 1 +
+ src/imagination/vulkan/pvr_physical_device.c | 8 +++++++-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/common/pvr_limits.h b/src/imagination/common/pvr_limits.h
+index fa602ef756e..98853c46e18 100644
+--- a/src/imagination/common/pvr_limits.h
++++ b/src/imagination/common/pvr_limits.h
+@@ -34,6 +34,7 @@
+ 
+ #define PVR_MAX_COLOR_ATTACHMENTS PVR_NUM_PBE_EMIT_REGS
+ #define PVR_MAX_QUEUES 2U
++/* One viewport: the PPP takes a single viewport transform (P9-A, closed). */
+ #define PVR_MAX_VIEWPORTS 1U
+ #define PVR_MAX_NEG_OFFSCREEN_OFFSET 4096U
+ #define PVR_MAX_MULTIVIEW 6U
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index d00b050670f..5ede4c5d839 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -272,6 +272,12 @@ static void pvr_physical_device_get_supported_features(
+       .wideLines = true,
+       .largePoints = true,
+       .alphaToOne = true,
++      /* Closed, not a missing flag: with 2 or more viewports the tile
++       * accelerator draws nothing (three rounds of experiments), the PPP takes
++       * one viewport transform and the vendor driver also reports false. See
++       * docs/gpu-driver-consolidated-pending.md, section P9-A. Do not enable it
++       * without new evidence (untested lead: ISP object type VIEWPORT_OBJECT).
++       */
+       .multiViewport = false,
+       .samplerAnisotropy = true,
+       .textureCompressionETC2 = true,
+@@ -771,7 +777,7 @@ static bool pvr_physical_device_get_properties(
+       .maxDrawIndirectCount = 2U * 1024U * 1024U * 1024U,
+       .maxSamplerLodBias = 16.0f,
+       .maxSamplerAnisotropy = 16.0f, /* Requires samplerAnisotropy */
+-      .maxViewports = 1U, /* Requires multiViewport */
++      .maxViewports = 1U, /* Requires multiViewport, see PVR_MAX_VIEWPORTS */
+ 
+       .maxViewportDimensions[0] = 4096U,
+       .maxViewportDimensions[1] = 4096U,
+-- 
+2.55.0
+

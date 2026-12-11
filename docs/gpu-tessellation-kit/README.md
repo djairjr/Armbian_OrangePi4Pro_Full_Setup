@@ -40,3 +40,9 @@ For a triangle with outer and inner level 4 and integer partitioning the D3D11 t
 12 points on the outer ring, 6 on the next ring and 1 in the centre, 19 points; the triangles between the rings
 are 12 + 6 (outer to inner ring) and 6 (inner ring to centre), 24 triangles, 72 indices. The covered area is
 checked independently: the triangles of the 19 points cover 1.000000 of the patch triangle.
+
+## Test gate
+
+`tess-test-gate.diff` is the local, never-committed gate (`PVR_TEST_TESS`) that advertises `tessellationShader` and its limits for testing. The boards
+tests of series 0042-0049 and the CTS runs (`tessellation.*`: 340 Pass, 0 Fail, 774 NotSupported) were made with it. `tessdraw-large.c` is the big-draw
+tool (options: `G` patches, `SPLIT`, `RPS`, `FILL`, `CULLBACK`, `CULLFRONT`, `SIM`, `SUBMITS`).
