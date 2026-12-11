@@ -190,6 +190,28 @@ int main(int argc, char **argv) {
            (unsigned long long)res[0], (unsigned long long)res[1], (unsigned long long)res[2], (unsigned long long)res[3]);
     return ok ? 0 : 1;
   }
+  if (!strcmp(mode, "xfbq")) { /* transform feedback stream query, read by vkGetQueryPoolResults and by vkCmdCopyQueryPoolResults */
+    PFN_vkCmdBeginQueryIndexedEXT bqi = (PFN_vkCmdBeginQueryIndexedEXT)gdpa(dev, "vkCmdBeginQueryIndexedEXT");
+    PFN_vkCmdEndQueryIndexedEXT eqi = (PFN_vkCmdEndQueryIndexedEXT)gdpa(dev, "vkCmdEndQueryIndexedEXT");
+    PFN_vkCmdCopyQueryPoolResults cpq = (PFN_vkCmdCopyQueryPoolResults)gdpa(dev, "vkCmdCopyQueryPoolResults");
+    VkQueryPool xq; VkQueryPoolCreateInfo xqi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, .queryCount = 2};
+    CK(vkCreateQueryPool(dev, &xqi, NULL, &xq));
+    VkBuffer cbuf; VkDeviceMemory cm; void *cp; MKBUF(cbuf, cm, cp, 4096, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    memset(cp, 0xAB, 256);
+    CK(vkBeginCommandBuffer(cb, &bb)); vkCmdResetQueryPool(cb, xq, 0, 2); vkCmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[0]);
+    vkCmdBindTransformFeedbackBuffersEXT(cb, 0, 1, &xb, &off, &xsz); vkCmdBeginTransformFeedbackEXT(cb, 0, 0, NULL, NULL);
+    bqi(cb, xq, 0, 0, 0); DRAWTESS(cb, level4); eqi(cb, xq, 0, 0);
+    vkCmdEndTransformFeedbackEXT(cb, 0, 0, NULL, NULL); vkCmdEndRenderPass(cb);
+    cpq(cb, xq, 0, 1, cbuf, 0, 32, VK_QUERY_RESULT_WITH_AVAILABILITY_BIT); /* 32-bit: written, needed, availability */
+    SUBMIT();
+    uint64_t g[3] = {0}; VkResult gr = vkGetQueryPoolResults(dev, xq, 0, 1, sizeof g, g, 24, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    const uint32_t *c = cp;
+    int ok = gr == VK_SUCCESS && g[0] == 24 && g[1] == 24 && g[2] == 1 && c[0] == 24 && c[1] == 24 && c[2] == 1;
+    printf("RESULT xfbq %s get(written,needed,avail)=%llu,%llu,%llu (expect 24,24,1) copy=%u,%u,%u (expect 24,24,1)\n", ok ? "OK" : "FAIL",
+           (unsigned long long)g[0], (unsigned long long)g[1], (unsigned long long)g[2], c[0], c[1], c[2]);
+    return ok ? 0 : 1;
+  }
   if (!strcmp(mode, "sec")) {
     unsigned char *img[2]; static unsigned char keep[2][W * W * 4];
     for (int pass = 0; pass < 2; pass++) {
