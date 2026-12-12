@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 14:52:45 -0300
+Subject: [PATCH 74/75] pvr: VK_EXT_depth_clip_control and dynamic depth clamp/clip
+ enable
+
+The vendor driver advertises depthClipControl, extendedDynamicState3DepthClipEnable
+and extendedDynamicState3DepthClampEnable; the driver already had the pieces:
+the clip mode is chosen per draw from the dynamic depth clip/clamp state, and a
+pipeline with dynamic depth clamp enable always clamps in the fragment shader.
+
+depthClipControl: the hardware clips 0 <= z <= w, the extension asks for
+-w <= z <= w, so the last pre-raster stage (vertex shader, or tessellation
+evaluation shader) writes (z + w) / 2 through nir_lower_clip_halfz when the
+pipeline sets negativeOneToOne. The dynamic form
+(extendedDynamicState3DepthClipNegativeOneToOne) is not advertised.
+
+CTS depth_clamp/depth_clip glob (1237 cases): 196 Pass (a733.24: 80), every
+case the vendor passes (194) passes; fragdepth 27 Pass, 18 NotSupported.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c   | 10 ++++++++++
+ src/imagination/vulkan/pvr_physical_device.c |  8 ++++++--
+ 2 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 513b8e3313e..d7f48d825b6 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4447,6 +4447,16 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       if (result != VK_SUCCESS)
+          goto err_free_build_context;
+ 
++      /* VK_EXT_depth_clip_control: the clip volume is -w <= z <= w. The
++       * hardware clips 0 <= z <= w, so the last pre-raster stage writes
++       * (z + w) / 2 instead.
++       */
++      if (state->vp && state->vp->depth_clip_negative_one_to_one &&
++          (stage == MESA_SHADER_TESS_EVAL ||
++           (stage == MESA_SHADER_VERTEX &&
++            gfx_pipeline->stage_indices[MESA_SHADER_TESS_EVAL] == ~0)))
++         NIR_PASS(_, nir_shaders[stage], nir_lower_clip_halfz);
++
+       if (vi_dynamic && stage == MESA_SHADER_VERTEX) {
+          pvr_vs_default_vertex_input(nir_shaders[stage],
+                                      dyn_vi_bindings,
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index f534fede026..fe915d032ba 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -200,6 +200,7 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_custom_border_color = true,
+       .EXT_debug_marker = true,
+       .EXT_depth_clamp_zero_one = true,
++      .EXT_depth_clip_control = true,
+       .EXT_depth_clip_enable = true,
+       .EXT_device_memory_report = true,
+       .EXT_display_control = PVR_USE_WSI_PLATFORM_DISPLAY,
+@@ -446,7 +447,7 @@ static void pvr_physical_device_get_supported_features(
+ 
+       /* VK_EXT_extended_dynamic_state3 */
+       .extendedDynamicState3TessellationDomainOrigin = true,
+-      .extendedDynamicState3DepthClampEnable = false,
++      .extendedDynamicState3DepthClampEnable = true,
+       .extendedDynamicState3PolygonMode = false,
+       .extendedDynamicState3RasterizationSamples = true,
+       .extendedDynamicState3SampleMask = true,
+@@ -459,7 +460,7 @@ static void pvr_physical_device_get_supported_features(
+       .extendedDynamicState3RasterizationStream = false,
+       .extendedDynamicState3ConservativeRasterizationMode = false,
+       .extendedDynamicState3ExtraPrimitiveOverestimationSize = false,
+-      .extendedDynamicState3DepthClipEnable = false,
++      .extendedDynamicState3DepthClipEnable = true,
+       .extendedDynamicState3SampleLocationsEnable = false,
+       .extendedDynamicState3ColorBlendAdvanced = false,
+       .extendedDynamicState3ProvokingVertexMode = false,
+@@ -591,6 +592,9 @@ static void pvr_physical_device_get_supported_features(
+       /* VK_EXT_custom_border_color */
+       .customBorderColors = true,
+ 
++      /* VK_EXT_depth_clip_control */
++      .depthClipControl = true,
++
+       /* VK_EXT_depth_clip_enable */
+       .depthClipEnable = true,
+ 

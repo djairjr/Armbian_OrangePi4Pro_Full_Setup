@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 14:52:45 -0300
+Subject: [PATCH 75/75] pvr: list VK_KHR_variable_pointers and
+ VK_KHR_zero_initialize_workgroup_memory
+
+Both features were already advertised (variablePointers,
+variablePointersStorageBuffer, shaderZeroInitializeWorkgroupMemory) and
+validated, but the extension names that the vendor driver lists were missing.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_physical_device.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index fe915d032ba..9701d59436f 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -126,6 +126,8 @@ static void pvr_physical_device_get_supported_extensions(
+    *extensions = (struct vk_device_extension_table){
+       .KHR_bind_memory2 = true,
+       .KHR_buffer_device_address = true,
++      .KHR_variable_pointers = true,
++      .KHR_zero_initialize_workgroup_memory = true,
+       .KHR_copy_commands2 = true,
+       .KHR_create_renderpass2 = true,
+       .KHR_dedicated_allocation = true,
