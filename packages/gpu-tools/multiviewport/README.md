@@ -5,7 +5,7 @@ scissor that cuts 8 pixels off its right edge. The vertex shader selects the vie
 by viewport index. Environment: `SPV` (directory with `mvp_vert.spv`, `mvp_frag.spv`, `mvp_vert_noidx.spv`), `NV` (viewport count, default 4), `VERT` (vertex
 shader module name). The test refuses to run when the device does not report `multiViewport` and `shaderOutputViewportIndex`.
 
-Reference: lavapipe (`VK_ICD_FILENAMES=.../lvp_icd.json`). Result on the A733 as of 2026-12-10: see `docs/gpu-driver-consolidated-pending.md`, section 2.2.0.
+Reference: lavapipe (`VK_ICD_FILENAMES=.../lvp_icd.json`). Result on the A733 as of 2026-12-10: see `docs/gpu-driver-evidence-2026-12.md`, section E5.
 
 ## Closed investigation
 

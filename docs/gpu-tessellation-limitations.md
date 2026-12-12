@@ -1,8 +1,9 @@
 # Tessellation: known limitations and how they are reported
 
 Status: written 2026-12-11, for the tessellation lowering of the PowerVR Vulkan driver
-(series 0029-0055 of `packages/mesa/`). Tessellation is still behind the test gate
-`PVR_TEST_TESS` (see `docs/gpu-driver-consolidated-pending.md`, section 0). This file
+(series 0029-0056 and 0066 of `packages/mesa/`). `tessellationShader` has been advertised since
+package a733.21 (the test gate `PVR_TEST_TESS` was replaced by fixed values; see
+`docs/gpu-driver-consolidated-pending.md`, section 1). This file
 lists what the implementation does **not** do, what an application sees when it hits
 one of those limits, and why the report goes through the channels it does.
 
@@ -104,7 +105,7 @@ drivers, to turn an allowed outcome into another allowed outcome.
 
 ## Evidence
 
-- Series 0051, 0052: `docs/gpu-driver-consolidated-pending.md`, section 0, T1.
+- Series 0051, 0052: `docs/gpu-driver-evidence-2026-12.md`, section E1, T1.
 - Direct and split draws byte-identical, failure message, no firmware reset: board run of
   2026-12-11 with `tessdraw-large` (`docs/gpu-tessellation-kit/tessdraw-large.c`).
 - CTS `dEQP-VK.tessellation.*` with series 0051-0055 (gated library, board, 2026-12-11):

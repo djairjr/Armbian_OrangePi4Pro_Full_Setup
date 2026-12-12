@@ -32,7 +32,7 @@ of Intel, while the three references already differ from each other by up to 194
 4. Reference images: `reference/tess TRI equal fill 4 4 4 4 4 0 out.ppm` (and `line`) on a machine with real
    tessellation (the `tessellationShader` feature).
 5. Compare pixel by pixel; keep any script that reads sizes from the board bounded (see the lessons in
-   `docs/gpu-driver-consolidated-pending.md`).
+   `docs/gpu-driver-consolidated-pending.md`, section 8).
 
 ## Expected values and why they are not 15 and 48
 
