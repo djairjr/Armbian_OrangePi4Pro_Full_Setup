@@ -420,3 +420,28 @@ Group `dEQP-VK.robustness.robustness2.*null_descriptor*`, 30 356 cases, run on t
 - Not documented anywhere local (vdm.xml, DDK 1.18, PowerVR SDK docs, vendor-docs): the payload of the "GS info" block in the VDM stream (GS PDS data/code addresses, output size) and how the GS gets vertex counts. `VDM_STATE2..5` describe only the VS. UNKNOWN.
 - Other drivers (Mesa tree `mesa-tess`): v3dv (GS in hardware, two variants, binning and render), Turnip (GS in hardware, input primitive/vertex strides in constants, `VARYING_SLOT_GS_VERTEX_FLAGS_IR3` for emits), NVK (hardware GS stage), PanVK (`geometryShader = false`), Asahi (compute lowering through `poly_nir_lower_gs` in `src/poly`: count shader, pre-GS and rasterization draw). None gives the PowerVR layout; they give the contract (strides, emit tracking, topology).
 - Consequence: the native path needs the unknown GS info layout first; the `src/poly` path already shares the tessellation infrastructure.
+
+## E15 — Closed vendor stack as an oracle (2026-12-12; a733.22 board booted with `pvrsrvkm` + `libVK_IMG 24.2`)
+
+Method: board switched with `a733-gpu-select vendor`, desktop left running, CTS `deqp-vk` with `VK_ICD_FILENAMES=img_icd.json`, `WAYLAND_DISPLAY`/`DISPLAY` unset (with them set the vendor ICD hangs inside deqp). The vendor result says what the hardware can do through the closed driver; it is evidence, not a specification. Raw results: `closed-probe/results/vendor-cts-*.tsv` (outside the repository). The same patterns have NOT yet been run on our driver on the same day, so no "ours" column is claimed here.
+
+| Group | Cases | Pass | NotSupported | Fail |
+|---|---|---|---|---|
+| renderpass1 `resolve_into_3d_image` (A6) | 10 | 10 | 0 | 0 |
+| dynamic rendering `ignore_ds_aspect` (A5) | 144 | 108 | 36 | 0 |
+| `depth_stencil_resolve`, d32_sfloat_s8_uint, 2 and 4 samples (A5) | 2 560 | 420 | 2 116 | **24** (all `depth_zero_*` / `depth_none_stencil_zero`: the vendor fails them too) |
+| `low_resolution_z` (A5) | 457 | 364 | 93 | 0 |
+| `zero_initialize_workgroup_memory.max_workgroups` (A1) | 9 | 3 | 6 | 0 |
+| occlusion queries (A7-E) | 441 | 386 | 55 | 0 |
+| all `query_pool.*` | 19 276 | 403 | 18 873 | 0 |
+| `*timestamp*` (A7-G) | 1 094 | 369 | 725 | 0 |
+| subgroup arithmetic 64-bit (A7-A) | 1 428 | 504 | 924 | 0 |
+| `attachment_no_location` (A7-B) | 23 | 23 | 0 | 0 |
+| `shared_binary_semaphore` (A7-D) | 5 730 | 0 | 5 730 | 0 (feature not advertised: no oracle) |
+| `memory_model.message_passing.core11.u32.coherent` (B1) | 284 | 43 | 241 | 0 |
+| 16-bit storage (B3) | 2 970 | 1 210 | 1 760 | 0 |
+| 8-bit storage (B3) | 439 | 193 | 246 | 0 |
+
+Vendor Vulkan 1.3.277 (`closed-probe/results/vendor-vulkaninfo.txt`): one queue family (graphics+compute+transfer+sparse, 2 queues); true: `vertexPipelineStoresAndAtomics`, `fragmentStoresAndAtomics`, `vulkanMemoryModel`(+DeviceScope), `shaderFloat16/Int16/Int8/Int64`, `sparseBinding`, `sparseResidencyBuffer/Image2D/Image3D`, `conditionalRendering`, `timelineSemaphore`, `bufferDeviceAddress`, `robustImageAccess`, `subgroupSize=1`, `maxInlineUniformTotalSize=1024`, `timestampPeriod=512`; false: `geometryShader`, `tessellationShader`, `depthBounds`, `multiViewport`, `descriptorIndexing`, `textureCompressionBC`, `pipelineStatisticsQuery`, `shaderBufferInt64Atomics`, `fillModeNonSolid`, `inheritedQueries`.
+
+Vendor GLES 3.2 (build 24.2@6603887), offscreen via `EGL_PLATFORM=surfaceless` (`closed-probe/gles/g.c`): `GL_EXT_geometry_shader` and `GL_EXT_tessellation_shader` are advertised and a minimal GS and a minimal TCS/TES program link and draw correctly; DXT1, DXT5 and RGTC1 uploads give `GL_INVALID_ENUM` (no dxt/s3tc/rgtc/bptc in the extension list); ETC2 and ASTC LDR are present. Whether the vendor GLES runs the GS in hardware or emulates it is NOT known yet (the `spy.so` capture at the TA kick, bridge 130 func 12, has not located the VDM control stream).
