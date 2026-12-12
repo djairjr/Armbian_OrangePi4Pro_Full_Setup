@@ -399,3 +399,14 @@ Method (FACT): CTS groups `api.info.*`, `api.version_check.*`, `info.*` run on t
   intermittent timestamp, DEVICE_LOST/crashes, the 5 `i64/u64` HANG cases) fail or hang on features the driver ALREADY advertises, so they block
   conformance at any version. Features that are not advertised only produce NotSupported and do not block it.
 - Next action: fix 3 (small, independent), then P7, then P9-B; then the P10 cases one by one with a minimal program each.
+
+## E13. nullDescriptor (A4), measured 2026-12-11
+
+Group `dEQP-VK.robustness.robustness2.*null_descriptor*`, 30 356 cases, run on the board with `wd.py` (watchdog, 90 s stall limit).
+
+- Before (a733.22): 8 748 Pass, 19 628 NotSupported, 1 944 Fail, 36 CRASH.
+- After (library md5 2eb06523…, branch `pkg/a733.23` of the package tree): 10 728 Pass, 19 628 NotSupported, 0 Fail, 0 CRASH, 0 HANG. The 1 980 former Fail/CRASH cases are exactly the new Pass; NotSupported did not move. No `FW context reset` in the journal during the run.
+- Cause 1 (all 1 944 Fail, `sampled_image`, every stage and dimension): a null image view is written as a valid non-zero 1x1 texture state, so sampling needs no run-time test; the null-descriptor test only recognizes all-zero dwords, hence `textureSize` of a null view was 1x1 (minimal program: `size(0)=1 1`, `size(-1)=1 1`, `size(MAX)=1 1`; fetch/texture/lod/grad and `textureQueryLevels` already returned 0). The fragment-only `textureQueryLod` of the 1D and 1D-array cases failed for the same reason. Fix: bit 9 of `pck_info` marks the null state (`PVR_PCK_INFO_NULL_BIT`); the four queries return 0 when it is set (`pco_nir_tex.c`; the driver sets it in `pvr_init_null_tex_state`).
+- Cause 2 (36 CRASH, `vertex_attribute_fetch`): `vkCmdBindVertexBuffers2` read `buffer->vk` of a NULL buffer. Fix: a null buffer has range 0 and the vertex-fetch PDS is generated in the bounded mode whenever `nullDescriptor` is enabled (`pvr_vertex_fetch_is_robust`), so the fetch reads the robustness buffer; the PDS entry handlers for the DDMADT size and the max index accept a null buffer.
+- A2 (same session): `info.device_extension_dependencies` is a loader limitation (trixie loader 1.4.309 drops `VK_KHR_surface_maintenance1`); with loader 1.4.341 the case passes.
+- Not yet measured: regressions in other groups, and the run-time cost of the bounded vertex fetch for applications that enable `nullDescriptor` (Zink does).
