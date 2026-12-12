@@ -42,7 +42,7 @@ static VkImageView mkview(VkImage im, VkFormat f, VkImageAspectFlags a) {
 int main(int argc, char **argv) {
   if (argc < 3) { printf("usage: cb dc|ri|rb 0|1 [reps]\n"); return 1; }
   const char *mode = argv[1]; int flag = atoi(argv[2]); int reps = argc > 3 ? atoi(argv[3]) : 5;
-  int is_pm = !strcmp(mode, "pm"), is_dc = !strcmp(mode, "dc"), is_ri = !strcmp(mode, "ri"), is_rb = !strcmp(mode, "rb");
+  int is_dv = !strcmp(mode, "dv"), is_pm = !strcmp(mode, "pm"), is_dc = !strcmp(mode, "dc"), is_ri = !strcmp(mode, "ri"), is_rb = !strcmp(mode, "rb");
   void *lib = dlopen("libvulkan.so.1", RTLD_NOW); PFN_vkGetInstanceProcAddr gipa = dlsym(lib, "vkGetInstanceProcAddr");
   PFN_vkCreateInstance ci = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
   VkApplicationInfo ai = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1};
@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
   I(vkEnumeratePhysicalDevices); I(vkCreateDevice); I(vkGetDeviceProcAddr); I(vkGetPhysicalDeviceMemoryProperties);
   uint32_t n = 1; VkPhysicalDevice pd; vkEnumeratePhysicalDevices(inst, &n, &pd); vkGetPhysicalDeviceMemoryProperties(pd, &mp);
   float prio = 1; VkDeviceQueueCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = 0, .queueCount = 1, .pQueuePriorities = &prio};
-  VkPhysicalDeviceFeatures feat = {0}; feat.depthClamp = is_dc && flag; feat.fillModeNonSolid = is_pm; feat.robustBufferAccess = is_rb && flag;
+  VkPhysicalDeviceFeatures feat = {0}; feat.depthClamp = (is_dc || is_dv) && flag; feat.fillModeNonSolid = is_pm; feat.robustBufferAccess = is_rb && flag;
   VkPhysicalDeviceImageRobustnessFeatures irf = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_ROBUSTNESS_FEATURES, .robustImageAccess = is_ri && flag};
   const char *ext[] = {"VK_EXT_image_robustness"};
   VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = is_ri ? &irf : NULL, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi, .pEnabledFeatures = &feat, .enabledExtensionCount = is_ri ? 1 : 0, .ppEnabledExtensionNames = ext};
@@ -63,34 +63,36 @@ int main(int argc, char **argv) {
   VkCommandBufferAllocateInfo cbi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = cp, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1}; VkCommandBuffer cb; CK(vkAllocateCommandBuffers(dev, &cbi, &cb));
   VkCommandBufferBeginInfo bb = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; CK(vkBeginCommandBuffer(cb, &bb));
   double work = 0; const char *unit = "";
-  if (is_dc || is_pm) {
+  VkBuffer dvbuf = 0; float *dvmap = NULL;
+  if (is_dc || is_pm || is_dv) {
     D(vkCmdBindIndexBuffer); D(vkCmdDrawIndexed);
     D(vkCreateRenderPass); D(vkCreateFramebuffer); D(vkCreateGraphicsPipelines); D(vkCmdBeginRenderPass); D(vkCmdEndRenderPass); D(vkCmdDraw);
-    VkImage col = mkimg(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, W), dep = mkimg(VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, W);
+    VkImage col = mkimg(VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, W), dep = mkimg(VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (is_dv ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), W);
     VkImageView views[2] = {mkview(col, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT), mkview(dep, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT)};
     VkAttachmentDescription ad[2] = {
       {.format = VK_FORMAT_R8G8B8A8_UNORM, .samples = 1, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
-      {.format = VK_FORMAT_D32_SFLOAT, .samples = 1, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL}};
+      {.format = VK_FORMAT_D32_SFLOAT, .samples = 1, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = is_dv ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .finalLayout = is_dv ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL}};
     VkAttachmentReference ar = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, dr = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sd = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &ar, .pDepthStencilAttachment = &dr};
     VkRenderPassCreateInfo rpi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 2, .pAttachments = ad, .subpassCount = 1, .pSubpasses = &sd}; VkRenderPass rp; CK(vkCreateRenderPass(dev, &rpi, NULL, &rp));
     VkFramebufferCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 2, .pAttachments = views, .width = W, .height = W, .layers = 1}; VkFramebuffer fb; CK(vkCreateFramebuffer(dev, &fi, NULL, &fb));
     VkPipelineLayoutCreateInfo pli = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; VkPipelineLayout pl; CK(vkCreatePipelineLayout(dev, &pli, NULL, &pl));
-    VkPipelineShaderStageCreateInfo st[2] = {0}; VkShaderStageFlagBits fl[2] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT}; st[0].module = mod(is_pm ? "pm.vert.spv" : "dc.vert.spv"); st[1].module = mod(is_pm ? "pm.frag.spv" : "dc.frag.spv");
+    VkPipelineShaderStageCreateInfo st[2] = {0}; VkShaderStageFlagBits fl[2] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT}; st[0].module = mod(is_dv ? "dv.vert.spv" : is_pm ? "pm.vert.spv" : "dc.vert.spv"); st[1].module = mod((is_pm || is_dv) ? "pm.frag.spv" : "dc.frag.spv");
     for (int i = 0; i < 2; i++) { st[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; st[i].stage = fl[i]; st[i].pName = "main"; }
     VkPipelineVertexInputStateCreateInfo vis = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ias = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
-    VkViewport vp = {0, 0, W, W, 0, 1}; VkRect2D sc = {{0, 0}, {W, W}}; VkPipelineViewportStateCreateInfo vps = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc};
-    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = (is_dc && flag) ? VK_TRUE : VK_FALSE, .polygonMode = (is_pm && flag / 100) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL, .cullMode = is_pm ? ((flag / 10) % 10 == 1 ? VK_CULL_MODE_FRONT_BIT : (flag / 10) % 10 == 2 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE) : VK_CULL_MODE_NONE, .lineWidth = 1};
+    VkViewport vp = {0, 0, W, W, is_dv ? 0.25f : 0.0f, is_dv ? 0.75f : 1.0f}; VkRect2D sc = {{0, 0}, {W, W}}; VkPipelineViewportStateCreateInfo vps = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc};
+    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = ((is_dc || is_dv) && flag) ? VK_TRUE : VK_FALSE, .polygonMode = (is_pm && flag / 100) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL, .cullMode = is_pm ? ((flag / 10) % 10 == 1 ? VK_CULL_MODE_FRONT_BIT : (flag / 10) % 10 == 2 ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE) : VK_CULL_MODE_NONE, .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = 1};
-    VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = is_dc, .depthWriteEnable = is_dc, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL, .maxDepthBounds = 1};
+    VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = is_dc || is_dv, .depthWriteEnable = is_dc || is_dv, .depthCompareOp = is_dv ? VK_COMPARE_OP_ALWAYS : VK_COMPARE_OP_LESS_OR_EQUAL, .maxDepthBounds = 1};
     VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf}; VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &cba};
     VkGraphicsPipelineCreateInfo gpi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = st, .pVertexInputState = &vis, .pInputAssemblyState = &ias, .pViewportState = &vps, .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cbs, .layout = pl, .renderPass = rp};
     VkPipeline pipe; CK(vkCreateGraphicsPipelines(dev, NULL, 1, &gpi, NULL, &pipe));
     VkClearValue cv[2] = {{.color = {{0, 0, 0, 1}}}, {.depthStencil = {1.0f, 0}}};
     VkRenderPassBeginInfo rb2 = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, W}}, .clearValueCount = 2, .pClearValues = cv};
     vkCmdBeginRenderPass(cb, &rb2, VK_SUBPASS_CONTENTS_INLINE); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-    if (is_dc) { vkCmdDraw(cb, 6, 41, 0, 0); work = 41.0 * W * W / 1e6; unit = "Mpix covered/s"; }
+    if (is_dv) { vkCmdDraw(cb, 6, 1, 0, 0); work = 1; unit = "draw"; }
+    else if (is_dc) { vkCmdDraw(cb, 6, 41, 0, 0); work = 41.0 * W * W / 1e6; unit = "Mpix covered/s"; }
     else {
       const int NT = 262144, REP = 20; int indexed = flag % 10;
       if (indexed) { VkBuffer ib = mkbuf((VkDeviceSize)NT * 12, VK_BUFFER_USAGE_INDEX_BUFFER_BIT); uint32_t *ix = last_map; for (int i = 0; i < NT * 3; i++) ix[i] = i; vkCmdBindIndexBuffer(cb, ib, 0, VK_INDEX_TYPE_UINT32); }
@@ -98,6 +100,11 @@ int main(int argc, char **argv) {
       work = (double)NT * REP / 1e6; unit = "Mtri/s";
     }
     vkCmdEndRenderPass(cb);
+    if (is_dv) {
+      D(vkCmdCopyImageToBuffer); dvbuf = mkbuf(W * W * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT); dvmap = last_map;
+      VkBufferImageCopy bc = {.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1}, .imageExtent = {W, W, 1}};
+      vkCmdCopyImageToBuffer(cb, dep, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dvbuf, 1, &bc);
+    }
   } else {
     D(vkCreateDescriptorSetLayout); D(vkCreateDescriptorPool); D(vkAllocateDescriptorSets); D(vkUpdateDescriptorSets); D(vkCreateComputePipelines);
     D(vkCmdBindDescriptorSets); D(vkCmdDispatch); D(vkCmdPipelineBarrier);
@@ -125,5 +132,6 @@ int main(int argc, char **argv) {
   VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
   for (int rep = 0; rep < reps; rep++) { VkFence f; CK(vkCreateFence(dev, &fci, NULL, &f)); double t0 = now(); CK(vkQueueSubmit(q, 1, &si, f)); VkResult r = vkWaitForFences(dev, 1, &f, VK_TRUE, 120ull * 1000000000ull); double t1 = now();
     if (r) { printf("wait=%d\n", r); return 2; } printf("%s=%d rep%d %.1f ms (%.1f %s)\n", mode, flag, rep, t1 - t0, work / (t1 - t0) * 1000.0, unit); }
+  if (is_dv) printf("depth at centre = %.4f (clamp to viewport [0.25,0.75] would give 0.7500; z=2.0 sent)\n", dvmap[(W / 2) * W + W / 2]);
   return 0;
 }
