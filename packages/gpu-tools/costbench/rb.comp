@@ -1,0 +1,11 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(binding = 1) buffer B { vec4 d[]; };
+void main() {
+  uint g = gl_GlobalInvocationID.x;
+  for (uint it = 0u; it < 16u; it++) {
+    uint base = (g * 4u + it * 65536u) % 1048000u;
+    vec4 a = d[base], b = d[base + 1u], c = d[base + 2u], e = d[base + 3u];
+    d[base] = a + b; d[base + 1u] = b + c; d[base + 2u] = c + e; d[base + 3u] = e + a;
+  }
+}

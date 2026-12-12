@@ -123,6 +123,17 @@ Most commits state a cause with evidence (merged tessellation mode, winding, the
 | 0008 | implement depthClamp by clamping the fragment depth | cause sound (vendor control stream); depth written from the fragment shader normally disables early depth test; cost not measured | measure with depthClamp on and off |
 | 0021 | return zero for out-of-range image accesses | cause sound; run-time bounds checks on every fetch and image atomic; cost not measured | measure with `robustImageAccess` on and off |
 
+Measured costs (2026-12-12, board a733.24, `packages/gpu-tools/costbench`, feature off against on in the same driver, minimum of 4 runs, 3 interleaved rounds):
+
+| Series | Test | Off | On | Verdict |
+|---|---|---|---|---|
+| 0008 depthClamp | 41 overlapping 512x512 layers, front to back, heavy fragment shader, depth test | 18.8 ms | **741.9 ms (39x)** | FACT: 18.1 ms per layer = every hidden layer is shaded; the shader depth write disables early depth rejection. Real defect, see below |
+| 0021 robustImageAccess | 64 imageLoad per invocation, 4096x64 invocations x20 | 4443 ms | 4509 ms (+1.5%) | within noise: accepted |
+| 0038/0039 robustBufferAccess | 16 rounds of 4 vec4 loads and 4 stores per invocation | 2448 ms | 2371 ms (-3%) | within noise: accepted (that the checks are active is shown by the passing CTS robustness groups, not by this test) |
+| 0026 polygon mode LINE + cull front (kept clockwise) | 262 144 clockwise triangles x20 | fill 315 ms, line without cull 498 ms | line + cull front 812 ms non indexed (2.7x fill), 394 ms indexed (1.3x fill) | cost bounded to polygon mode LINE/POINT with culling; ODD: the non indexed path (PDS reverses the vertex index) is twice as slow as the indexed one (compute rewrite): investigate |
+
+0008 finding: `ppp.xml` documents `OUTPUT_SEL.isp_position_depth_clamp_z` ("if set, the Z value written into the ISP vertex data is depth clamped") and no driver code references it. A hardware clamp that keeps early depth rejection may exist; the open questions are whether it clamps to [0,1] only (Vulkan needs [minDepth,maxDepth]) and per vertex instead of per fragment. Experiment: set it and read the `draw.depth_clamp.*` CTS (135 Pass today).
+
 Rule recorded in the agent memory: a fix that only makes the failing test pass is not a fix; state the cause, then compare shader size and compile time or run time.
 
 ## 4. B2 geometryShader: analysis of 2026-12-10 (before any code)

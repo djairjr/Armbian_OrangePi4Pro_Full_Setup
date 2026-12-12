@@ -1,0 +1,12 @@
+#version 450
+layout(local_size_x = 64) in;
+layout(binding = 0, rgba8) uniform readonly image2D img;
+layout(binding = 1) buffer B { uint o[]; };
+void main() {
+  uint g = gl_GlobalInvocationID.x, s = 0u;
+  for (uint i = 0u; i < 64u; i++) {
+    ivec2 c = ivec2((g * 7919u + i * 104729u) % 1024u, (g * 31u + i * 977u) % 1024u);
+    s += uint(imageLoad(img, c).r * 255.0);
+  }
+  o[g] = s;
+}
