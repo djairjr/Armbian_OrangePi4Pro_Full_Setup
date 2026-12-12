@@ -17,8 +17,9 @@ the implementation is complete and the relevant CTS groups pass. The full CTS is
 ## 0. START HERE (written 2026-12-10 night for the session of 2026-12-11)
 
 State in six lines (FACT, details in sections 1 to 1.3):
-- Installed and verified: kernel #20, modules 1.2.2, Mesa a733.20 (series 0001-0050). `verify-a733.sh` 0 failures, `xtest-xorg-zink.sh` passes, 0 FW resets.
-- `tessellationShader` works behind the local gate `PVR_TEST_TESS` and is NOT advertised; the owner ruled that it cannot be advertised in its current state.
+- Installed and verified: kernel #20, modules 1.2.2, Mesa a733.21 (series 0001-0066). `verify-a733.sh` 0 failures, owner saw the picture from boot to GDM. OPEN: GPU jobs that
+  hang until the 500 ms job timeout and sporadic `FW context reset` during `glxgears` (section 1.0); present in every package tested back to a733.15, but see 1.0 for the bare-Xorg difference.
+- `tessellationShader` and `pipelineStatisticsQuery` are advertised since a733.21 (the gate was replaced by fixed values; CTS: statistics 6100 Pass 0 Fail, tessellation 0 Fail).
 - `geometryShader`: analysis and milestones M0-M5 written (section 2.2.0 P9-E); no code yet.
 - `multiViewport` is CLOSED, `P6` is FIXED, `vertexPipelineStoresAndAtomics` is ON (section 1.2). Do not reopen them without new evidence.
 - Two trees carry a local gate that must never be committed or packaged: `mesa` (`PVR_TEST_SMALL_TYPES`) and `mesa-tess` (`PVR_TEST_TESS`).
@@ -149,11 +150,36 @@ FACT (inventory of 2026-12-02/03, board package a733.17 = patches 0001-0023):
   (`packages/powervr-kernel-module/`): 0001 (port), 0002 (job-timeout fence), 0003 (`UPDATE_STATS`); all in module 1.2.2.
   `tessellationShader` is still NOT advertised: it works only behind the local, never-committed gate `PVR_TEST_TESS` (`docs/gpu-tessellation-kit/tess-test-gate.diff`).
 - Source trees (checked 2026-12-10 night): `mesa` (branch `a733-on-fork`, at 0045) has the uncommitted gate `PVR_TEST_SMALL_TYPES`; `mesa-tess` (branch `tess-m5`,
-  = 0050) has the uncommitted gate `PVR_TEST_TESS`; `mesa-a18` (branch `pkg/a733.20`, = 0050, no gates) is the clean tree that was packaged. Neither gate may be
+  = 0050) has the uncommitted gate `PVR_TEST_TESS`; `mesa-a18` (branch `pkg/a733.21`, = 0066, no gates) is the clean tree that was packaged. Neither gate may be
   committed or packaged. The repository `main` is about 30 commits ahead of `origin` (not pushed).
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays.
 
-## 1.1 Installed on the board (2026-12-10 night, FACT)
+## 1.0 Installed on the board now (2026-12-11, package a733.21, FACT)
+
+Package a733.21 = series 0001-0066 (`packages/mesa/SERIES.md`; the series was regenerated from the packaged commits, so `git am` on base `e737139f66e` reproduces
+`mesa-a18` branch `pkg/a733.21` exactly), library md5 `89adc63b012124a5ba1407f9156ca9bf`, installed with `sudo bash ~/inst21.sh` and a reboot. Owner: "boot complete
+with image from the start to GDM". `verify-a733.sh` 0 failures (its expected md5 was updated). `xtest-xorg-zink.sh`: Xorg alive, glxgears 59.8 FPS, 0 SIGSEGV.
+New since a733.20: `pipelineStatisticsQuery` (fragment shader invocations counted by an atomic in the fragment shader, timestamps of secondary command buffers kept),
+`tessellationShader` advertised.
+
+### 1.0.1 GPU jobs that hang and `FW context reset` (measured 2026-12-11, OPEN, cause UNKNOWN)
+
+Primary data, all on the board with the same `glxgears` and kernel/module of the day (module 1.2.2):
+- User session (Mutter + Xwayland), 6 s per run, 12 runs per package, interleaved (`diag/sweep.sh`): every package from a733.15 to a733.21 gives 40.6-41.8 kernel
+  `Job timeout` lines per run, and 19 of 84 runs have a `FW context reset` (a733.15: 4, .16: 2, .17: 4, .18: 2, .19: 2, .20: 1, .21: 4). No package is clean in this path.
+- Per run, the glxgears jobs of its first frames do not finish; the scheduler timeout repeats every 0.5 s until the process is killed, and the reset (`reason=1 dm=3`,
+  3D lockup) appears when the process is killed. The driver submits only 22-28 job groups in 6 s (gaps of 1.0, 1.5, 2.1 s = multiples of the timeout).
+- With a driver log of every buffer and job (patch kept in `/srv/OrangePi4Pro/mesa-rebase/diag/pvr-diag-2026-12-11.patch`, never committed): in 3 of 3 captured resets the
+  `fault_addr` is the start of the region-headers array of one `rt_data` of a render target dataset created from scratch (`pool_hit=0`, 300x300, region headers 896 bytes
+  per `rt_data` inside a 4096-byte buffer, sized correctly). It is not the fragment-counter buffer of `pipelineStatisticsQuery` nor a poly-params buffer.
+- Bare Xorg (`xtest-xorg-zink.sh`, which clears dmesg first and greps resets after the client): older packages gave 0 resets in the runs recorded in the session
+  transcripts (a733.16, .19, .20). Today, 4 interleaved runs each: a733.21 `Job timeout` 10, 3, 5, 5, 1 reset, 58.5-59.0 FPS; a733.15 `Job timeout` 2, 0, 2, 2, 0 resets,
+  59.7-59.9 FPS. An earlier A/B of a733.21 against a733.20 (3 runs each) showed equal FPS and one reset.
+- UNKNOWN: why the 3D job locks up on the region headers; whether a733.21 is worse than a733.15-.20 in bare Xorg (4 runs per package is too few; the in-session sweep shows no
+  difference); the older kernel module was not tested. Bisecting a733.15-.21 in bare Xorg is the next measurement if this item is resumed.
+- The package gate "0 resets in `xtest`" therefore cannot be met by any package; `verify-a733.sh` and the `xtest` journal check before the client only prove a quiet desktop.
+
+## 1.1 Previous install (2026-12-10 night, a733.20, FACT)
 
 Kernel `6.6.98-vendor-sun60iw2 #20`, `a733-powervr-modules 1.2.2` (patches 0001-0003), `a733-mesa-open a733.20` (series 0001-0050, library md5
 `5f219babe510dcb25e963d63bed4e35e`, built from the clean worktree `mesa-a18` branch `pkg/a733.20`, no `PVR_*` test strings). Installed with
