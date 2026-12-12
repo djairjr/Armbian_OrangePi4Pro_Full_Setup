@@ -6,7 +6,7 @@ set -u
 U=${A733_USER:?set A733_USER to the desktop user}
 EXPECT_KERNEL=${EXPECT_KERNEL:-6.6.98-vendor-sun60iw2}
 # The version stamp inside the library lags by one commit (it is only refreshed when meson reconfigures): identify the build by md5.
-EXPECT_MESA_MD5=${EXPECT_MESA_MD5:-89adc63b012124a5ba1407f9156ca9bf}   # a733-mesa-open a733.21 (patches 0001-0066)
+EXPECT_MESA_MD5=${EXPECT_MESA_MD5:-4d86c46aa349a665e6ce9a156d68f853}   # a733-mesa-open a733.22 (patches 0001-0066 + maxInlineUniformTotalSize)
 # SPI NOR boot chain: boot_package with the calculated HDMI PHY PLL (series 0012), flashed 2026-12-05 (docs/boot-and-storage.md)
 EXPECT_SPI_BOOT0=${EXPECT_SPI_BOOT0:-7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07}
 EXPECT_SPI_BOOT_PACKAGE=${EXPECT_SPI_BOOT_PACKAGE:-66f1fd7a12b3c72ccc408518e8221eee7deb9b1b00c8c0d4b186ab06a396ec22}
