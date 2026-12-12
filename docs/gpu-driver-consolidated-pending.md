@@ -78,7 +78,7 @@ against an independent reference for anything that draws).
 | D2 | P13 reproducible Cedar image (the build script copies `vendor/` and `tools/` from a running board) | clean build |
 | D3 | P14 port the patches to official Mesa (`mesa-official`, branch `a733-on-official`) | after P1; PDS programs moved to `pdsc`, `args.buffer[...]`; port the P15 PDS entries and tessellation too |
 | D4 | P15 root cause (ISP/TA face culling in LINE/POINT) | workaround DONE and installed (series 0026); cause UNKNOWN; the parked date (2026-12-09) has passed, so the deep diagnosis may resume (`docs/gpu-polygon-mode-culling.md`) |
-| D5 | Armbian PR #11740 open (review by EvilOlaf); Imagination forum questions Q2-Q15 drafted in `notes/FORUM-QUESTIONS-DRAFT.md`, posted by the owner | wait for the maintainers; owner posts |
+| D5 | Armbian PR #11740 open (review by EvilOlaf); Imagination forum: Q1 posted 2026-12-06 with no answer after days; owner decision 2026-12-12: the forum is NOT a channel for solutions. Q2-Q15 in `notes/FORUM-QUESTIONS-DRAFT.md` are now an inventory of unknowns to be found by our own work (firmware disassembly, closed-UMD capture with `closed-probe/spy.so`, register/ISA XML and DDK reading, minimal hardware probes) | wait only for the Armbian maintainers; everything else is ours |
 | D6 | Tessellation limits that remain by design (`docs/gpu-tessellation-limitations.md`): a draw above about 3/4 of the free memory fails with a message (no windowing), the prefix sum is serial, the application sees a failed submit as device lost | optional, none blocks conformance |
 
 ## 3. A1 in detail: GPU jobs that hang and `FW context reset` (measured 2026-12-11, OPEN, cause UNKNOWN)
