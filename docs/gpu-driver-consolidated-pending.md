@@ -108,6 +108,23 @@ Primary data, all on the board with the same `glxgears` and the kernel and modul
 
 FACT: the CTS cases `tessellation.user_defined_io.*.vertex_io_array_size_*` took 13.5 s of CPU each in the PCO compiler. Cause: a workaround of 2026-12-11 (e05421e788a) lowered every indirect `gl_in[]` access of the evaluation shader to if/else trees (NIR instructions 567 -> 4 343, then 34 761 after `poly_nir_lower_tes`). Reverting it alone gave 0.53 s. Real defect behind the workaround: `nir_lower_io.c` `get_io_offset` computes the offset of a compact array (`gl_ClipDistance`) correctly only for a constant index; the caller must lower the indirect dereferences of compact variables first. Fix (mesa-tess): lower only the compact input variables (`nir_lower_indirect_var_derefs_to_if_else_trees` with a set of them). Result on the board: slow case 0.52 s; `clipping.*dynamic_index.vert_tess*` 32 Pass / 0 Fail (32 NotSupported, unchanged); `dEQP-VK.tessellation.*` 340 Pass / 774 NotSupported, identical to the 2026-12-10 baseline, run time 65 s (was 310 s). Also two quadratic PCO passes made linear (`pco_shrink_vecs`, `pco_opt_comp_only_vecs`). Not yet in the installed package.
 
+## 3c. Audit of the packaged commits for symptom patches (2026-12-12)
+
+Why: the tessellation `gl_in[]` workaround (series 0055, replaced by 0072) made the CTS pass while multiplying the shader by 60 and hiding the real defect. Method: read the message of each of the 72 commits of `pkg/a733.24-wip` and check (1) is the cause stated with evidence, (2) was the real defect found, (3) was the cost measured. Limit: this reads messages, not every diff; the first commit (`8232dfced32`, stage A) is one bulk change and was not audited line by line.
+
+Most commits state a cause with evidence (merged tessellation mode, winding, the three transform feedback causes, RA vector spill, `depthClamp` found by comparing the vendor control stream, the `nir_lower_robust_access` contract). The ones that fall short:
+
+| Series | Commit | Problem | Action |
+|---|---|---|---|
+| 0055 | tessellation evaluation inputs without indirect array indexing | symptom patch; 60x shader size | DONE: replaced by 0072 (compact variables only) |
+| 0026 | draw polygon mode LINE and POINT with the kept face clockwise exactly | works around the P15 behaviour whose cause is still UNKNOWN (parked until 2026-12-09 resume); heavy mechanism (compute rewrite of indices, up to 256 MiB scratch); cost not measured | measure the cost on a line-mode scene; keep it marked as a workaround until P15 is resolved |
+| 0036 | fix tessellation chain (64-bit sysvals, host index buffer) | "the indirect indexed draw does not handle a large first index" is worked around with a host-allocated index buffer, the limitation was not investigated | find why the indirect indexed draw fails with a large first index |
+| 0038, 0039 | do not merge robust UBO/SSBO accesses; never merge robust SSBO stores | cause is sound (contract of `nir_lower_robust_access`); cost of no store merging under `robustBufferAccess` not measured | measure on a store-heavy shader |
+| 0008 | implement depthClamp by clamping the fragment depth | cause sound (vendor control stream); depth written from the fragment shader normally disables early depth test; cost not measured | measure with depthClamp on and off |
+| 0021 | return zero for out-of-range image accesses | cause sound; run-time bounds checks on every fetch and image atomic; cost not measured | measure with `robustImageAccess` on and off |
+
+Rule recorded in the agent memory: a fix that only makes the failing test pass is not a fix; state the cause, then compare shader size and compile time or run time.
+
 ## 4. B2 geometryShader: analysis of 2026-12-10 (before any code)
 
 - Current state (FACT): `geometryShader = false` (`pvr_physical_device.c`); pipeline creation hits `UNREACHABLE("Unsupported stage.")` for the geometry stage
