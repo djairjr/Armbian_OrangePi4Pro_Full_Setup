@@ -1,0 +1,4177 @@
+{
+	"$schema": "https://schema.khronos.org/vulkan/profiles-0.8-latest.json",
+	"capabilities": {
+		"device": {
+			"extensions": {
+				"VK_EXT_attachment_feedback_loop_dynamic_state": 1,
+				"VK_EXT_attachment_feedback_loop_layout": 2,
+				"VK_EXT_blend_operation_advanced": 2,
+				"VK_EXT_border_color_swizzle": 1,
+				"VK_EXT_buffer_device_address": 2,
+				"VK_EXT_calibrated_timestamps": 2,
+				"VK_EXT_color_write_enable": 1,
+				"VK_EXT_conditional_rendering": 2,
+				"VK_EXT_custom_border_color": 12,
+				"VK_EXT_debug_marker": 4,
+				"VK_EXT_depth_clamp_zero_one": 1,
+				"VK_EXT_depth_clip_control": 1,
+				"VK_EXT_depth_clip_enable": 1,
+				"VK_EXT_device_address_binding_report": 1,
+				"VK_EXT_device_memory_report": 2,
+				"VK_EXT_extended_dynamic_state": 1,
+				"VK_EXT_extended_dynamic_state2": 1,
+				"VK_EXT_extended_dynamic_state3": 2,
+				"VK_EXT_external_memory_acquire_unmodified": 1,
+				"VK_EXT_external_memory_dma_buf": 1,
+				"VK_EXT_frame_boundary": 1,
+				"VK_EXT_global_priority": 2,
+				"VK_EXT_global_priority_query": 1,
+				"VK_EXT_host_query_reset": 1,
+				"VK_EXT_image_compression_control": 1,
+				"VK_EXT_image_drm_format_modifier": 2,
+				"VK_EXT_image_robustness": 1,
+				"VK_EXT_index_type_uint8": 1,
+				"VK_EXT_inline_uniform_block": 1,
+				"VK_EXT_line_rasterization": 1,
+				"VK_EXT_load_store_op_none": 1,
+				"VK_EXT_physical_device_drm": 1,
+				"VK_EXT_pipeline_creation_cache_control": 3,
+				"VK_EXT_pipeline_creation_feedback": 1,
+				"VK_EXT_pipeline_protected_access": 1,
+				"VK_EXT_pipeline_robustness": 1,
+				"VK_EXT_primitive_topology_list_restart": 1,
+				"VK_EXT_private_data": 1,
+				"VK_EXT_provoking_vertex": 1,
+				"VK_EXT_queue_family_foreign": 1,
+				"VK_EXT_scalar_block_layout": 1,
+				"VK_EXT_separate_stencil_usage": 1,
+				"VK_EXT_shader_demote_to_helper_invocation": 1,
+				"VK_EXT_shader_tile_image": 1,
+				"VK_EXT_subgroup_size_control": 2,
+				"VK_EXT_subpass_merge_feedback": 2,
+				"VK_EXT_texel_buffer_alignment": 1,
+				"VK_EXT_tooling_info": 1,
+				"VK_EXT_vertex_attribute_divisor": 3,
+				"VK_IMG_relaxed_line_rasterization": 1,
+				"VK_KHR_16bit_storage": 1,
+				"VK_KHR_8bit_storage": 1,
+				"VK_KHR_bind_memory2": 1,
+				"VK_KHR_buffer_device_address": 1,
+				"VK_KHR_calibrated_timestamps": 1,
+				"VK_KHR_copy_commands2": 1,
+				"VK_KHR_create_renderpass2": 1,
+				"VK_KHR_dedicated_allocation": 3,
+				"VK_KHR_depth_stencil_resolve": 1,
+				"VK_KHR_descriptor_update_template": 1,
+				"VK_KHR_device_group": 4,
+				"VK_KHR_draw_indirect_count": 1,
+				"VK_KHR_driver_properties": 1,
+				"VK_KHR_dynamic_rendering": 1,
+				"VK_KHR_external_fence": 1,
+				"VK_KHR_external_fence_fd": 1,
+				"VK_KHR_external_memory": 1,
+				"VK_KHR_external_memory_fd": 1,
+				"VK_KHR_external_semaphore": 1,
+				"VK_KHR_external_semaphore_fd": 1,
+				"VK_KHR_format_feature_flags2": 2,
+				"VK_KHR_get_memory_requirements2": 1,
+				"VK_KHR_global_priority": 1,
+				"VK_KHR_image_format_list": 1,
+				"VK_KHR_imageless_framebuffer": 1,
+				"VK_KHR_index_type_uint8": 1,
+				"VK_KHR_line_rasterization": 1,
+				"VK_KHR_load_store_op_none": 1,
+				"VK_KHR_maintenance1": 2,
+				"VK_KHR_maintenance2": 1,
+				"VK_KHR_maintenance3": 1,
+				"VK_KHR_maintenance4": 2,
+				"VK_KHR_maintenance5": 1,
+				"VK_KHR_map_memory2": 1,
+				"VK_KHR_multiview": 1,
+				"VK_KHR_present_id": 1,
+				"VK_KHR_present_wait": 1,
+				"VK_KHR_push_descriptor": 2,
+				"VK_KHR_relaxed_block_layout": 1,
+				"VK_KHR_sampler_mirror_clamp_to_edge": 3,
+				"VK_KHR_sampler_ycbcr_conversion": 14,
+				"VK_KHR_separate_depth_stencil_layouts": 1,
+				"VK_KHR_shader_draw_parameters": 1,
+				"VK_KHR_shader_expect_assume": 1,
+				"VK_KHR_shader_float16_int8": 1,
+				"VK_KHR_shader_float_controls": 4,
+				"VK_KHR_shader_float_controls2": 1,
+				"VK_KHR_shader_integer_dot_product": 1,
+				"VK_KHR_shader_maximal_reconvergence": 1,
+				"VK_KHR_shader_non_semantic_info": 1,
+				"VK_KHR_shader_subgroup_extended_types": 1,
+				"VK_KHR_shader_subgroup_rotate": 2,
+				"VK_KHR_shader_terminate_invocation": 1,
+				"VK_KHR_spirv_1_4": 1,
+				"VK_KHR_storage_buffer_storage_class": 1,
+				"VK_KHR_swapchain": 70,
+				"VK_KHR_swapchain_mutable_format": 1,
+				"VK_KHR_synchronization2": 1,
+				"VK_KHR_timeline_semaphore": 2,
+				"VK_KHR_uniform_buffer_standard_layout": 1,
+				"VK_KHR_variable_pointers": 1,
+				"VK_KHR_vertex_attribute_divisor": 1,
+				"VK_KHR_vulkan_memory_model": 3,
+				"VK_KHR_zero_initialize_workgroup_memory": 1
+			},
+			"features": {
+				"VkPhysicalDeviceFeatures": {
+					"robustBufferAccess": true,
+					"fullDrawIndexUint32": true,
+					"imageCubeArray": true,
+					"independentBlend": true,
+					"geometryShader": false,
+					"tessellationShader": false,
+					"sampleRateShading": true,
+					"dualSrcBlend": true,
+					"logicOp": true,
+					"multiDrawIndirect": true,
+					"drawIndirectFirstInstance": true,
+					"depthClamp": true,
+					"depthBiasClamp": true,
+					"fillModeNonSolid": false,
+					"depthBounds": false,
+					"wideLines": true,
+					"largePoints": true,
+					"alphaToOne": true,
+					"multiViewport": false,
+					"samplerAnisotropy": true,
+					"textureCompressionETC2": true,
+					"textureCompressionASTC_LDR": true,
+					"textureCompressionBC": false,
+					"occlusionQueryPrecise": true,
+					"pipelineStatisticsQuery": false,
+					"vertexPipelineStoresAndAtomics": true,
+					"fragmentStoresAndAtomics": true,
+					"shaderTessellationAndGeometryPointSize": false,
+					"shaderImageGatherExtended": true,
+					"shaderStorageImageExtendedFormats": true,
+					"shaderStorageImageMultisample": false,
+					"shaderStorageImageReadWithoutFormat": true,
+					"shaderStorageImageWriteWithoutFormat": true,
+					"shaderUniformBufferArrayDynamicIndexing": true,
+					"shaderSampledImageArrayDynamicIndexing": true,
+					"shaderStorageBufferArrayDynamicIndexing": true,
+					"shaderStorageImageArrayDynamicIndexing": true,
+					"shaderClipDistance": true,
+					"shaderCullDistance": true,
+					"shaderFloat64": false,
+					"shaderInt64": true,
+					"shaderInt16": true,
+					"shaderResourceResidency": false,
+					"shaderResourceMinLod": false,
+					"sparseBinding": true,
+					"sparseResidencyBuffer": true,
+					"sparseResidencyImage2D": true,
+					"sparseResidencyImage3D": true,
+					"sparseResidency2Samples": true,
+					"sparseResidency4Samples": true,
+					"sparseResidency8Samples": true,
+					"sparseResidency16Samples": false,
+					"sparseResidencyAliased": false,
+					"variableMultisampleRate": false,
+					"inheritedQueries": false
+				},
+				"VkPhysicalDeviceAddressBindingReportFeaturesEXT": {
+					"reportAddressBinding": true
+				},
+				"VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT": {
+					"attachmentFeedbackLoopDynamicState": true
+				},
+				"VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT": {
+					"attachmentFeedbackLoopLayout": true
+				},
+				"VkPhysicalDeviceBlendOperationAdvancedFeaturesEXT": {
+					"advancedBlendCoherentOperations": true
+				},
+				"VkPhysicalDeviceBorderColorSwizzleFeaturesEXT": {
+					"borderColorSwizzle": true,
+					"borderColorSwizzleFromImage": true
+				},
+				"VkPhysicalDeviceBufferDeviceAddressFeaturesEXT": {
+					"bufferDeviceAddress": true,
+					"bufferDeviceAddressCaptureReplay": false,
+					"bufferDeviceAddressMultiDevice": false
+				},
+				"VkPhysicalDeviceColorWriteEnableFeaturesEXT": {
+					"colorWriteEnable": true
+				},
+				"VkPhysicalDeviceConditionalRenderingFeaturesEXT": {
+					"conditionalRendering": true,
+					"inheritedConditionalRendering": false
+				},
+				"VkPhysicalDeviceCustomBorderColorFeaturesEXT": {
+					"customBorderColors": true,
+					"customBorderColorWithoutFormat": false
+				},
+				"VkPhysicalDeviceDepthClampZeroOneFeaturesEXT": {
+					"depthClampZeroOne": true
+				},
+				"VkPhysicalDeviceDepthClipControlFeaturesEXT": {
+					"depthClipControl": true
+				},
+				"VkPhysicalDeviceDepthClipEnableFeaturesEXT": {
+					"depthClipEnable": true
+				},
+				"VkPhysicalDeviceDeviceMemoryReportFeaturesEXT": {
+					"deviceMemoryReport": true
+				},
+				"VkPhysicalDeviceExtendedDynamicState2FeaturesEXT": {
+					"extendedDynamicState2": true,
+					"extendedDynamicState2LogicOp": false,
+					"extendedDynamicState2PatchControlPoints": false
+				},
+				"VkPhysicalDeviceExtendedDynamicState3FeaturesEXT": {
+					"extendedDynamicState3TessellationDomainOrigin": false,
+					"extendedDynamicState3DepthClampEnable": true,
+					"extendedDynamicState3PolygonMode": false,
+					"extendedDynamicState3RasterizationSamples": false,
+					"extendedDynamicState3SampleMask": false,
+					"extendedDynamicState3AlphaToCoverageEnable": false,
+					"extendedDynamicState3AlphaToOneEnable": true,
+					"extendedDynamicState3LogicOpEnable": false,
+					"extendedDynamicState3ColorBlendEnable": false,
+					"extendedDynamicState3ColorBlendEquation": false,
+					"extendedDynamicState3ColorWriteMask": false,
+					"extendedDynamicState3RasterizationStream": false,
+					"extendedDynamicState3ConservativeRasterizationMode": false,
+					"extendedDynamicState3ExtraPrimitiveOverestimationSize": false,
+					"extendedDynamicState3DepthClipEnable": true,
+					"extendedDynamicState3SampleLocationsEnable": false,
+					"extendedDynamicState3ColorBlendAdvanced": false,
+					"extendedDynamicState3ProvokingVertexMode": true,
+					"extendedDynamicState3LineRasterizationMode": true,
+					"extendedDynamicState3LineStippleEnable": false,
+					"extendedDynamicState3DepthClipNegativeOneToOne": false,
+					"extendedDynamicState3ViewportWScalingEnable": false,
+					"extendedDynamicState3ViewportSwizzle": false,
+					"extendedDynamicState3CoverageToColorEnable": false,
+					"extendedDynamicState3CoverageToColorLocation": false,
+					"extendedDynamicState3CoverageModulationMode": false,
+					"extendedDynamicState3CoverageModulationTableEnable": false,
+					"extendedDynamicState3CoverageModulationTable": false,
+					"extendedDynamicState3CoverageReductionMode": false,
+					"extendedDynamicState3RepresentativeFragmentTestEnable": false,
+					"extendedDynamicState3ShadingRateImageEnable": false
+				},
+				"VkPhysicalDeviceExtendedDynamicStateFeaturesEXT": {
+					"extendedDynamicState": true
+				},
+				"VkPhysicalDeviceFrameBoundaryFeaturesEXT": {
+					"frameBoundary": true
+				},
+				"VkPhysicalDeviceGlobalPriorityQueryFeaturesEXT": {
+					"globalPriorityQuery": true
+				},
+				"VkPhysicalDeviceImageCompressionControlFeaturesEXT": {
+					"imageCompressionControl": true
+				},
+				"VkPhysicalDeviceIndexTypeUint8FeaturesKHR": {
+					"indexTypeUint8": true
+				},
+				"VkPhysicalDeviceLineRasterizationFeaturesKHR": {
+					"rectangularLines": false,
+					"bresenhamLines": true,
+					"smoothLines": false,
+					"stippledRectangularLines": false,
+					"stippledBresenhamLines": false,
+					"stippledSmoothLines": false
+				},
+				"VkPhysicalDeviceMaintenance5FeaturesKHR": {
+					"maintenance5": true
+				},
+				"VkPhysicalDevicePipelineProtectedAccessFeaturesEXT": {
+					"pipelineProtectedAccess": true
+				},
+				"VkPhysicalDevicePipelineRobustnessFeaturesEXT": {
+					"pipelineRobustness": true
+				},
+				"VkPhysicalDevicePresentIdFeaturesKHR": {
+					"presentId": true
+				},
+				"VkPhysicalDevicePresentWaitFeaturesKHR": {
+					"presentWait": true
+				},
+				"VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT": {
+					"primitiveTopologyListRestart": true,
+					"primitiveTopologyPatchListRestart": true
+				},
+				"VkPhysicalDeviceProvokingVertexFeaturesEXT": {
+					"provokingVertexLast": true,
+					"transformFeedbackPreservesProvokingVertex": false
+				},
+				"VkPhysicalDeviceShaderExpectAssumeFeaturesKHR": {
+					"shaderExpectAssume": true
+				},
+				"VkPhysicalDeviceShaderFloatControls2FeaturesKHR": {
+					"shaderFloatControls2": true
+				},
+				"VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR": {
+					"shaderMaximalReconvergence": true
+				},
+				"VkPhysicalDeviceShaderSubgroupRotateFeaturesKHR": {
+					"shaderSubgroupRotate": true,
+					"shaderSubgroupRotateClustered": true
+				},
+				"VkPhysicalDeviceShaderTileImageFeaturesEXT": {
+					"shaderTileImageColorReadAccess": true,
+					"shaderTileImageDepthReadAccess": false,
+					"shaderTileImageStencilReadAccess": false
+				},
+				"VkPhysicalDeviceSubpassMergeFeedbackFeaturesEXT": {
+					"subpassMergeFeedback": true
+				},
+				"VkPhysicalDeviceTexelBufferAlignmentFeaturesEXT": {
+					"texelBufferAlignment": true
+				},
+				"VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR": {
+					"vertexAttributeInstanceRateDivisor": true,
+					"vertexAttributeInstanceRateZeroDivisor": true
+				},
+				"VkPhysicalDeviceVulkan11Features": {
+					"storageBuffer16BitAccess": true,
+					"uniformAndStorageBuffer16BitAccess": true,
+					"storagePushConstant16": true,
+					"storageInputOutput16": true,
+					"multiview": true,
+					"multiviewGeometryShader": false,
+					"multiviewTessellationShader": false,
+					"variablePointersStorageBuffer": true,
+					"variablePointers": true,
+					"protectedMemory": false,
+					"samplerYcbcrConversion": true,
+					"shaderDrawParameters": true
+				},
+				"VkPhysicalDeviceVulkan12Features": {
+					"samplerMirrorClampToEdge": true,
+					"drawIndirectCount": true,
+					"storageBuffer8BitAccess": true,
+					"uniformAndStorageBuffer8BitAccess": true,
+					"storagePushConstant8": true,
+					"shaderBufferInt64Atomics": false,
+					"shaderSharedInt64Atomics": false,
+					"shaderFloat16": true,
+					"shaderInt8": true,
+					"descriptorIndexing": false,
+					"shaderInputAttachmentArrayDynamicIndexing": false,
+					"shaderUniformTexelBufferArrayDynamicIndexing": false,
+					"shaderStorageTexelBufferArrayDynamicIndexing": false,
+					"shaderUniformBufferArrayNonUniformIndexing": false,
+					"shaderSampledImageArrayNonUniformIndexing": false,
+					"shaderStorageBufferArrayNonUniformIndexing": false,
+					"shaderStorageImageArrayNonUniformIndexing": false,
+					"shaderInputAttachmentArrayNonUniformIndexing": false,
+					"shaderUniformTexelBufferArrayNonUniformIndexing": false,
+					"shaderStorageTexelBufferArrayNonUniformIndexing": false,
+					"descriptorBindingUniformBufferUpdateAfterBind": false,
+					"descriptorBindingSampledImageUpdateAfterBind": false,
+					"descriptorBindingStorageImageUpdateAfterBind": false,
+					"descriptorBindingStorageBufferUpdateAfterBind": false,
+					"descriptorBindingUniformTexelBufferUpdateAfterBind": false,
+					"descriptorBindingStorageTexelBufferUpdateAfterBind": false,
+					"descriptorBindingUpdateUnusedWhilePending": false,
+					"descriptorBindingPartiallyBound": false,
+					"descriptorBindingVariableDescriptorCount": false,
+					"runtimeDescriptorArray": false,
+					"samplerFilterMinmax": false,
+					"scalarBlockLayout": true,
+					"imagelessFramebuffer": true,
+					"uniformBufferStandardLayout": true,
+					"shaderSubgroupExtendedTypes": true,
+					"separateDepthStencilLayouts": true,
+					"hostQueryReset": true,
+					"timelineSemaphore": true,
+					"bufferDeviceAddress": true,
+					"bufferDeviceAddressCaptureReplay": true,
+					"bufferDeviceAddressMultiDevice": false,
+					"vulkanMemoryModel": true,
+					"vulkanMemoryModelDeviceScope": true,
+					"vulkanMemoryModelAvailabilityVisibilityChains": true,
+					"shaderOutputViewportIndex": false,
+					"shaderOutputLayer": false,
+					"subgroupBroadcastDynamicId": true
+				},
+				"VkPhysicalDeviceVulkan13Features": {
+					"robustImageAccess": true,
+					"inlineUniformBlock": true,
+					"descriptorBindingInlineUniformBlockUpdateAfterBind": false,
+					"pipelineCreationCacheControl": true,
+					"privateData": true,
+					"shaderDemoteToHelperInvocation": true,
+					"shaderTerminateInvocation": true,
+					"subgroupSizeControl": true,
+					"computeFullSubgroups": true,
+					"synchronization2": true,
+					"textureCompressionASTC_HDR": false,
+					"shaderZeroInitializeWorkgroupMemory": true,
+					"dynamicRendering": true,
+					"shaderIntegerDotProduct": true,
+					"maintenance4": true
+				}
+			},
+			"properties": {
+				"VkPhysicalDeviceProperties": {
+					"apiVersion": 4206869,
+					"deviceID": 907035011,
+					"deviceName": "PowerVR B-Series BXM-4-64 MC1",
+					"deviceType": "VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU",
+					"driverVersion": 6603887,
+					"limits": {
+						"maxImageDimension1D": 8192,
+						"maxImageDimension2D": 8192,
+						"maxImageDimension3D": 2048,
+						"maxImageDimensionCube": 8192,
+						"maxImageArrayLayers": 2048,
+						"maxTexelBufferElements": 65536,
+						"maxUniformBufferRange": 134217728,
+						"maxStorageBufferRange": 134217728,
+						"maxPushConstantsSize": 256,
+						"maxMemoryAllocationCount": 4294967295,
+						"maxSamplerAllocationCount": 4294967295,
+						"bufferImageGranularity": 1,
+						"sparseAddressSpaceSize": 137438953472,
+						"maxBoundDescriptorSets": 8,
+						"maxPerStageDescriptorSamplers": 32,
+						"maxPerStageDescriptorUniformBuffers": 64,
+						"maxPerStageDescriptorStorageBuffers": 36,
+						"maxPerStageDescriptorSampledImages": 48,
+						"maxPerStageDescriptorStorageImages": 8,
+						"maxPerStageDescriptorInputAttachments": 8,
+						"maxPerStageResources": 224,
+						"maxDescriptorSetSamplers": 256,
+						"maxDescriptorSetUniformBuffers": 256,
+						"maxDescriptorSetUniformBuffersDynamic": 8,
+						"maxDescriptorSetStorageBuffers": 256,
+						"maxDescriptorSetStorageBuffersDynamic": 8,
+						"maxDescriptorSetSampledImages": 256,
+						"maxDescriptorSetStorageImages": 256,
+						"maxDescriptorSetInputAttachments": 256,
+						"maxVertexInputAttributes": 16,
+						"maxVertexInputBindings": 16,
+						"maxVertexInputAttributeOffset": 65535,
+						"maxVertexInputBindingStride": 2147483648,
+						"maxVertexOutputComponents": 68,
+						"maxTessellationGenerationLevel": 0,
+						"maxTessellationPatchSize": 0,
+						"maxTessellationControlPerVertexInputComponents": 0,
+						"maxTessellationControlPerVertexOutputComponents": 0,
+						"maxTessellationControlPerPatchOutputComponents": 0,
+						"maxTessellationControlTotalOutputComponents": 0,
+						"maxTessellationEvaluationInputComponents": 0,
+						"maxTessellationEvaluationOutputComponents": 0,
+						"maxGeometryShaderInvocations": 0,
+						"maxGeometryInputComponents": 0,
+						"maxGeometryOutputComponents": 0,
+						"maxGeometryOutputVertices": 0,
+						"maxGeometryTotalOutputComponents": 0,
+						"maxFragmentInputComponents": 68,
+						"maxFragmentOutputAttachments": 8,
+						"maxFragmentDualSrcAttachments": 8,
+						"maxFragmentCombinedOutputResources": 52,
+						"maxComputeSharedMemorySize": 16384,
+						"maxComputeWorkGroupCount": [
+							65536,
+							65536,
+							65536
+						],
+						"maxComputeWorkGroupInvocations": 512,
+						"maxComputeWorkGroupSize": [
+							512,
+							512,
+							64
+						],
+						"subPixelPrecisionBits": 4,
+						"subTexelPrecisionBits": 8,
+						"mipmapPrecisionBits": 8,
+						"maxDrawIndexedIndexValue": 4294967295,
+						"maxDrawIndirectCount": 2147483648,
+						"maxSamplerLodBias": 15,
+						"maxSamplerAnisotropy": 16,
+						"maxViewports": 1,
+						"maxViewportDimensions": [
+							8192,
+							8192
+						],
+						"viewportBoundsRange": [
+							-16384,
+							16384
+						],
+						"viewportSubPixelBits": 0,
+						"minMemoryMapAlignment": 4096,
+						"minTexelBufferOffsetAlignment": 16,
+						"minUniformBufferOffsetAlignment": 4,
+						"minStorageBufferOffsetAlignment": 4,
+						"minTexelOffset": -8,
+						"maxTexelOffset": 7,
+						"minTexelGatherOffset": -8,
+						"maxTexelGatherOffset": 7,
+						"minInterpolationOffset": -0.5,
+						"maxInterpolationOffset": 0.5,
+						"subPixelInterpolationOffsetBits": 4,
+						"maxFramebufferWidth": 8192,
+						"maxFramebufferHeight": 8192,
+						"maxFramebufferLayers": 2048,
+						"framebufferColorSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"framebufferDepthSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"framebufferStencilSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"framebufferNoAttachmentsSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"maxColorAttachments": 8,
+						"sampledImageColorSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"sampledImageIntegerSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"sampledImageDepthSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"sampledImageStencilSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"storageImageSampleCounts": [
+							"VK_SAMPLE_COUNT_1_BIT",
+							"VK_SAMPLE_COUNT_2_BIT",
+							"VK_SAMPLE_COUNT_4_BIT"
+						],
+						"maxSampleMaskWords": 1,
+						"timestampComputeAndGraphics": true,
+						"timestampPeriod": 512,
+						"maxClipDistances": 8,
+						"maxCullDistances": 8,
+						"maxCombinedClipAndCullDistances": 8,
+						"discreteQueuePriorities": 2,
+						"pointSizeRange": [
+							1,
+							511
+						],
+						"lineWidthRange": [
+							0.0625,
+							16
+						],
+						"pointSizeGranularity": 0.0625,
+						"lineWidthGranularity": 0.0625,
+						"strictLines": false,
+						"standardSampleLocations": true,
+						"optimalBufferCopyOffsetAlignment": 4,
+						"optimalBufferCopyRowPitchAlignment": 4,
+						"nonCoherentAtomSize": 1
+					},
+					"pipelineCacheUUID": [
+						111,
+						196,
+						100,
+						0,
+						36,
+						56,
+						0,
+						104,
+						0,
+						183,
+						0,
+						193,
+						23,
+						221,
+						103,
+						0
+					],
+					"sparseProperties": {
+						"residencyStandard2DBlockShape": false,
+						"residencyStandard2DMultisampleBlockShape": false,
+						"residencyStandard3DBlockShape": false,
+						"residencyAlignedMipSize": false,
+						"residencyNonResidentStrict": false
+					},
+					"vendorID": 4112
+				},
+				"VkPhysicalDeviceBlendOperationAdvancedPropertiesEXT": {
+					"advancedBlendMaxColorAttachments": 8,
+					"advancedBlendIndependentBlend": true,
+					"advancedBlendNonPremultipliedSrcColor": false,
+					"advancedBlendNonPremultipliedDstColor": false,
+					"advancedBlendCorrelatedOverlap": false,
+					"advancedBlendAllOperations": false
+				},
+				"VkPhysicalDeviceCustomBorderColorPropertiesEXT": {
+					"maxCustomBorderColorSamplers": 59
+				},
+				"VkPhysicalDeviceDrmPropertiesEXT": {
+					"hasPrimary": false,
+					"hasRender": true,
+					"primaryMajor": 0,
+					"primaryMinor": 0,
+					"renderMajor": 226,
+					"renderMinor": 128
+				},
+				"VkPhysicalDeviceExtendedDynamicState3PropertiesEXT": {
+					"dynamicPrimitiveTopologyUnrestricted": false
+				},
+				"VkPhysicalDeviceLineRasterizationPropertiesKHR": {
+					"lineSubPixelPrecisionBits": 4
+				},
+				"VkPhysicalDeviceMaintenance5PropertiesKHR": {
+					"earlyFragmentMultisampleCoverageAfterSampleCounting": true,
+					"earlyFragmentSampleMaskTestBeforeSampleCounting": false,
+					"depthStencilSwizzleOneSupport": false,
+					"polygonModePointSize": false,
+					"nonStrictSinglePixelWideLinesUseParallelogram": false,
+					"nonStrictWideLinesUseParallelogram": true
+				},
+				"VkPhysicalDevicePipelineRobustnessPropertiesEXT": {
+					"defaultRobustnessStorageBuffers": "VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED",
+					"defaultRobustnessUniformBuffers": "VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED",
+					"defaultRobustnessVertexInputs": "VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED",
+					"defaultRobustnessImages": "VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DISABLED"
+				},
+				"VkPhysicalDeviceProvokingVertexPropertiesEXT": {
+					"provokingVertexModePerPipeline": true,
+					"transformFeedbackPreservesTriangleFanProvokingVertex": false
+				},
+				"VkPhysicalDevicePushDescriptorPropertiesKHR": {
+					"maxPushDescriptors": 32
+				},
+				"VkPhysicalDeviceShaderTileImagePropertiesEXT": {
+					"shaderTileImageCoherentReadAccelerated": true,
+					"shaderTileImageReadSampleFromPixelRateInvocation": false,
+					"shaderTileImageReadFromHelperInvocation": false
+				},
+				"VkPhysicalDeviceVertexAttributeDivisorPropertiesKHR": {
+					"maxVertexAttribDivisor": 4294967295,
+					"supportsNonZeroFirstInstance": true
+				},
+				"VkPhysicalDeviceVertexAttributeDivisorPropertiesEXT": {
+					"maxVertexAttribDivisor": 4294967295
+				},
+				"VkPhysicalDeviceVulkan11Properties": {
+					"deviceUUID": [
+						51,
+						54,
+						32,
+						53,
+						54,
+						32,
+						49,
+						48,
+						52,
+						32,
+						49,
+						56,
+						51,
+						0,
+						0,
+						0
+					],
+					"driverUUID": [
+						54,
+						54,
+						48,
+						51,
+						56,
+						56,
+						55,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0,
+						0
+					],
+					"deviceNodeMask": 0,
+					"deviceLUIDValid": false,
+					"subgroupSize": 1,
+					"subgroupSupportedStages": [
+						"VK_SHADER_STAGE_VERTEX_BIT",
+						"VK_SHADER_STAGE_FRAGMENT_BIT",
+						"VK_SHADER_STAGE_COMPUTE_BIT"
+					],
+					"subgroupSupportedOperations": [
+						"VK_SUBGROUP_FEATURE_BASIC_BIT",
+						"VK_SUBGROUP_FEATURE_VOTE_BIT",
+						"VK_SUBGROUP_FEATURE_ARITHMETIC_BIT",
+						"VK_SUBGROUP_FEATURE_BALLOT_BIT",
+						"VK_SUBGROUP_FEATURE_SHUFFLE_BIT",
+						"VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT",
+						"VK_SUBGROUP_FEATURE_ROTATE_BIT",
+						"VK_SUBGROUP_FEATURE_ROTATE_CLUSTERED_BIT"
+					],
+					"subgroupQuadOperationsInAllStages": false,
+					"pointClippingBehavior": "VK_POINT_CLIPPING_BEHAVIOR_USER_CLIP_PLANES_ONLY",
+					"maxMultiviewViewCount": 6,
+					"maxMultiviewInstanceIndex": 134217727,
+					"protectedNoFault": true,
+					"maxPerSetDescriptors": 1024,
+					"maxMemoryAllocationSize": 8589934592
+				},
+				"VkPhysicalDeviceVulkan12Properties": {
+					"driverID": "VK_DRIVER_ID_IMAGINATION_PROPRIETARY",
+					"driverName": "PowerVR B-Series Vulkan Driver",
+					"driverInfo": "24.2@6603887",
+					"conformanceVersion": {
+						"major": 1,
+						"minor": 3,
+						"subminor": 8,
+						"patch": 1
+					},
+					"denormBehaviorIndependence": "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY",
+					"roundingModeIndependence": "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_NONE",
+					"shaderSignedZeroInfNanPreserveFloat16": true,
+					"shaderSignedZeroInfNanPreserveFloat32": true,
+					"shaderSignedZeroInfNanPreserveFloat64": true,
+					"shaderDenormPreserveFloat16": true,
+					"shaderDenormPreserveFloat32": false,
+					"shaderDenormPreserveFloat64": true,
+					"shaderDenormFlushToZeroFloat16": false,
+					"shaderDenormFlushToZeroFloat32": false,
+					"shaderDenormFlushToZeroFloat64": false,
+					"shaderRoundingModeRTEFloat16": true,
+					"shaderRoundingModeRTEFloat32": true,
+					"shaderRoundingModeRTEFloat64": true,
+					"shaderRoundingModeRTZFloat16": false,
+					"shaderRoundingModeRTZFloat32": false,
+					"shaderRoundingModeRTZFloat64": false,
+					"maxUpdateAfterBindDescriptorsInAllPools": 0,
+					"shaderUniformBufferArrayNonUniformIndexingNative": false,
+					"shaderSampledImageArrayNonUniformIndexingNative": false,
+					"shaderStorageBufferArrayNonUniformIndexingNative": false,
+					"shaderStorageImageArrayNonUniformIndexingNative": false,
+					"shaderInputAttachmentArrayNonUniformIndexingNative": false,
+					"robustBufferAccessUpdateAfterBind": false,
+					"quadDivergentImplicitLod": false,
+					"maxPerStageDescriptorUpdateAfterBindSamplers": 0,
+					"maxPerStageDescriptorUpdateAfterBindUniformBuffers": 0,
+					"maxPerStageDescriptorUpdateAfterBindStorageBuffers": 0,
+					"maxPerStageDescriptorUpdateAfterBindSampledImages": 0,
+					"maxPerStageDescriptorUpdateAfterBindStorageImages": 0,
+					"maxPerStageDescriptorUpdateAfterBindInputAttachments": 0,
+					"maxPerStageUpdateAfterBindResources": 0,
+					"maxDescriptorSetUpdateAfterBindSamplers": 0,
+					"maxDescriptorSetUpdateAfterBindUniformBuffers": 0,
+					"maxDescriptorSetUpdateAfterBindUniformBuffersDynamic": 0,
+					"maxDescriptorSetUpdateAfterBindStorageBuffers": 0,
+					"maxDescriptorSetUpdateAfterBindStorageBuffersDynamic": 0,
+					"maxDescriptorSetUpdateAfterBindSampledImages": 0,
+					"maxDescriptorSetUpdateAfterBindStorageImages": 0,
+					"maxDescriptorSetUpdateAfterBindInputAttachments": 0,
+					"supportedDepthResolveModes": [
+						"VK_RESOLVE_MODE_SAMPLE_ZERO_BIT"
+					],
+					"supportedStencilResolveModes": [
+						"VK_RESOLVE_MODE_SAMPLE_ZERO_BIT"
+					],
+					"independentResolveNone": true,
+					"independentResolve": true,
+					"filterMinmaxSingleComponentFormats": false,
+					"filterMinmaxImageComponentMapping": false,
+					"maxTimelineSemaphoreValueDifference": 4294967295,
+					"framebufferIntegerColorSampleCounts": [
+						"VK_SAMPLE_COUNT_1_BIT",
+						"VK_SAMPLE_COUNT_2_BIT",
+						"VK_SAMPLE_COUNT_4_BIT"
+					]
+				},
+				"VkPhysicalDeviceVulkan13Properties": {
+					"minSubgroupSize": 1,
+					"maxSubgroupSize": 1,
+					"maxComputeWorkgroupSubgroups": 512,
+					"requiredSubgroupSizeStages": [
+						"VK_SHADER_STAGE_VERTEX_BIT",
+						"VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT",
+						"VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT",
+						"VK_SHADER_STAGE_GEOMETRY_BIT",
+						"VK_SHADER_STAGE_FRAGMENT_BIT",
+						"VK_SHADER_STAGE_COMPUTE_BIT"
+					],
+					"maxInlineUniformBlockSize": 256,
+					"maxPerStageDescriptorInlineUniformBlocks": 32,
+					"maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks": 32,
+					"maxDescriptorSetInlineUniformBlocks": 256,
+					"maxDescriptorSetUpdateAfterBindInlineUniformBlocks": 256,
+					"maxInlineUniformTotalSize": 1024,
+					"integerDotProduct8BitUnsignedAccelerated": false,
+					"integerDotProduct8BitSignedAccelerated": false,
+					"integerDotProduct8BitMixedSignednessAccelerated": false,
+					"integerDotProduct4x8BitPackedUnsignedAccelerated": false,
+					"integerDotProduct4x8BitPackedSignedAccelerated": false,
+					"integerDotProduct4x8BitPackedMixedSignednessAccelerated": false,
+					"integerDotProduct16BitUnsignedAccelerated": false,
+					"integerDotProduct16BitSignedAccelerated": false,
+					"integerDotProduct16BitMixedSignednessAccelerated": false,
+					"integerDotProduct32BitUnsignedAccelerated": false,
+					"integerDotProduct32BitSignedAccelerated": false,
+					"integerDotProduct32BitMixedSignednessAccelerated": false,
+					"integerDotProduct64BitUnsignedAccelerated": false,
+					"integerDotProduct64BitSignedAccelerated": false,
+					"integerDotProduct64BitMixedSignednessAccelerated": false,
+					"integerDotProductAccumulatingSaturating8BitUnsignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating8BitSignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating8BitMixedSignednessAccelerated": false,
+					"integerDotProductAccumulatingSaturating4x8BitPackedUnsignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating4x8BitPackedSignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating4x8BitPackedMixedSignednessAccelerated": false,
+					"integerDotProductAccumulatingSaturating16BitUnsignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating16BitSignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating16BitMixedSignednessAccelerated": false,
+					"integerDotProductAccumulatingSaturating32BitUnsignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating32BitSignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating32BitMixedSignednessAccelerated": false,
+					"integerDotProductAccumulatingSaturating64BitUnsignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating64BitSignedAccelerated": false,
+					"integerDotProductAccumulatingSaturating64BitMixedSignednessAccelerated": false,
+					"storageTexelBufferOffsetAlignmentBytes": 16,
+					"storageTexelBufferOffsetSingleTexelAlignment": true,
+					"uniformTexelBufferOffsetAlignmentBytes": 16,
+					"uniformTexelBufferOffsetSingleTexelAlignment": false,
+					"maxBufferSize": 4294967295
+				}
+			},
+			"formats": {
+				"VK_FORMAT_R4G4B4A4_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B4G4R4A4_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R5G6B5_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B5G6R5_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R5G5B5A1_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B5G5R5A1_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A1R5G5B5_UNORM_PACK16": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8_SRGB": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8_SRGB": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R8G8B8A8_SRGB": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_B8G8R8A8_SRGB": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_UNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_SNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_USCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_SSCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_UINT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_SINT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A8B8G8R8_SRGB_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_A2R10G10B10_UNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2R10G10B10_SNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2R10G10B10_USCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2R10G10B10_SSCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2R10G10B10_UINT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2B10G10R10_UNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2B10G10R10_SNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2B10G10R10_USCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2B10G10R10_SSCALED_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_A2B10G10R10_UINT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_SNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_USCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_SSCALED": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+
+						],
+						"optimalTilingFeatures": [
+
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R16G16B16A16_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R32_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_ATOMIC_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32A32_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32A32_SINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_R32G32B32A32_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR"
+						]
+					}
+				},
+				"VK_FORMAT_B10G11R11_UFLOAT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT",
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_E5B9G9R9_UFLOAT_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+							"VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT"
+						]
+					}
+				},
+				"VK_FORMAT_D16_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_X8_D24_UNORM_PACK32": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_D32_SFLOAT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_S8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_D24_UNORM_S8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_D32_SFLOAT_S8_UINT": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_BLIT_DST_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_EAC_R11_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_EAC_R11_SNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_EAC_R11G11_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_EAC_R11G11_SNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_4x4_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_4x4_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_5x4_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_5x4_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_5x5_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_5x5_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_6x5_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_6x5_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_6x6_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_6x6_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x5_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x5_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x6_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x6_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x8_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_8x8_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x5_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x5_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x6_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x6_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x8_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x8_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x10_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_10x10_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_12x10_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_12x10_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_12x12_UNORM_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_ASTC_12x12_SRGB_BLOCK": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_BLIT_SRC_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_G8_B8R8_2PLANE_420_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_G8_B8R8_2PLANE_422_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_G8_B8_R8_3PLANE_444_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				},
+				"VK_FORMAT_G8_B8R8_2PLANE_444_UNORM": {
+					"VkFormatProperties": {
+						"linearTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"optimalTilingFeatures": [
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_SRC_BIT",
+							"VK_FORMAT_FEATURE_TRANSFER_DST_BIT",
+							"VK_FORMAT_FEATURE_MIDPOINT_CHROMA_SAMPLES_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_SEPARATE_RECONSTRUCTION_FILTER_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT",
+							"VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT",
+							"VK_FORMAT_FEATURE_DISJOINT_BIT",
+							"VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT"
+						],
+						"bufferFeatures": [
+
+						]
+					}
+				}
+			},
+			"queueFamiliesProperties": [
+				{
+					"VkQueueFamilyProperties": {
+						"minImageTransferGranularity": {
+							"width": 1,
+							"height": 1,
+							"depth": 1
+						},
+						"queueCount": 2,
+						"queueFlags": [
+							"VK_QUEUE_GRAPHICS_BIT",
+							"VK_QUEUE_COMPUTE_BIT",
+							"VK_QUEUE_TRANSFER_BIT",
+							"VK_QUEUE_SPARSE_BINDING_BIT"
+						],
+						"timestampValidBits": 64
+					},
+					"VkQueueFamilyGlobalPriorityPropertiesEXT": {
+						"priorityCount": 3,
+						"priorities": [
+							"VK_QUEUE_GLOBAL_PRIORITY_LOW",
+							"VK_QUEUE_GLOBAL_PRIORITY_MEDIUM",
+							"VK_QUEUE_GLOBAL_PRIORITY_HIGH"
+						]
+					}
+				}
+			]
+		}
+	},
+	"profiles": {
+		"VP_VULKANINFO_PowerVR_B-Series_BXM-4-64_MC1_1_588_1135": {
+			"version": 1,
+			"api-version": "1.3.277",
+			"label": "PowerVR B-Series BXM-4-64 MC1 driver 1.588.1135",
+			"description": "Exported from vulkaninfo",
+			"contributors": {
+
+			},
+			"history": [
+				{
+					"revision": 1,
+					"date": "2026-12-12",
+					"author": "Automated export from vulkaninfo",
+					"comment": ""
+				}
+			],
+			"capabilities": [
+				"device"
+			]
+		}
+	}
+}
