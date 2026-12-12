@@ -1,7 +1,7 @@
-From 9a500a40ce70202e481a5c9f1ea71848f479af3d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 2 Dec 2026 15:39:20 -0300
-Subject: [PATCH 12/66] pvr: GPU timestamp queries (VK_QUERY_TYPE_TIMESTAMP)
+Subject: [PATCH 12/72] pvr: GPU timestamp queries (VK_QUERY_TYPE_TIMESTAMP)
  and calibrated timestamps
 
 Uses the firmware PRE/POST_TIMESTAMP support through the new kernel interface

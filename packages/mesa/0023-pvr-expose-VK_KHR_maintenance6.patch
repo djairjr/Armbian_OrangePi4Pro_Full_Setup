@@ -1,7 +1,7 @@
-From 5420edaf70a4e3b0370e842bac92e666f00f8b18 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sun, 6 Dec 2026 14:28:24 -0300
-Subject: [PATCH 23/66] pvr: expose VK_KHR_maintenance6
+Subject: [PATCH 23/72] pvr: expose VK_KHR_maintenance6
 
 Turn on the maintenance6 feature and properties and implement what it
 requires of the driver:

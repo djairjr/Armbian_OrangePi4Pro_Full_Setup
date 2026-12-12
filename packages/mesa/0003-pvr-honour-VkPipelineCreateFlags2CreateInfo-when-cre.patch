@@ -1,7 +1,7 @@
-From f74c90c0a716e4834d842b7a180c2eb77aaf09f4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sat, 28 Nov 2026 07:19:56 -0300
-Subject: [PATCH 03/66] pvr: honour VkPipelineCreateFlags2CreateInfo when
+Subject: [PATCH 03/72] pvr: honour VkPipelineCreateFlags2CreateInfo when
  creating pipelines
 
 The driver advertises VK_KHR_maintenance5 but read only VkPipelineCreateInfo::flags. A pipeline created with the flags2 structure never captured statistics, and vkGetPipelineExecutableStatisticsKHR dereferenced a null pointer. Use the runtime helpers vk_graphics_pipeline_create_flags and vk_compute_pipeline_create_flags, and skip statistics that were not captured.

@@ -1,7 +1,7 @@
-From 96586026f66c60d610396a03a6c191636e0ddbc2 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 19:38:11 -0300
-Subject: [PATCH 62/66] pvr: pipeline statistics of tessellated draws (patches,
+Subject: [PATCH 62/72] pvr: pipeline statistics of tessellated draws (patches,
  control and evaluation shader counts)
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>

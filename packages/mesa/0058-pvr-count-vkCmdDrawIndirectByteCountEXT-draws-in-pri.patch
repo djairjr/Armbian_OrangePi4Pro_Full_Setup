@@ -1,7 +1,7 @@
-From 52f3c47248c51ae706fa2ce41b3410f246b7d445 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 19:06:28 -0300
-Subject: [PATCH 58/66] pvr: count vkCmdDrawIndirectByteCountEXT draws in
+Subject: [PATCH 58/72] pvr: count vkCmdDrawIndirectByteCountEXT draws in
  primitives generated and transform feedback queries
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>

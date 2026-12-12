@@ -1,7 +1,7 @@
-From e5ce615bf957cc81f023ce4dc0af2fe904f89bdd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 15:08:43 -0300
-Subject: [PATCH 55/66] pvr: tessellation evaluation inputs are lowered without
+Subject: [PATCH 55/72] pvr: tessellation evaluation inputs are lowered without
  indirect array indexing
 
 The evaluation shader's inputs are lowered with nir_lower_io before

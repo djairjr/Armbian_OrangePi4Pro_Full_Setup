@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 13:30:49 -0300
+Subject: [PATCH 72/72] pvr: lower only the indirect compact input derefs of
+ the tessellation evaluation shader
+
+nir_lower_io computes the offset of a compact array (gl_ClipDistance,
+gl_CullDistance) correctly only for a constant index (get_io_offset: the
+caller must lower the indirect dereferences of compact variables first).
+The previous workaround lowered every indirect input access to if/else
+trees, which made the evaluation shader 60 times larger (13.5 s of
+compilation for one CTS case). Lower only the compact variables: the 64
+clipping dynamic_index vert_tess cases give 32 Pass / 0 Fail, the case takes
+0.52 s, and dEQP-VK.tessellation.* is unchanged (340 Pass, 774 NotSupported,
+65 s instead of 310 s).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 30 ++++++++++++++--------
+ 1 file changed, 20 insertions(+), 10 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 80f9c533a84..513b8e3313e 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4279,16 +4279,26 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+             nir_lower_patch_vertices,
+             tess->output_patch_size,
+             NULL);
+-   /* The inputs are lowered here, before pco_preprocess_nir unrolls the
+-    * loops (the vertex and control shaders are preprocessed first). An input
+-    * array indexed by a loop counter, such as gl_in[k].gl_ClipDistance[i], is
+-    * a compact array: lowering it with an indirect index gives wrong offsets.
+-    * Turn the indirect accesses into constant ones first. */
+-   NIR_PASS(_,
+-            tes,
+-            nir_lower_indirect_derefs_to_if_else_trees,
+-            nir_var_shader_in,
+-            UINT32_MAX);
++   /* nir_lower_io computes the offset of a "compact" array (gl_ClipDistance,
++    * gl_CullDistance: four floats share a slot) only for a constant index; with
++    * a dynamic one it falls back to one slot per element, which is wrong
++    * (nir_lower_io.c, get_io_offset: callers must lower the indirect
++    * dereferences of compact variables first). Only those variables need it:
++    * the other inputs, including the patch vertex index, are fine. */
++   {
++      struct set *compact_vars = _mesa_pointer_set_create(NULL);
++      nir_foreach_variable_with_modes (var, tes, nir_var_shader_in) {
++         if (var->data.compact)
++            _mesa_set_add(compact_vars, var);
++      }
++      if (compact_vars->entries) {
++         NIR_PASS(_,
++                  tes,
++                  nir_lower_indirect_var_derefs_to_if_else_trees,
++                  compact_vars);
++      }
++      _mesa_set_destroy(compact_vars, NULL);
++   }
+    NIR_PASS(_,
+             tes,
+             nir_lower_io,

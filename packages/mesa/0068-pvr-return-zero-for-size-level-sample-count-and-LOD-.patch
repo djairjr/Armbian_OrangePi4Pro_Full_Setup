@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 22:28:27 -0300
+Subject: [PATCH 68/72] pvr: return zero for size, level, sample-count and LOD
+ queries of a null image view
+
+With nullDescriptor the driver writes a valid 1x1 zero texture state for a null
+image view so that sampling needs no run-time test. The null-descriptor test
+(all descriptor dwords zero) therefore never matched, and textureSize returned
+1x1 instead of 0 (robustness2 sampled_image null_descriptor cases).
+
+Mark the state in the pck_info metadata (bit 9) and make textureSize,
+textureQueryLevels, textureSamples and textureQueryLod return zero when it is set.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/common/pvr_iface.h       |  3 +++
+ src/imagination/pco/pco_nir_tex.c        | 27 ++++++++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_device.c | 14 +++++++++++-
+ 3 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/src/imagination/common/pvr_iface.h b/src/imagination/common/pvr_iface.h
+index f56e494e184..0cacd026a42 100644
+--- a/src/imagination/common/pvr_iface.h
++++ b/src/imagination/common/pvr_iface.h
+@@ -273,10 +273,13 @@ enum pvr_idfwdf_sr_data {
+ #define PVR_PCK_INFO_SCALE_OFFSET 6U
+ #define PVR_PCK_INFO_ROUNDZERO_OFFSET 7U
+ #define PVR_PCK_INFO_UNORM_OFFSET 8U
++/* Set only in the state the driver writes for a null image view (nullDescriptor). */
++#define PVR_PCK_INFO_NULL_OFFSET 9U
+ #define PVR_PCK_INFO_SPLIT_BIT BITFIELD_BIT(PVR_PCK_INFO_SPLIT_OFFSET)
+ #define PVR_PCK_INFO_SCALE_BIT BITFIELD_BIT(PVR_PCK_INFO_SCALE_OFFSET)
+ #define PVR_PCK_INFO_ROUNDZERO_BIT BITFIELD_BIT(PVR_PCK_INFO_ROUNDZERO_OFFSET)
+ #define PVR_PCK_INFO_UNORM_BIT BITFIELD_BIT(PVR_PCK_INFO_UNORM_OFFSET)
++#define PVR_PCK_INFO_NULL_BIT BITFIELD_BIT(PVR_PCK_INFO_NULL_OFFSET)
+ 
+ /** Fragment shader metadata bit offsets. */
+ #define PVR_FS_META_ALPHA_TO_ONE_OFFSET 0U
+diff --git a/src/imagination/pco/pco_nir_tex.c b/src/imagination/pco/pco_nir_tex.c
+index 85b86f34973..59a88dadd5e 100644
+--- a/src/imagination/pco/pco_nir_tex.c
++++ b/src/imagination/pco/pco_nir_tex.c
+@@ -99,6 +99,21 @@ static bool lower_tex_query_basic(nir_builder *b,
+       UNREACHABLE("");
+    }
+ 
++   /* nullDescriptor: size/level/sample-count queries of a null image view
++    * return zero. The driver writes a valid 1x1 zero state for such views (so
++    * that sampling needs no test) and marks it in the pck_info metadata.
++    */
++   if (data->common.null_descriptor && tex->sampler_dim != GLSL_SAMPLER_DIM_BUF) {
++      nir_def *pck_info = nir_channel(b, tex_meta, PCO_IMAGE_META_PCK_INFO);
++      nir_def *is_null =
++         nir_ubitfield_extract_imm(b, pck_info, PVR_PCK_INFO_NULL_OFFSET, 1);
++      is_null = nir_ine_imm(b, is_null, 0);
++      new_def = nir_bcsel(b,
++                          is_null,
++                          nir_imm_zero(b, new_def->num_components, new_def->bit_size),
++                          new_def);
++   }
++
+    nir_def_rewrite_uses(&tex->def, new_def);
+    return true;
+ }
+@@ -731,6 +746,18 @@ static bool lower_tex(nir_builder *b, nir_tex_instr *tex, void *cb_data)
+       smp = pco_emit_nir_smp(b, &params);
+       result =
+          lower_tex_query_lod(b, float_coords, &smp->def, &params, data, ctx);
++
++      /* nullDescriptor: the LOD query of a null image view returns zero. */
++      if (data->common.null_descriptor) {
++         nir_def *pck_info = nir_channel(b, tex_meta, PCO_IMAGE_META_PCK_INFO);
++         nir_def *is_null =
++            nir_ubitfield_extract_imm(b, pck_info, PVR_PCK_INFO_NULL_OFFSET, 1);
++         is_null = nir_ine_imm(b, is_null, 0);
++         result = nir_bcsel(b,
++                            is_null,
++                            nir_imm_zero(b, result->num_components, result->bit_size),
++                            result);
++      }
+       break;
+ 
+    case nir_texop_txf:
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index 3b2310eccdb..d32babc8a15 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -836,7 +836,19 @@ static VkResult pvr_init_null_tex_state(struct pvr_device *device)
+       .addr = device->null_state.zero_bo->vma->dev_addr,
+    };
+ 
+-   return pvr_arch_pack_tex_state(device, &tex_info, &device->null_state.null_tex);
++   VkResult result =
++      pvr_arch_pack_tex_state(device, &tex_info, &device->null_state.null_tex);
++   if (result != VK_SUCCESS)
++      return result;
++
++   /* The state is a valid 1x1 zero texture so that sampling returns zero, but
++    * size/level/sample-count queries of a null view must return zero: mark it
++    * so that the shader can tell it from a real 1x1 image.
++    */
++   device->null_state.null_tex.meta[PCO_IMAGE_META_PCK_INFO] |=
++      PVR_PCK_INFO_NULL_BIT;
++
++   return VK_SUCCESS;
+ }
+ 
+ static void pvr_finish_null_pages(struct pvr_device *device)

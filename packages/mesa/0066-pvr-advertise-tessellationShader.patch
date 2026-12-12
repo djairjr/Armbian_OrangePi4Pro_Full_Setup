@@ -1,7 +1,7 @@
-From 9bf36c030d334958acc2aa7083cbee751d1fc4bc Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 20:33:06 -0300
-Subject: [PATCH 66/66] pvr: advertise tessellationShader
+Subject: [PATCH 66/72] pvr: advertise tessellationShader
 
 Replaces the local test gate by fixed values: tessellationShader true and the
 limits the compute kernels support (generation level 64, patch size 32, 64/64

@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 06:39:51 -0300
+Subject: [PATCH 70/72] pvr: handle a null vertex buffer per draw instead of
+ bounding every vertex fetch
+
+A null binding now sources the zero page with a stride of zero, so the
+robust fetch program is only used for robustBufferAccess.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 16 +++++++++++++---
+ src/imagination/vulkan/pvr_arch_pipeline.c   |  9 ++++-----
+ 2 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 8ced520f10a..81af4221ebb 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -5642,9 +5642,15 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+           *    multiply the vertex/instance idx with the binding's stride and
+           *    add that to the address provided here.
+           */
++         /* A null vertex buffer (nullDescriptor) reads zero: use the zero page
++          * and a stride of zero (VERTEX_ATTRIBUTE_STRIDE) so that every vertex
++          * reads the same zeros.
++          */
+          const pvr_dev_addr_t addr =
+-            PVR_DEV_ADDR_OFFSET(binding->buffer->dev_addr,
+-                                binding->offset + attribute->offset);
++            binding->buffer
++               ? PVR_DEV_ADDR_OFFSET(binding->buffer->dev_addr,
++                                     binding->offset + attribute->offset)
++               : cmd_buffer->device->null_state.zero_bo->vma->dev_addr;
+ 
+          PVR_WRITE(qword_buffer,
+                    addr.addr,
+@@ -5801,8 +5807,12 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+             (const struct pvr_const_map_entry_vertex_attribute_stride *)entries;
+          const struct vk_dynamic_graphics_state *dynamic_state =
+             &cmd_buffer->vk.dynamic_graphics_state;
++         const struct pvr_vertex_binding *const binding =
++            &state->vertex_bindings[attribute->binding_index];
+          const uint32_t stride =
+-            dynamic_state->vi_binding_strides[attribute->binding_index];
++            binding->buffer
++               ? dynamic_state->vi_binding_strides[attribute->binding_index]
++               : 0;
+ 
+          PVR_WRITE(dword_buffer,
+                    stride,
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index c2f071e57ee..80f9c533a84 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -250,14 +250,13 @@ pvr_pds_free_pds_info_map_entries(struct pvr_device *const device,
+    }
+ }
+ 
+-/* The vertex fetch must be bounded by the bound range when robustBufferAccess is
+- * on, and also with nullDescriptor: a null vertex buffer has a range of zero and
+- * must read zero.
++/* A null vertex buffer (nullDescriptor) does not need the bounded fetch: it is
++ * handled per draw by pointing the address at the zero page with a stride of
++ * zero (see pvr_arch_cmd_buffer.c), so only robustBufferAccess selects it.
+  */
+ static inline bool pvr_vertex_fetch_is_robust(const struct pvr_device *device)
+ {
+-   return device->vk.enabled_features.robustBufferAccess ||
+-          device->vk.enabled_features.nullDescriptor;
++   return device->vk.enabled_features.robustBufferAccess;
+ }
+ 
+ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(

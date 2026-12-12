@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 13:05:22 -0300
+Subject: [PATCH 71/72] pco: make pco_shrink_vecs and pco_opt_comp_only_vecs
+ linear
+
+Both passes scanned every later instruction of the function for each vec,
+which is quadratic. Record the highest channel read and the component and
+non-component uses of every SSA value in one scan instead. The tessellation
+CTS group gives the same status for all 1114 cases; the nine
+vertex_io_array_size cases drop from 245 s to 125 s.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_opt.c | 153 +++++++++++++++++++---------------
+ 1 file changed, 87 insertions(+), 66 deletions(-)
+
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 5ef11b93b92..f871f5b6f66 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -689,6 +689,40 @@ static inline bool only_uncollated_elems(pco_instr *vec)
+    return true;
+ }
+ 
++/**
++ * \brief Finds, for every SSA value of a function, the highest channel read
++ * from it, in one scan. A definition always precedes its uses, so the scan
++ * does not need to start again after each definition (which is quadratic in
++ * the number of vectors times the number of instructions).
++ *
++ * \param[in] func PCO function.
++ * \return Array indexed by SSA value (zero where nothing reads a channel
++ * above the first), to be freed with ralloc_free.
++ */
++static unsigned *ssa_highest_channel_read(pco_func *func)
++{
++   unsigned *highest = rzalloc_array(NULL, unsigned, func->next_ssa);
++
++   pco_foreach_instr_in_func (instr, func) {
++      if (instr->op == PCO_OP_COMP) {
++         pco_ref src = instr->src[0];
++         if (pco_ref_is_ssa(src)) {
++            highest[src.val] =
++               MAX2(highest[src.val], pco_ref_get_imm(instr->src[1]));
++         }
++
++         continue;
++      }
++
++      pco_foreach_instr_src_ssa (psrc, instr) {
++         highest[psrc->val] =
++            MAX2(highest[psrc->val], pco_ref_get_chans(*psrc) - 1);
++      }
++   }
++
++   return highest;
++}
++
+ /**
+  * \brief Shrinks vectors with unused components.
+  *
+@@ -700,40 +734,22 @@ bool pco_shrink_vecs(pco_shader *shader)
+    bool progress = false;
+ 
+    pco_foreach_func_in_shader (func, shader) {
++      unsigned *highest = ssa_highest_channel_read(func);
++
+       pco_foreach_instr_in_func (vec, func) {
+          if (vec->op != PCO_OP_VEC)
+             continue;
+ 
++         pco_ref *pdest = &vec->dest[0];
++         if (!pco_ref_is_ssa(*pdest))
++            continue;
++
+          /* With collated elems the vec can only lose whole trailing sources
+           * (handled below); without them, any trailing channels. */
+          bool collated = !only_uncollated_elems(vec);
+ 
+-         pco_ref *pdest = &vec->dest[0];
+-         unsigned chans_used = 0;
+          unsigned chans = pco_ref_get_chans(*pdest);
+-         pco_foreach_instr_in_func_from (instr, vec) {
+-            if (instr->op == PCO_OP_COMP) {
+-               pco_ref src = instr->src[0];
+-               if (!pco_ref_is_ssa(src))
+-                  continue;
+-
+-               if (src.val != pdest->val)
+-                  continue;
+-
+-               unsigned offset = pco_ref_get_imm(instr->src[1]);
+-               chans_used = MAX2(chans_used, offset);
+-
+-               continue;
+-            }
+-
+-            pco_foreach_instr_src_ssa (psrc, instr) {
+-               if (psrc->val == pdest->val) {
+-                  chans_used = MAX2(chans_used, pco_ref_get_chans(*psrc) - 1);
+-               }
+-            }
+-         }
+-
+-         ++chans_used;
++         unsigned chans_used = highest[pdest->val] + 1;
+          assert(chans_used <= chans);
+ 
+          /* Whole vec used, skip. */
+@@ -763,75 +779,80 @@ bool pco_shrink_vecs(pco_shader *shader)
+ 
+          progress = true;
+       }
++
++      ralloc_free(highest);
+    }
+ 
+    return progress;
+ }
+ 
++/**
++ * \brief Replaces the components of a vector that is only read through
++ * components, and has no collated sources, by moves of its sources. Uses are
++ * counted in one scan (see ssa_highest_channel_read for why this is valid).
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
+ bool pco_opt_comp_only_vecs(pco_shader *shader)
+ {
+    bool progress = false;
+ 
+    pco_foreach_func_in_shader (func, shader) {
+-      pco_foreach_instr_in_func (vec, func) {
+-         if (vec->op != PCO_OP_VEC)
+-            continue;
++      const unsigned num_ssa = func->next_ssa;
+ 
+-         bool used_by_noncomps = false;
+-         pco_ref dest = vec->dest[0];
++      /* Per SSA value: the vec defining it, how many components read it, and
++       * whether anything else reads it.
++       */
++      pco_instr **vec_of = rzalloc_array(NULL, pco_instr *, num_ssa);
++      unsigned *num_comps = rzalloc_array(NULL, unsigned, num_ssa);
++      bool *used_by_noncomps = rzalloc_array(NULL, bool, num_ssa);
+ 
+-         struct util_dynarray comps = UTIL_DYNARRAY_INIT;
++      pco_foreach_instr_in_func (instr, func) {
++         if (instr->op == PCO_OP_VEC && pco_ref_is_ssa(instr->dest[0]))
++            vec_of[instr->dest[0].val] = instr;
+ 
+-         pco_foreach_instr_in_func_from (instr, vec) {
+-            if (instr->op == PCO_OP_COMP) {
+-               if (instr->src[0].val == dest.val) {
+-                  util_dynarray_append(&comps, instr);
+-               }
++         if (instr->op == PCO_OP_COMP) {
++            if (pco_ref_is_ssa(instr->src[0]))
++               ++num_comps[instr->src[0].val];
+ 
+-               continue;
+-            }
++            continue;
++         }
+ 
+-            pco_foreach_instr_src_ssa (psrc, instr) {
+-               if (psrc->val == dest.val) {
+-                  used_by_noncomps = true;
+-                  break;
+-               }
+-            }
++         pco_foreach_instr_src_ssa (psrc, instr)
++            used_by_noncomps[psrc->val] = true;
++      }
+ 
+-            if (used_by_noncomps)
+-               break;
+-         }
++      pco_foreach_instr_in_func_safe (comp, func) {
++         if (comp->op != PCO_OP_COMP || !pco_ref_is_ssa(comp->src[0]))
++            continue;
+ 
+-         if (used_by_noncomps) {
+-            util_dynarray_fini(&comps);
++         unsigned val = comp->src[0].val;
++         pco_instr *vec = vec_of[val];
++         if (!vec || used_by_noncomps[val])
+             continue;
+-         }
+ 
+          /* Has collated vec, skip. */
+          /* TODO: support this. */
+-         if (vec->num_srcs != util_dynarray_num_elements(&comps, pco_instr *)) {
+-            util_dynarray_fini(&comps);
++         if (vec->num_srcs != num_comps[val])
+             continue;
+-         }
+-
+-         util_dynarray_foreach (&comps, pco_instr *, _comp) {
+-            pco_instr *comp = *_comp;
+-            pco_ref dest = comp->dest[0];
+-            assert(pco_ref_is_ssa(dest));
+ 
+-            unsigned offset = pco_ref_get_imm(comp->src[1]);
+-            assert(offset < vec->num_srcs);
++         pco_ref dest = comp->dest[0];
++         assert(pco_ref_is_ssa(dest));
+ 
+-            pco_builder b =
+-               pco_builder_create(func, pco_cursor_before_instr(comp));
+-            pco_mov(&b, comp->dest[0], vec->src[offset]);
++         unsigned offset = pco_ref_get_imm(comp->src[1]);
++         assert(offset < vec->num_srcs);
+ 
+-            pco_instr_delete(comp);
+-         }
++         pco_builder b = pco_builder_create(func, pco_cursor_before_instr(comp));
++         pco_mov(&b, comp->dest[0], vec->src[offset]);
+ 
+-         util_dynarray_fini(&comps);
++         pco_instr_delete(comp);
+          progress = true;
+       }
++
++      ralloc_free(vec_of);
++      ralloc_free(num_comps);
++      ralloc_free(used_by_noncomps);
+    }
+ 
+    return progress;

@@ -1,7 +1,7 @@
-From 8232dfced32946bf4a2551fe12eaee8faf19d2e9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Sat, 28 Nov 2026 06:49:19 -0300
-Subject: [PATCH 01/66] A733: open PowerVR driver patch set (stage A, on
+Subject: [PATCH 01/72] A733: open PowerVR driver patch set (stage A, on
  26.3.1)
 
 ---

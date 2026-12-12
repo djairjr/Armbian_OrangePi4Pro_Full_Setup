@@ -78,5 +78,11 @@ that were packaged. The series was regenerated from the commits; documents writt
 | (new) | 0064 | pvr: advertise pipelineStatisticsQuery |
 | (new) | 0065 | pvr: keep the timestamps written in a secondary command buffer |
 | (new) | 0066 | pvr: advertise tessellationShader |
+| (new) | 0067 | pvr: report maxInlineUniformTotalSize |
+| (new) | 0068 | pvr: return zero for size, level, sample-count and LOD queries of a null image view |
+| (new) | 0069 | pvr: accept a null vertex buffer binding |
+| (new) | 0070 | pvr: handle a null vertex buffer per draw instead of bounding every vertex fetch |
+| (new) | 0071 | pco: make pco_shrink_vecs and pco_opt_comp_only_vecs linear |
+| (new) | 0072 | pvr: lower only the indirect compact input derefs of the tessellation evaluation shader |
 
 Removed from the series (superseded, not part of any package): 0037 pvr: tessellation draw fixes found by the CTS (descriptors of the TES, winding, base instance).

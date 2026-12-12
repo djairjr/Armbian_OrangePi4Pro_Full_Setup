@@ -1,7 +1,7 @@
-From 8783ec9cc6fb5daae5c9fda33b209e15a3b3a8a7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Wed, 9 Dec 2026 11:07:57 -0300
-Subject: [PATCH 26/66] pvr: draw polygon mode LINE and POINT with the kept
+Subject: [PATCH 26/72] pvr: draw polygon mode LINE and POINT with the kept
  face clockwise exactly
 
 The ISP draws LINE_FILLED and POINT_FILLED triangles only when they are

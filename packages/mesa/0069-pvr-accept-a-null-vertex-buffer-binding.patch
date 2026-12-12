@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Fri, 11 Dec 2026 22:28:27 -0300
+Subject: [PATCH 69/72] pvr: accept a null vertex buffer binding
+
+vkCmdBindVertexBuffers2 dereferenced the buffer, so binding VK_NULL_HANDLE (valid
+with nullDescriptor) crashed the driver. A null buffer now has a bound range of
+zero, and the vertex fetch is generated in the bounded mode when nullDescriptor
+is enabled, so the fetch reads from the robustness buffer and returns zero.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 12 +++++++++---
+ src/imagination/vulkan/pvr_arch_pipeline.c   | 16 +++++++++++++---
+ 2 files changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 2992135e920..8ced520f10a 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -3327,10 +3327,13 @@ void PVR_PER_ARCH(CmdBindVertexBuffers2)(VkCommandBuffer commandBuffer,
+       VK_FROM_HANDLE(pvr_buffer, buffer, pBuffers[i]);
+       const uint64_t size = pSizes ? pSizes[i] : VK_WHOLE_SIZE;
+ 
++      /* nullDescriptor: a null buffer has a bound range of zero, so every
++       * fetch from it is out of range and returns zero.
++       */
+       vb[firstBinding + i] = (struct pvr_vertex_binding){
+          .buffer = buffer,
+          .offset = pOffsets[i],
+-         .size = vk_buffer_range(&buffer->vk, pOffsets[i], size),
++         .size = buffer ? vk_buffer_range(&buffer->vk, pOffsets[i], size) : 0,
+       };
+    }
+ 
+@@ -5696,7 +5699,9 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+          uint32_t stride =
+             dynamic_state->vi_binding_strides[ddmadt_src3->binding_index];
+          uint32_t valid_buffer_size =
+-            binding->buffer->vk.size - binding->offset - ddmadt_src3->offset;
++            binding->buffer
++               ? binding->buffer->vk.size - binding->offset - ddmadt_src3->offset
++               : 0;
+          uint32_t attrib_size = ddmadt_src3->attrib_size_in_bytes;
+          uint32_t dma_size = ddmadt_src3->size_in_dwords * 4;
+          uint64_t control_qword;
+@@ -5759,7 +5764,8 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
+             (struct pvr_const_map_entry_vertex_attribute_max_index *)entries;
+          const struct pvr_vertex_binding *const binding =
+             &state->vertex_bindings[attribute->binding_index];
+-         const uint64_t bound_size = binding->buffer->vk.size - binding->offset;
++         const uint64_t bound_size =
++            binding->buffer ? binding->buffer->vk.size - binding->offset : 0;
+          const uint32_t attribute_end =
+             attribute->offset + attribute->attrib_size_in_bytes;
+          const struct vk_dynamic_graphics_state *dynamic_state =
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 23180cdfd46..c2f071e57ee 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -250,6 +250,16 @@ pvr_pds_free_pds_info_map_entries(struct pvr_device *const device,
+    }
+ }
+ 
++/* The vertex fetch must be bounded by the bound range when robustBufferAccess is
++ * on, and also with nullDescriptor: a null vertex buffer has a range of zero and
++ * must read zero.
++ */
++static inline bool pvr_vertex_fetch_is_robust(const struct pvr_device *device)
++{
++   return device->vk.enabled_features.robustBufferAccess ||
++          device->vk.enabled_features.nullDescriptor;
++}
++
+ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+    struct pvr_device *const device,
+    const VkAllocationCallbacks *const allocator,
+@@ -259,7 +269,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+    const size_t const_entries_size_in_bytes =
+       pvr_pds_get_max_vertex_program_const_map_size_in_bytes(
+          &device->pdevice->dev_info,
+-         device->vk.enabled_features.robustBufferAccess);
++         pvr_vertex_fetch_is_robust(device));
+    struct pvr_pds_upload *const program = &program_out->program;
+    struct pvr_pds_info *const info = &program_out->info;
+    struct pvr_const_map_entry *new_entries;
+@@ -286,7 +296,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+       input,
+       NULL,
+       info,
+-      device->vk.enabled_features.robustBufferAccess,
++      pvr_vertex_fetch_is_robust(device),
+       &device->pdevice->dev_info);
+ 
+    code_size_in_dwords = info->code_size_in_dwords;
+@@ -307,7 +317,7 @@ static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
+       input,
+       staging_buffer,
+       info,
+-      device->vk.enabled_features.robustBufferAccess,
++      pvr_vertex_fetch_is_robust(device),
+       &device->pdevice->dev_info);
+ 
+    assert(info->code_size_in_dwords <= code_size_in_dwords);

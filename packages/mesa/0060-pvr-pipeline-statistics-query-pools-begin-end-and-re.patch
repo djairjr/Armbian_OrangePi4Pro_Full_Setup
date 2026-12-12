@@ -1,7 +1,7 @@
-From 066a585d3ab591abfa19d347478059eaa9777d14 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
 Date: Fri, 11 Dec 2026 19:32:59 -0300
-Subject: [PATCH 60/66] pvr: pipeline statistics query pools, begin/end and
+Subject: [PATCH 60/72] pvr: pipeline statistics query pools, begin/end and
  results (not advertised yet)
 
 A pool holds one 32-bit word per enabled statistic, in bit order. A kernel applies
