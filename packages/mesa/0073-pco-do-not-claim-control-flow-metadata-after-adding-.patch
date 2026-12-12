@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sat, 12 Dec 2026 14:35:19 -0300
+Subject: [PATCH 73/73] pco: do not claim control flow metadata after adding blocks
+
+pco_nir_lower_stats_fs inserts an if (nir_push_if) but returned
+nir_progress(true, impl, nir_metadata_control_flow), so the block indices and
+dominance of the new graph were treated as valid. For fragment shaders that
+write memory (image stores), nir_opt_sink then produced NIR that nir_serialize
+could not read: write_cf_list dereferenced a missing object in
+pvr_shader_cache_key, a segmentation fault in the 15
+dEQP-VK.glsl.builtin_var.fragdepth.*_no_depth_clamp cases. Return
+nir_metadata_none; the cases now pass (27 Pass, 18 NotSupported, as on the
+vendor driver).
+
+pco_lower_sw_vs adds an if/return the same way and did not invalidate the
+metadata at all; do it there too (same API contract, no crash observed).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir.c       | 7 +++++--
+ src/imagination/pco/pco_nir_sw_vs.c | 1 +
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 9a1b8bb2e51..4e76b45018e 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1205,8 +1205,11 @@ static bool pco_nir_lower_stats_fs(nir_shader *s)
+                      .atomic_op = nir_atomic_op_iadd);
+    nir_pop_if(&b, NULL);
+ 
+-   return nir_progress(true, nir_shader_get_entrypoint(s),
+-                       nir_metadata_control_flow);
++   /* The pass adds blocks, so block indices and dominance are no longer
++    * valid. Claiming nir_metadata_control_flow made nir_opt_sink produce a
++    * shader with a dangling ALU source (nir_serialize crashed in
++    * pvr_shader_cache_key for fragment shaders that write memory). */
++   return nir_progress(true, nir_shader_get_entrypoint(s), nir_metadata_none);
+ }
+ 
+ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+diff --git a/src/imagination/pco/pco_nir_sw_vs.c b/src/imagination/pco/pco_nir_sw_vs.c
+index 8e3c1e8896b..8b726d1af12 100644
+--- a/src/imagination/pco/pco_nir_sw_vs.c
++++ b/src/imagination/pco/pco_nir_sw_vs.c
+@@ -117,6 +117,7 @@ bool pco_lower_sw_vs(nir_shader *vs,
+    nir_push_if(&b, nir_uge(&b, id, poly_input_vertices(&b, vp)));
+    nir_jump(&b, nir_jump_return);
+    nir_pop_if(&b, NULL);
++   nir_progress(true, impl, nir_metadata_none); /* blocks were added */
+ 
+    /* It is a compute shader from now on. */
+    nir_foreach_variable_with_modes_safe (var,

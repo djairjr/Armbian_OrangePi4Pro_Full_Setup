@@ -84,5 +84,6 @@ that were packaged. The series was regenerated from the commits; documents writt
 | (new) | 0070 | pvr: handle a null vertex buffer per draw instead of bounding every vertex fetch |
 | (new) | 0071 | pco: make pco_shrink_vecs and pco_opt_comp_only_vecs linear |
 | (new) | 0072 | pvr: lower only the indirect compact input derefs of the tessellation evaluation shader |
+| (new) | 0073 | pco: do not claim control flow metadata after adding blocks |
 
 Removed from the series (superseded, not part of any package): 0037 pvr: tessellation draw fixes found by the CTS (descriptors of the TES, winding, base instance).
