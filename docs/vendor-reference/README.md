@@ -16,10 +16,11 @@ Captured on the board booted with the vendor kernel driver (`pvrsrvkm`, `a733-gp
   in `libVK_IMG.so`. Nothing to implement and no value to copy.
 - The vendor driver does **not** support `fillModeNonSolid` (`vkCreateDevice` fails with `VK_ERROR_FEATURE_NOT_PRESENT`):
   there is no vendor oracle for polygon mode LINE/POINT (0026).
-- Queue families: the vendor driver exposes **one** family (graphics, compute, transfer and sparse binding, 2 queues,
-  64 timestamp bits). It has no exclusive compute family, so the vendor is not a reference for pending item P4.
-- `textureCompressionBC` is **false** in the vendor driver (ETC2 and ASTC LDR are true): BC is not something the vendor
-  implements, so there is no vendor oracle for P8 either.
+- Queue families (measured): the vendor driver exposes **one** family (graphics, compute, transfer and sparse binding,
+  2 queues, 64 timestamp bits). This only says what the vendor advertises; it does not say that hardware or our driver
+  cannot expose a separate compute family. Pending item P4 stays open and has no vendor reference.
+- `textureCompressionBC` is **false** in the vendor driver (ETC2 and ASTC LDR are true). This does not show that the
+  hardware cannot decode BC; pending item P8 stays open (compare the ETC2 and BC texture state, `texstate.xml`).
 - `geometryShader`, `tessellationShader`, `multiViewport` and `descriptorIndexing` are **false** in the vendor driver.
 - `maxInlineUniformTotalSize` is 1024 and `timestampPeriod` is 512 in the vendor driver.
 
