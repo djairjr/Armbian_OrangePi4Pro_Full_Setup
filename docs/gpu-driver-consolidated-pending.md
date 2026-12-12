@@ -12,15 +12,20 @@ pass. The full CTS is run once at the end.
 
 ## 1. State now (FACT, 2026-12-11)
 
-- Board: kernel `6.6.98-vendor-sun60iw2 #20`, `a733-powervr-modules 1.2.2` (kernel patches 0001-0003), `a733-mesa-open a733.21` = series `packages/mesa/0001-0066`
-  (`SERIES.md`), library md5 `89adc63b012124a5ba1407f9156ca9bf`, built from the clean worktree `mesa-a18` branch `pkg/a733.21` (no `PVR_*` test strings). Reboot done, owner saw the
-  picture from boot to GDM, `verify-a733.sh` 0 failures. Installed with `sudo bash ~/inst21.sh` (the owner types the password in a Terminal tab).
+- Board (2026-12-12): kernel `6.6.98-vendor-sun60iw2 #20`, `a733-powervr-modules 1.2.2` (kernel patches 0001-0003), `a733-mesa-open a733.24` = series `packages/mesa/0001-0072`
+  (`SERIES.md`), library md5 `a946903dfea93af3c652fe01b4b5d874`, built from the clean worktree `mesa-a18` branch `pkg/a733.24-wip` (no `PVR_*` test strings). Installed with
+  `apt install` from a Terminal tab (the owner types the sudo password), reboot by `sysrq`. Owner saw the picture from boot to GDM. `verify-a733.sh` run as root: 0 failures
+  (run without root it reports 3 false FAIL: SPI and `runuser` need root). `xtest-xorg-zink.sh`: glxgears 59.86 FPS, 0 SIGSEGV, GDM restored. `Job timeout` lines remain (item A1).
+  Validated on the exact library before installing: `tessellation.*`, `clipping.*`, `api.smoke.*`, `robustness2 vertex_attribute_fetch null_descriptor` = 548 Pass, 926 NotSupported,
+  0 Fail/CRASH/HANG; the A4 group (30 356 cases, run `a4full24` of 2026-12-12) = 10 728 Pass, 19 628 NotSupported, 0 Fail, 0 CRASH, 0 HANG, and the per-draw null binding removes
+  the 35% vertex fetch cost (133.7 Mvert/s with `nullDescriptor` on and off).
+  Since a733.22: A4 `nullDescriptor` queries and null vertex buffers (0068-0070), tessellation compile time (0071-0072; 13.5 s to 0.52 s for the slow case).
 - The driver reports Vulkan 1.2.363, 114+ device extensions, one queue family (graphics + compute + transfer). Not conformant: the full CTS has not been run.
 - Advertised and validated since a733.21: `pipelineStatisticsQuery` (CTS 6 100 Pass, 0 Fail) and `tessellationShader` (CTS `tessellation.*` 0 Fail; the 774 NotSupported need
   `geometryShader` or `multiViewport`). Earlier: `vertexPipelineStoresAndAtomics`, `variablePointers*`, `robustImageAccess`, `maintenance6`, transform feedback queries,
   primitives generated query (evidence log E1-E10).
 - Source trees: `mesa` (branch `a733-on-fork`) has ONE uncommitted local gate, `PVR_TEST_SMALL_TYPES` (never commit or package it); `mesa-tess` (branch `tess-m5`) and
-  `mesa-a18` (branch `pkg/a733.21`) have no gates. The repository `main` is pushed to `origin`.
+  `mesa-a18` (branch `pkg/a733.24-wip`) have no gates. The repository `main` is pushed to `origin`.
 - Applications: Terraria (Vulkan direct), Stardew (wined3d/Zink) and Luanti run; Stremio plays. Game speed has not been measured since 2026-11-27 (P12).
 
 ## 2. Ranked queue
