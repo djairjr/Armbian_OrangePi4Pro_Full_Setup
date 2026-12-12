@@ -99,6 +99,10 @@ Primary data, all on the board with the same `glxgears` and the kernel and modul
 - Consequence: the package gate "0 resets in `xtest`" cannot be met by any package until A1 is solved; `verify-a733.sh` and the journal check before the client only prove a quiet desktop.
 - Lesson recorded: the resets seen earlier ("0 FW resets") were checked at boot or by the `xtest` script in bare Xorg, never in the user session.
 
+## 3b. Compile time of large shaders (found 2026-12-12, E18)
+
+OPEN. The CTS cases `tessellation.user_defined_io.*.vertex_io_array_size_*` take about 14 s each, all of it in the PCO compiler on the CPU (no GPU time, no job timeouts). Fixed so far: two quadratic passes (`pco_shrink_vecs`, `pco_opt_comp_only_vecs`), 245 s to 125 s for the nine cases. FACT: the software vertex shader of the tessellation lowering starts with 49 340 IR lines, against 400 to 450 for an ordinary fragment shader (compute shader: 4 640). So the remaining cost is in the SIZE of the shader the driver hands to the compiler, not in a single slow pass. Next step (one measurement, not a dump): print the NIR of the software vertex shader before and after `pco_nir_sw_vs` and look for loops unrolled over `gl_MaxPatchVertices`-sized arrays.
+
 ## 4. B2 geometryShader: analysis of 2026-12-10 (before any code)
 
 - Current state (FACT): `geometryShader = false` (`pvr_physical_device.c`); pipeline creation hits `UNREACHABLE("Unsupported stage.")` for the geometry stage
