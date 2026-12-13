@@ -226,7 +226,7 @@ Encoding (assembler; the bytes are those the decoder names `selN`, `byp_flags`, 
 | 10 | bit n = bit 4 of selector n, in the order a,b,c,d,e,f,g,h | assembler |
 | 3 bits 3:0 | bit 31 of the argument flag word of e,f,g,h = `.ONEMINUS` on that operand (`byp_flags`) | assembler; consistent with the data (see below), not separately proven |
 | 3 bits 5:4 / 7:6 | output codes (`jcode`, `kcode`); `jcode` = 3 exactly when the result is saturated (5 of 5 groups) | assembler + measured |
-| 4 | bits 2:0 = `jop`, bits 5:3 = `kop`, bits 7:6 = `rfmt` (2 in every group followed by `pck f16f16`: the result is converted to F32) | assembler (field order); values add=0, sub=1, max=3 measured, min=2 appears with identical terms; the table `DAT_002bbb10` that maps the operator to the code was not read |
+| 4 | bits 2:0 = `jop`, bits 5:3 = `kop`, bits 7:6 = `rfmt` (2 in every group followed by `pck f16f16`: the result is converted to F32) | assembler (field order); values add=0, sub=1, max=3 measured, min=2 appears with identical terms; the assembler maps the operator index 0..4 to the code with the table `DAT_002bbb10` = `[0, 1, 2, 3, 5]` (read from `libusc.so` at file offset `0x1bbb10`; code 4 is never produced from it). Indices 0, 1 and 3 give the measured add, sub, max; index 2 gives 2 (min, by the identity of the table, not yet seen emitted for distinct terms); index 4 gives 5 (the manual's remaining operator, rsub or mad: the operator enum order was not read) |
 | 5 | bits 5:0 flags, bit 6 = 1, bit 7 = extended form (bytes 6-10 present) | assembler |
 | 8 | bits 3:0 = `.NEG` of a,b,c,d (bit 0 of their flag words); bits 4,5 = the flags of the z term; bits 7:6 | assembler; `a*c - d` sets bit 1 |
 | 9 | bits 3:0 = `.ABS` of a,b,c,d; bits 4,5,6,7 = the flags of e,f,g,h | assembler |
@@ -255,7 +255,7 @@ How the model reads three kernels (the constant 9 and its `.ONEMINUS` bit decide
 a=S0, b=S1, e=f=9 with bits 0 and 1 set, so `S0*1 + S1*1`; `a * c`: a=S0, e=S1, b=S2, f=9 with its bit clear, so `S0*S1 + S2*0`;
 `a * c + d`: e=S1, f=9 with its bit set, so `S0*S1 + S2*1`.
 
-Still open: the operator-to-code table for `jop`/`kop` (add, sub, min, max, rsub, mad); the meaning of bits 7:6 of byte 8 and the
+Still open: which operator is index 2 and index 4 of that table (min is expected at 2, rsub or mad at 5) and the code 4; the meaning of bits 7:6 of byte 8 and the
 flags in byte 5 (only `flags5 = 14` was ever nonzero, with a `clamp` inside a z term); whether `.ONEMINUS` on a source is ever
 emitted (the vendor rewrites `p*(1-q)` as `-S0*S1 + S1`); and the exact `abs(q)` bits (0x0d), which this model assigns to the e..h flags.
 
