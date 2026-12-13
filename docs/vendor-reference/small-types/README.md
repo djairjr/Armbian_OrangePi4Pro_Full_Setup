@@ -43,3 +43,31 @@ supported by their instructions (`ld_immbl`, `st_immbl`, bounds `tst` and branch
 * The float16 group layout (needs more samples: vary the operation and the operand modifiers and compare the bytes).
 * Whether other ISA structs absent from every `group_map` (`gcmp`, `gexp`, `fadd_lp`, `fmul_lp`, `lapc`, `itrsmp`,
   `phas_*`, `movmsk*`) are used by the vendor: the decoder accepts them, no scan was run for them.
+
+## float16 operation samples (2026-12-13)
+
+Eleven one-operation shaders (`packages/gpu-tools/vendor-extract/f16_*.comp`, program `sm`) run with the vendor driver
+and with the open driver (a733.25 payload) on the same board. The 32 first outputs of each (elements that do not race
+with the writes of the test) were compared with a half-precision CPU computation. Files: `f16-ops/<op>.vendor.out`,
+`<op>.ours.out`, `<op>.vendor-disasm.txt`, `<op>.vendor-kernel.bin`.
+
+| op | vendor | open driver |
+|---|---|---|
+| copy, cvt (`float16_t(float(a)*3.0)`) | 32/32 | 32/32 |
+| add, mul, mad, neg, abs, rcp | 32/32 | 0-1 of 32 |
+| min, cmp, sat | 32/32 | 16/32 (half, by coincidence) |
+
+FACT: the vendor driver is correct on all eleven; the open driver, which does not advertise `shaderFloat16`, is wrong
+on nine (the test enables the feature in the device create info regardless).
+
+FACT: in the vendor kernels of add, mul, mad, abs, cvt and sat the group that does not decode starts with byte `0x94`,
+that is `main_op = sngl`, `ext0 = 1`, `sngl_op = 0b0100 = f16sop` in the `pco_isa.py` enum. `pco_isa.py` has
+`# F16SOP` followed by `# TODO`: the family is named but its encoding is not defined. `copy`, `min` and `rcp` kernels decode
+completely (they carry no such group). The group bytes are in the `*.vendor-disasm.txt` files (`UNDECODED` line).
+
+FACT: the abs and sat kernels have byte-identical `f16sop` groups although the operations differ, so that group is not
+the operation itself (INFERENCE: a conversion between 16 and 32 bits; the arithmetic is in other groups).
+
+UNKNOWN: the field layout of `f16sop`. A search over instruction sizes 1-8 bytes with the existing source, ISS and
+destination variants found no tiling of these groups, so the group does not follow the layout assumed by the decoder.
+Next: compare the bytes across operations bit by bit and extend the decoder.
