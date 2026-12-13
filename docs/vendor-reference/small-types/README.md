@@ -285,8 +285,19 @@ Implementation: `pco_isa.py` (the 11-byte group), `pco_ops.py`/`pco_map.py` (op,
 * INFERENCE (the hypothesis "float16 arithmetic causes the timeouts" is probably wrong): the cause is something that persists in both
   float16 paths, most likely common to the fragment jobs that time out, not to the arithmetic. Not shown yet: whether the 114 timeouts belong to
   the same cases in both runs, and which property those fragment shaders share (nothing here identifies it).
-* UNKNOWN: the cause. Next step: take the case names of the timeouts of both runs, compare them as sets, and look at what the cases share
-  that is independent of float16 (stage, pipeline state, descriptor use, render target). Treat items A1 and these as one problem until separated.
+* FACT (per-case run on the board, default path without `f16sop`, 2026-12-13, `~/ctsrun/percase*` on the board): the 114 timeouts are
+  57 fragment cases x 2. Every `float16.arithmetic_1.*_frag` case (scalar `float16_t`, 57 of 57) gets 2 or 4 `Job timeout` lines and still
+  passes; `arithmetic_2/3/4` (`f16vec2/3/4`) and the plain `arithmetic` group give 0 for the same operators. The same scalar group in the
+  vertex, tessellation control and tessellation evaluation stages gives 0. The operation does not matter (`opfadd`, `ldexp`, `fma`, `step`...).
+* FACT: the scalar fragment shader differs from the vector one by an `atomic.and` on the storage buffer inside the per-element loop (checked
+  in the PCO IR of `opfadd_frag` for arithmetic_1 (has it), 2, 3 and 4 (none)). It comes from the CTS SPIR-V (`storeScalarF16AsUint` in
+  `vktSpvAsmInstructionTests.cpp` uses `OpAtomicAnd`, the output buffer is pre-set to all ones), not from our lowering. The vector cases store
+  with plain stores.
+* INFERENCE (not shown): the timeouts follow atomics on a storage buffer in a fragment shader, whose two neighbouring 16-bit elements share one
+  32-bit word. It is the only difference found between the timing and the clean fragment cases. No claim about the mechanism.
+* UNKNOWN: the cause. Next step: a minimal fragment shader with one `atomicAnd` per fragment on a shared word versus a plain store, measure
+  `Job timeout` per run; if it reproduces, the problem is fragment-stage storage-buffer atomics (item P3 area), not float16 and not the
+  compiler arithmetic. Treat items A1 and this as one problem until separated.
 
 ## Next
 
