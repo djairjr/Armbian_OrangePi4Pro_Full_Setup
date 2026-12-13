@@ -86,8 +86,39 @@ class RawBitwisePhase0(object):
     num_bytes = 1
 
 
+class F16Sop(object):
+    """Phase 0 `sngl` family, sngl_op = f16sop (0b0100): not defined in pco_isa.py (`# F16SOP`, `# TODO`).
+    Layout taken from the vendor assembler (libusc.so FUN_0026ace0, case 0xb7, USEASM opcode 183), checked against the
+    samples in docs/vendor-reference/small-types/f16-ops: 6 bytes, or 10 bytes when bit 7 of byte 5 is set.
+    Field names are positional (the vendor code does not name them): sel0..sel3 are the four 4-bit source selectors,
+    the rest are raw flag/code bit groups. Their meaning is not established."""
+    name = "pco_main_f16sop"
+    bsname = "f16sop"
+    num_bytes = 6  # basic size; see size_at
+
+    @staticmethod
+    def size_at(b, off):
+        return 10 if off + 6 <= len(b) and b[off + 5] & 0x80 else 6
+
+
+def f16sop_fields(b, off):
+    n = F16Sop.size_at(b, off)
+    if off + n > len(b) or b[off] != 0x94 or b[off + 1 - 0] is None:
+        return None
+    f = {"sel0": b[off + 1] & 15, "sel1": b[off + 1] >> 4, "sel2": b[off + 2] & 15, "sel3": b[off + 2] >> 4,
+         "b3_flags": b[off + 3] & 15, "b3_f4": (b[off + 3] >> 4) & 3, "b3_f6": b[off + 3] >> 6,
+         "b4_m0": b[off + 4] & 7, "b4_m1": (b[off + 4] >> 3) & 7, "b4_b6": (b[off + 4] >> 6) & 1, "b4_b7": b[off + 4] >> 7,
+         "b5_flags": b[off + 5] & 0x3f, "b5_b6": (b[off + 5] >> 6) & 1}
+    if n == 10:
+        f.update({"x_lo6": b[off + 6] & 15, "x_hi6": b[off + 6] >> 4, "x_lo7": b[off + 7] & 15, "x_hi7": b[off + 7] >> 4,
+                  "x_flags8": b[off + 8] & 15, "x_code8": b[off + 8] >> 4, "x_flags9": b[off + 9]})
+    return f
+
+
 def try_struct(bs, b, off):
     """Returns the decoded fields if the bit struct matches at b[off:], else None."""
+    if isinstance(bs, F16Sop):
+        return f16sop_fields(b, off)
     if isinstance(bs, RawBitwisePhase0):
         return {"raw": f"{b[off]:#04x}"} if off < len(b) and b[off] & 0x80 else None
     n = bs.num_bytes
@@ -158,6 +189,8 @@ for _bs in structs(ISA.I_BITWISE):
     if _bs.name not in _mapped:
         LABEL_CANDS[("bitwise", "0")][_bs.name] = _bs
 LABEL_CANDS[("bitwise", "0")][RawBitwisePhase0.name] = RawBitwisePhase0()
+for _l in ("0", "1"):
+    LABEL_CANDS[("main", _l)][F16Sop.name] = F16Sop()
 for _bs in structs(ISA.I_CTRL):
     if _bs.name not in _mapped:
         LABEL_CANDS[("control", "ctrl")][_bs.name] = _bs
@@ -250,7 +283,7 @@ def decode_group(b, off):
                     continue
                 f = try_struct(bs, b, pos)
                 if f is not None:
-                    dfs(pos + bs.num_bytes, steps + [(sec, name, f)], sections[1:])
+                    dfs(pos + (F16Sop.size_at(b, pos) if isinstance(bs, F16Sop) else bs.num_bytes), steps + [(sec, name, f)], sections[1:])
 
         sections = []
         for l in labels:

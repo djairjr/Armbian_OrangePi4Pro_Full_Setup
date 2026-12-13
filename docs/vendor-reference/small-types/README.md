@@ -68,9 +68,7 @@ completely (they carry no such group). The group bytes are in the `*.vendor-disa
 FACT: the abs and sat kernels have byte-identical `f16sop` groups although the operations differ, so that group is not
 the operation itself (INFERENCE: a conversion between 16 and 32 bits; the arithmetic is in other groups).
 
-UNKNOWN: the field layout of `f16sop`. A search over instruction sizes 1-8 bytes with the existing source, ISS and
-destination variants found no tiling of these groups, so the group does not follow the layout assumed by the decoder.
-Next: compare the bytes across operations bit by bit and extend the decoder.
+(superseded by the next section)
 
 ## What the vendor compiler calls this family (FACT: strings of `closed-probe/umd/libusc.so`)
 
@@ -91,5 +89,39 @@ The local Imagination SDK documentation and the Rogue DDK 1.18 (`/srv/OrangePi4P
 `f16sop` encoding: no file matches `f16sop`, `SOPJ`, `SOPK`, `JOUT` or `KOUT` outside unrelated names. The Mesa ISA lists it
 as `# F16SOP`, `# TODO`. The only source of the bit layout available here is the vendor compiler itself.
 
-Next: find the `ISOPEXPR`/`f16sop` encoder in `libusc.so` (Ghidra) and read the fields it writes, using the sample
-kernels in `f16-ops/` to check each field.
+
+## f16sop layout, from the vendor assembler (FACT unless marked)
+
+Source: the group assembler of `libusc.so` (Ghidra address `0x0026ace0`, called from `0x001c0984`; `compiler/usc/rogue/asm.c`),
+`case 0xb7`. 0xb7 = 183 is the position of `f16sop` in the assembler's opcode name table (`sopj` 0xb8, `sopk` 0xb9,
+`sopmov` 0xba, the `.ext` forms next, then `sopmad0..3`, `sopu8mad*`). No decompiled vendor code is stored here, only
+the layout derived from it. Instruction bytes (phase 0, `main_op = sngl`, `sngl_op = 0b0100`):
+
+| byte | content |
+|---|---|
+| 0 | `0x94` (`main_op=100`, `ext0=1`, `sngl_op=0100`) |
+| 1, 2 | four 4-bit source selectors: byte 1 low = sel0, byte 1 high = sel1, byte 2 low = sel2, byte 2 high = sel3. Values seen in the vendor code path: `0xe`/`0xf` family, `9`, or the result of a register-class mapping routine |
+| 3 | bits 0-3: one flag per source (taken from bit 31 of each source descriptor); bits 4-5: 2-bit code (`0x10`, `0x20`, `0x30`, else 0); bits 6-7: 2-bit code (`0x40`, `0x80`, `0xc0`, else 0) |
+| 4 | bits 0-2 and 3-5: two 3-bit codes mapped from a 4-entry table; bits 6 and 7: flags |
+| 5 | bits 0-5: flags; bit 6: flag; **bit 7: extended form** |
+| 6-9 (extended only) | byte 6 and 7: two 4-bit codes each; byte 8: bits 0-3 flags, bits 4-7 a 3-bit code; byte 9: 6 flag bits |
+
+Size: 6 bytes, or 10 bytes when bit 7 of byte 5 is set. All 6 sample groups are 10 bytes. This is what the decoder
+(`pco_disasm.py`, class `F16Sop`) implements. The names of the fields are positional (`sel0..sel3`, `b3_flags`, ...): the
+assembler does not name them and the meaning of each code is not established.
+
+Effect on the decoder: the six groups that did not decode now decode uniquely (`f16sop` + lower source `1lo_1b6i` +
+upper source block + ISS + 1-byte destination). The upper block holds the operands: 2 sources for `add`, 3 for `mul` and
+`mad`, 2 (3b11i+2b8i) for `abs`, `cvt` and `sat`. Nine of the eleven vendor kernels now decode up to the end flag
+(`f16-ops/*.vendor-disasm.txt`); `neg` and `cmp` do not because their kernel is not in the heap region that the capture
+copied (capture limitation, not a decoder result).
+
+INFERENCE (not proven): `sel0..sel3` choose the SOP unit's inputs (the vendor IR has `A`/`B` selectors and `J`/`K`
+outputs), and `b3_flags`/`x_flags8` are the per-source `abs`/`neg`/`clamp`/`complement` modifiers of `asSopSrcMod`.
+
+## Next
+
+* Map each field to its meaning by comparing the same operation with one change at a time (swap operand order, add
+  `neg`, change the constant); the samples so far differ in several things at once.
+* Re-capture `neg` and `cmp` with all snapshot regions.
+* Then write the encoder for `f16sop` in PCO (`pco_isa.py` struct, `pco_map.py` mapping, lowering of 16-bit float ALU ops).
