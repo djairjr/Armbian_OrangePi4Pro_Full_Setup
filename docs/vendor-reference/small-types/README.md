@@ -71,3 +71,25 @@ the operation itself (INFERENCE: a conversion between 16 and 32 bits; the arithm
 UNKNOWN: the field layout of `f16sop`. A search over instruction sizes 1-8 bytes with the existing source, ISS and
 destination variants found no tiling of these groups, so the group does not follow the layout assumed by the decoder.
 Next: compare the bytes across operations bit by bit and extend the decoder.
+
+## What the vendor compiler calls this family (FACT: strings of `closed-probe/umd/libusc.so`)
+
+* Opcode names in the instruction table: `f16sop`, `sopj`, `sopk`, `sopmov`, each with `.ext`; `sopmad0..3`,
+  `f16sop.mad`; `sopu8mad0..3`, `sopu8madmov`, `f16sop.u8mad`, `f16sop.u8`, `sopmov.u8`, `sopj.u8`, `sopk.u8`; also
+  `pck.f16f16`, `unpck.f16f16`.
+* Internal form: an `ISOPEXPR` instruction with `psSopExpr` fields `bExtSop`, `eSopDestFormat` (checked against
+  `UF_REGFORMAT_F16`), `eJout`/`eKout` (`JOUTJ`, `JOUTJC`, `KOUTK`, `KOUTKC`) and per-source modifiers
+  `asSopSrcMod[].bAbsolute/bClamp/bComplement/bNegate`.
+* INFERENCE: the 16-bit floating-point arithmetic of the vendor driver is built on the hardware sum-of-products (SOP)
+  unit, driven as an expression with J and K outputs, not on separate 16-bit ALU instructions. The kernels of the
+  samples (single `f16sop` group per operation, the same group for `abs` and `sat`) are consistent with this; it is not
+  proven.
+
+## Documentation search (done before deciding the next step)
+
+The local Imagination SDK documentation and the Rogue DDK 1.18 (`/srv/OrangePi4Pro/ref`) have no description of the
+`f16sop` encoding: no file matches `f16sop`, `SOPJ`, `SOPK`, `JOUT` or `KOUT` outside unrelated names. The Mesa ISA lists it
+as `# F16SOP`, `# TODO`. The only source of the bit layout available here is the vendor compiler itself.
+
+Next: find the `ISOPEXPR`/`f16sop` encoder in `libusc.so` (Ghidra) and read the fields it writes, using the sample
+kernels in `f16-ops/` to check each field.
