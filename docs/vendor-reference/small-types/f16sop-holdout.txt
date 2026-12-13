@@ -1,0 +1,17 @@
+# Variants reserved to validate the f16sop encoder. Chosen by sha1(name) % 6 == 0 over every captured
+# variant whose kernel contains an f16sop group, before any encoding rule was written. The encoder is derived
+# from the other variants only and is judged on these.
+add_abs
+mul
+w_addk_1
+w_addk_q
+w_addk_t
+w_mad_absall
+w_mad_absd
+w_mad_negall
+w_mad_negd
+w_mad_sat_abs
+w_mad_shared2
+w_mulk_tiny
+x_neg_f
+x_om_p_only

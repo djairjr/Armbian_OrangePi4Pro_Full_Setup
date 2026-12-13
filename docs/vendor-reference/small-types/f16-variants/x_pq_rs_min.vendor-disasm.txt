@@ -1,0 +1,9 @@
+# heap.bin anchor 0xed816 start 0xed816
+0ed816 len= 8 04 2c e1 00 00 00 00 00
+    hdr       main_brief                   da=0 length=4 oporg=be olchk=True w1p=True w0p=False cc=e1_zx
+    phase backend backend_ld_regbl             drc=0 srcseladd=s0 srcselbl=s0 cachemode_ld=normal
+    lsrc      1lo_1b6i                     sb0=special s0=0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       1_1b6i                       dbN=special dN=0
+0ed81e UNDECODED 00 00 00 52 03 b8 aa aa 00 00 70 0b 56 b6 ff ff
