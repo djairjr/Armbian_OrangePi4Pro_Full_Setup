@@ -296,10 +296,13 @@ Implementation: `pco_isa.py` (the 11-byte group), `pco_ops.py`/`pco_map.py` (op,
 * FACT (control, 2026-12-13): `dEQP-VK.glsl.atomic_operations.*` in the fragment, vertex and compute stages (52 cases each, 16 Pass, 36
   NotSupported each) give 0 `Job timeout`. A storage-buffer atomic in a fragment shader is NOT sufficient to cause the timeouts; the
   inference that they follow fragment-stage atomics is REFUTED.
-* UNKNOWN: the cause. What is left that the timing cases have and the clean ones do not: scalar `float16_t` elements in the fragment stage,
-  an `atomic.and` executed once per element inside a 1024-iteration loop (the `f16vec2` loop has 512 iterations and no atomic), with two
-  neighbouring elements in one 32-bit word. Candidates to separate with own SPIR-V (one change at a time): loop count, atomic in a loop,
-  two invocations updating the same word. Treat items A1 and this as one problem until separated.
+* FACT (control, 2026-12-13): `spirv_assembly.instruction.compute.float16.arithmetic_1.*` (57 cases) uses the same `storeScalarF16AsUint`
+  (`OpAtomicAnd`, `vktSpvAsmInstructionTests.cpp` line 19387, shared by the compute and graphics sets) and gives 0 `Job timeout`. Neither
+  scalar float16, nor the atomic, nor the element loop is sufficient alone; the timeouts need this shader in the FRAGMENT stage.
+* UNKNOWN: the cause. What differs between the fragment shader and the clean stages with the same store: how the work is spread (the
+  fragment shader runs the whole 1024-element loop per fragment and the number of fragments drawn is not known here), and the fragment-stage
+  job itself. Next: count the fragments the test draws and the instructions per fragment; then own SPIR-V varying loop count and atomic,
+  in the fragment stage only. Treat items A1 and this as one problem until separated.
 
 ## Next
 
