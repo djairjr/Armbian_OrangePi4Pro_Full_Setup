@@ -92,46 +92,68 @@ as `# F16SOP`, `# TODO`. The only source of the bit layout available here is the
 
 ## f16sop layout, from the vendor assembler (FACT unless marked)
 
-Source: the group assembler of `libusc.so` (Ghidra address `0x0026ace0`, called from `0x001c0984`; `compiler/usc/rogue/asm.c`),
-`case 0xb7`. 0xb7 = 183 is the position of `f16sop` in the assembler's opcode name table (`sopj` 0xb8, `sopk` 0xb9,
-`sopmov` 0xba, the `.ext` forms next, then `sopmad0..3`, `sopu8mad*`). No decompiled vendor code is stored here, only
-the layout derived from it. Instruction bytes (phase 0, `main_op = sngl`, `sngl_op = 0b0100`):
+Source: the group assembler of `libusc.so` (Ghidra address `0x0026ace0`, called from `0x001c0984`; `compiler/usc/rogue/asm.c`).
+Its opcode name table has `f16sop` at 183 (`case 0xb7`, short form) and `f16sop.ext` at 187 (`case 0xbb`, the form every
+vendor sample uses); `sopj`, `sopk`, `sopmov`, `sopmad0..3`, `sopu8mad*` follow. The strings `SOPADD`, `SOPSUB`, `SOPMAX`
+and `SOPMIN` are the hardware operations the vendor compiler converts min/max/add/sub into. No decompiled code is stored
+here, only the layout derived from it and checked against 28 captured vendor groups.
+
+`f16sop.ext`, phase 0 (`main_op = sngl`, `sngl_op = 0100`), 11 bytes. **There is no ISS byte after it** (the common tail of
+the assembler writes only the sources and destination); an earlier version of this file read 10 bytes plus an ISS and
+mis-parsed the operands.
 
 | byte | content |
 |---|---|
-| 0 | `0x94` (`main_op=100`, `ext0=1`, `sngl_op=0100`) |
-| 1, 2 | four 4-bit source selectors: byte 1 low = sel0, byte 1 high = sel1, byte 2 low = sel2, byte 2 high = sel3. Values seen in the vendor code path: `0xe`/`0xf` family, `9`, or the result of a register-class mapping routine |
-| 3 | bits 0-3: one flag per source (taken from bit 31 of each source descriptor); bits 4-5: 2-bit code (`0x10`, `0x20`, `0x30`, else 0); bits 6-7: 2-bit code (`0x40`, `0x80`, `0xc0`, else 0) |
-| 4 | bits 0-2 and 3-5: two 3-bit codes mapped from a 4-entry table; bits 6 and 7: flags |
-| 5 | bits 0-5: flags; bit 6: flag; **bit 7: extended form** |
-| 6-9 (extended only) | byte 6 and 7: two 4-bit codes each; byte 8: bits 0-3 flags, bits 4-7 a 3-bit code; byte 9: 6 flag bits |
+| 0 | `0x94` |
+| 1 | bits 3:0 = selector 4, bits 7:4 = selector 5 |
+| 2 | bits 3:0 = selector 6, bits 7:4 = selector 7 |
+| 3 | bits 3:0 = four per-source flags (bit 31 of the compiler's source-argument flags); bits 5:4 = `jcode` (2-bit code from the J output flags); bits 7:6 = `kcode` (2-bit code from the K output flags) |
+| 4 | bits 2:0 and 5:3 = two 3-bit codes, bits 7:6 = 2-bit code (all three from small lookup tables of the argument kinds) |
+| 5 | bits 5:0 = six flags (the six source-modifier "complement" bits), bit 6 = 1, bit 7 = 1 for the extended form (11 bytes; without it the instruction is 6 bytes and bytes 6-10 do not exist) |
+| 6 | bits 3:0 = selector 0, bits 7:4 = selector 1 |
+| 7 | bits 3:0 = selector 2, bits 7:4 = selector 3 |
+| 8 | bits 3:0 = four per-term flags; bits 5:4 = two more flags; bits 7:6 = the two top bits of the byte-5 flag accumulator |
+| 9 | six flags (bit 30 of the six source-argument flag words) |
+| 10 | bit *n* = bit 4 of selector *n* (selectors are 5 bits wide) |
 
-Size: 6 bytes, or 10 bytes when bit 7 of byte 5 is set. All 6 sample groups are 10 bytes. This is what the decoder
-(`pco_disasm.py`, class `F16Sop`) implements. The names of the fields are positional (`sel0..sel3`, `b3_flags`, ...): the
-assembler does not name them and the meaning of each code is not established.
+In the short form the assembler requires selectors 0, 1 = `0x12` and 2, 3 = `0x14` (and the other fields at their defaults); any
+other value forces the extended form.
 
-Effect on the decoder: the six groups that did not decode now decode uniquely (`f16sop` + lower source `1lo_1b6i` +
-upper source block + ISS + 1-byte destination). The upper block holds the operands: 2 sources for `add`, 3 for `mul` and
-`mad`, 2 (3b11i+2b8i) for `abs`, `cvt` and `sat`. All eleven vendor kernels decode up to the end flag with no undecoded group (`f16-ops/*.vendor-disasm.txt`). `neg` and `cmp`
-needed a re-capture of every snapshot region (the first capture only kept the heap region that the other nine used) and one
-decoder fix: the vendor sets bit 7 (`ph0`) of every bitwise phase-0 byte, our ISA definitions fix it to 0 (hardware accepts
-both, our shaders run); the decoder now reports it as `ph0_bit7` instead of rejecting it. The `cmp` group it unlocked is
-`and imm16 0xffff` (mask to 16 bits).
+After the 11 bytes come the usual blocks: lower sources, upper sources, destination. All vendor samples have three lower
+sources (`3lo_2b7i_2b7i_2b6i_2m` or `3lo_3b8i...`) and one upper source, or fewer; the destination is always the special
+register 36, which a following `pck f16f16` group packs into the output register.
 
-How the vendor builds each float16 operation (FACT, from the decoded kernels):
+### What the controlled variants prove (`f16-variants/`, one source change at a time, vendor driver)
+
+| change | effect on the group | meaning |
+|---|---|---|
+| `a + c`, `c + a` | identical bytes | commutative, compiler canonicalizes |
+| `a - c`, `-a + c`, `c - a`, `a + (-c)` | byte 8 = `01`, nothing else | bit 0 of byte 8 negates the **second lower source** (sources are in slot order; `negadd` and `rsub` swap the sources instead of changing the flag) |
+| `-a * c`, `-(a*c) + d`, `a * (-c) + d` | byte 8 = `01` | same flag, on the source the compiler places second |
+| `abs(a) + c` | byte 9 = `02` | byte 9 bit *n* = absolute value of an operand; the bit depends on the operand's slot in the template (`mul_abs` sets bit 4) |
+| `clamp(a + c, 0, 1)` | byte 3 = `b3` instead of `a7` | the 2-bit code in byte 3 bits 5:4 goes from `10` to `11`: saturate on the result |
+| `a + 0.5`, `a * 0.5`, `a*c + 0.5` | one source is the special constant `75` (0.5 in half precision) instead of a register; selectors 0-3 change to `0x12` | constants are ordinary sources |
+| `a * c` vs `a + c` | selectors 4-7 `a,9,9,9` vs `9,9,9,9`; selectors 0-3 `0,19,19,19` vs `0,10,0,0`; byte 4 low code 1 vs 0 | the multiply template, not a different opcode |
+| `a * c + d` | selectors 4-7 `a,9,a,9`; selectors 0-3 `0,3,0,3` | the multiply-add template |
+
+Everything above is what each variant's bytes show; it is not a full model of the unit. UNKNOWN: the meaning of each selector
+value (`0x9`, `0xa`, `0x12`, `0x13`, `0x14`, ...), of `jcode`/`kcode`, and of the three byte-4 codes. The hardware performs a
+sum of products (the vendor names are `SOPADD/SUB/MAX/MIN` with J/K outputs) but the multiplier-select table is not in any
+local document or DDK header.
+
+### How the vendor builds each float16 operation (FACT, from the decoded kernels)
 
 | operation | vendor code |
 |---|---|
-| add, mul, mad, abs, cvt, sat | one `f16sop` group (plus load/store/address groups) |
-| neg, min, cmp, rcp | `upck` f16 to f32, the f32 operation (`sngl`, `tst`), `pck` back to f16 |
+| add, sub, mul, mad, abs/neg modifiers, sat | one `f16sop` group followed by `pck f16f16` |
+| neg, min, cmp, rcp | `upck` f16 to f32, the f32 operation, `pck` back to f16 |
+| `abs(a)`, `clamp(a)` in some forms | `f16sop` as a conversion step plus f32 operations |
 | copy | no float16 group, 16-bit load/store only |
-
-INFERENCE (not proven): `sel0..sel3` choose the SOP unit's inputs (the vendor IR has `A`/`B` selectors and `J`/`K`
-outputs), and `b3_flags`/`x_flags8` are the per-source `abs`/`neg`/`clamp`/`complement` modifiers of `asSopSrcMod`.
 
 ## Next
 
-* Map each field to its meaning by comparing the same operation with one change at a time (swap operand order, add
-  `neg`, change the constant); the samples so far differ in several things at once.
-* Re-capture `neg` and `cmp` with all snapshot regions.
-* Then write the encoder for `f16sop` in PCO (`pco_isa.py` struct, `pco_map.py` mapping, lowering of 16-bit float ALU ops).
+* Implement float16 in PCO. Two routes, both vendor-equivalent: (1) `upck f16 -> f32`, the existing f32 instruction, `pck f32 -> f16`
+  for every operation (what the vendor does for neg, min, cmp, rcp; needs only encodings PCO already has);
+  (2) the `f16sop` templates above for add/sub/mul/mad with the neg, abs and sat flags, validated on the board with
+  the 11-operation test.
+* Map the selector values by changing one operand kind at a time (register vs constant vs shared, 2-source vs 3-source).

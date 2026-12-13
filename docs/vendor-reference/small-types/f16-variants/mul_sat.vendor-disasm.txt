@@ -1,0 +1,7 @@
+# heap.bin anchor 0x3bbb8 start 0x3bbb8
+03bbb8 len=12 46 a1 80 f2 2b 68 0a d9 e8 9b 23 a2
+    hdr       main                         da=4 length=6 oporg=be olchk=False w1p=False w0p=False cc=e1_z1 end=True atom=False rpt=1
+    phase backend backend_st_immbl             drc=0 srcseladd=s1 burstlen=2 cachemode_st=?3 srcseldata=?6 dsize=32bit
+    lsrc      1lo_1b6i                     sb0=special s0=10
+    usrc      2up_3b11i_2b8i               sb3=coeff s3=409 sb4=coeff s4=232
+    iss       iss                          is5=ft2 is4=ft2 is3=ft0 is2=fte is1=ft0

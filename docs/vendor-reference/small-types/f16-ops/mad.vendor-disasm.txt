@@ -101,10 +101,9 @@
     phase ctrl ctrl_wdf                     
 0ee41e len=20 2a 03 94 9a 9a aa 80 c0 30 30 00 00 0a 80 63 90 0b 20 00 24
     hdr       main_brief                   da=2 length=10 oporg=p0 olchk=False w1p=False w0p=True cc=e1_z1
-    phase 0   main_f16sop                  sel0=10 sel1=9 sel2=10 sel3=9 b3_flags=10 b3_f4=2 b3_f6=2 b4_m0=0 b4_m1=0 b4_b6=0 b4_b7=1 b5_flags=0 b5_b6=1 x_lo6=0 x_hi6=3 x_lo7=0 x_hi7=3 x_flags8=0 x_code8=0 x_flags9=0
-    lsrc      1lo_1b6i                     sb0=special s0=10
-    usrc      3up_3b8i_2b8i_2b8i           sb3=vtxin s3=0 sb4=temp s4=3 sb5=special s5=75
-    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    phase 0   main_f16sop                  sel4=10 sel5=9 sel6=10 sel7=9 byp_flags=10 jcode=2 kcode=2 b4_m0=0 b4_m1=0 b4_m2=2 flags5=0 sel0=0 sel1=19 sel2=0 sel3=19 neg_flags=0 b8_f4=0 b8_f5=0 b8_hi=0 flags9=0
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=vtxin s0=0 sb1=temp s1=3 sb2=special s2=75 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
     dst       1_1b6i                       dbN=special dN=36
 0ee432 len=10 45 13 9c 0e 24 00 2c 82 04 ff
     hdr       main_brief                   da=4 length=5 oporg=p2 olchk=False w1p=False w0p=True cc=e1_z1

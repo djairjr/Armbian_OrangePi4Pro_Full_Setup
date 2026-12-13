@@ -88,30 +88,34 @@ class RawBitwisePhase0(object):
 
 class F16Sop(object):
     """Phase 0 `sngl` family, sngl_op = f16sop (0b0100): not defined in pco_isa.py (`# F16SOP`, `# TODO`).
-    Layout taken from the vendor assembler (libusc.so FUN_0026ace0, case 0xb7, USEASM opcode 183), checked against the
-    samples in docs/vendor-reference/small-types/f16-ops: 6 bytes, or 10 bytes when bit 7 of byte 5 is set.
-    Field names are positional (the vendor code does not name them): sel0..sel3 are the four 4-bit source selectors,
-    the rest are raw flag/code bit groups. Their meaning is not established."""
+    Layout taken from the vendor assembler (libusc.so FUN_0026ace0, `case 0xbb`, USEASM opcode `f16sop.ext`; the
+    short `case 0xb7` form is a prefix of it): 6 bytes, or 11 bytes when bit 7 of byte 5 is set (all vendor samples).
+    Eight 5-bit selectors: sel0..3 are in bytes 6-7 (low nibbles), sel4..7 in bytes 1-2, bit 4 of every selector in
+    byte 10. The remaining fields are positional; their meaning is tracked in the small-types README."""
     name = "pco_main_f16sop"
     bsname = "f16sop"
-    num_bytes = 6  # basic size; see size_at
+    num_bytes = 6
 
     @staticmethod
     def size_at(b, off):
-        return 10 if off + 6 <= len(b) and b[off + 5] & 0x80 else 6
+        return 11 if off + 6 <= len(b) and b[off + 5] & 0x80 else 6
 
 
 def f16sop_fields(b, off):
     n = F16Sop.size_at(b, off)
-    if off + n > len(b) or b[off] != 0x94 or b[off + 1 - 0] is None:
+    if off + n > len(b) or b[off] != 0x94 or not (b[off + 5] & 0x40):
         return None
-    f = {"sel0": b[off + 1] & 15, "sel1": b[off + 1] >> 4, "sel2": b[off + 2] & 15, "sel3": b[off + 2] >> 4,
-         "b3_flags": b[off + 3] & 15, "b3_f4": (b[off + 3] >> 4) & 3, "b3_f6": b[off + 3] >> 6,
-         "b4_m0": b[off + 4] & 7, "b4_m1": (b[off + 4] >> 3) & 7, "b4_b6": (b[off + 4] >> 6) & 1, "b4_b7": b[off + 4] >> 7,
-         "b5_flags": b[off + 5] & 0x3f, "b5_b6": (b[off + 5] >> 6) & 1}
-    if n == 10:
-        f.update({"x_lo6": b[off + 6] & 15, "x_hi6": b[off + 6] >> 4, "x_lo7": b[off + 7] & 15, "x_hi7": b[off + 7] >> 4,
-                  "x_flags8": b[off + 8] & 15, "x_code8": b[off + 8] >> 4, "x_flags9": b[off + 9]})
+    f = {"sel4": b[off + 1] & 15, "sel5": b[off + 1] >> 4, "sel6": b[off + 2] & 15, "sel7": b[off + 2] >> 4,
+         "byp_flags": b[off + 3] & 15, "jcode": (b[off + 3] >> 4) & 3, "kcode": b[off + 3] >> 6,
+         "b4_m0": b[off + 4] & 7, "b4_m1": (b[off + 4] >> 3) & 7, "b4_m2": b[off + 4] >> 6,
+         "flags5": b[off + 5] & 0x3f}
+    if n == 11:
+        sels = [b[off + 6] & 15, b[off + 6] >> 4, b[off + 7] & 15, b[off + 7] >> 4, f["sel4"], f["sel5"], f["sel6"], f["sel7"]]
+        hi = b[off + 10]
+        for i in range(8):
+            f[f"sel{i}"] = sels[i] | (((hi >> i) & 1) << 4)
+        f.update({"neg_flags": b[off + 8] & 15, "b8_f4": (b[off + 8] >> 4) & 1, "b8_f5": (b[off + 8] >> 5) & 1,
+                  "b8_hi": b[off + 8] >> 6, "flags9": b[off + 9]})
     return f
 
 
@@ -285,6 +289,9 @@ def decode_group(b, off):
                     sols.append(list(steps))
                 return
             sec, opts = sections[0]
+            if sec == "iss" and any(n == F16Sop.name for _, n, _ in steps):
+                # The vendor assembler writes no ISS byte after f16sop (asm.c, case f16sop.ext).
+                opts = [("none", None)]
             for name, bs in opts:
                 if bs is None:
                     dfs(pos, steps + [(sec, "none", {})], sections[1:])
