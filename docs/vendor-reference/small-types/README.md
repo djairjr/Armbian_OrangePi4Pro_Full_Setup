@@ -293,11 +293,13 @@ Implementation: `pco_isa.py` (the 11-byte group), `pco_ops.py`/`pco_map.py` (op,
   in the PCO IR of `opfadd_frag` for arithmetic_1 (has it), 2, 3 and 4 (none)). It comes from the CTS SPIR-V (`storeScalarF16AsUint` in
   `vktSpvAsmInstructionTests.cpp` uses `OpAtomicAnd`, the output buffer is pre-set to all ones), not from our lowering. The vector cases store
   with plain stores.
-* INFERENCE (not shown): the timeouts follow atomics on a storage buffer in a fragment shader, whose two neighbouring 16-bit elements share one
-  32-bit word. It is the only difference found between the timing and the clean fragment cases. No claim about the mechanism.
-* UNKNOWN: the cause. Next step: a minimal fragment shader with one `atomicAnd` per fragment on a shared word versus a plain store, measure
-  `Job timeout` per run; if it reproduces, the problem is fragment-stage storage-buffer atomics (item P3 area), not float16 and not the
-  compiler arithmetic. Treat items A1 and this as one problem until separated.
+* FACT (control, 2026-12-13): `dEQP-VK.glsl.atomic_operations.*` in the fragment, vertex and compute stages (52 cases each, 16 Pass, 36
+  NotSupported each) give 0 `Job timeout`. A storage-buffer atomic in a fragment shader is NOT sufficient to cause the timeouts; the
+  inference that they follow fragment-stage atomics is REFUTED.
+* UNKNOWN: the cause. What is left that the timing cases have and the clean ones do not: scalar `float16_t` elements in the fragment stage,
+  an `atomic.and` executed once per element inside a 1024-iteration loop (the `f16vec2` loop has 512 iterations and no atomic), with two
+  neighbouring elements in one 32-bit word. Candidates to separate with own SPIR-V (one change at a time): loop count, atomic in a loop,
+  two invocations updating the same word. Treat items A1 and this as one problem until separated.
 
 ## Next
 
