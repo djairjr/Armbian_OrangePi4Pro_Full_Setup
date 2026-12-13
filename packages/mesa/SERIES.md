@@ -87,5 +87,6 @@ that were packaged. The series was regenerated from the commits; documents writt
 | (new) | 0073 | pco: do not claim control flow metadata after adding blocks |
 | (new) | 0074 | pvr: VK_EXT_depth_clip_control and dynamic depth clamp/clip enable |
 | (new) | 0075 | pvr: list VK_KHR_variable_pointers and VK_KHR_zero_initialize_workgroup_memory |
+| (new) | 0076 | pco: float16 arithmetic and conversions in 32 bits; fsign of -0.0 |
 
 Removed from the series (superseded, not part of any package): 0037 pvr: tessellation draw fixes found by the CTS (descriptors of the TES, winding, base instance).

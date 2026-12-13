@@ -150,6 +150,26 @@ local document or DDK header.
 | `abs(a)`, `clamp(a)` in some forms | `f16sop` as a conversion step plus f32 operations |
 | copy | no float16 group, 16-bit load/store only |
 
+## Open driver after patch 0076 (FACT, measured 2026-12-13)
+
+`packages/mesa/0076`: float16 arithmetic, comparisons and conversions run in 32 bits (`f2f32`, operation, `f2f16`), the way
+the vendor compiler does it for neg, min, cmp and rcp; `fsign(-0.0)` returns the input. With a local test gate that
+enables `shaderFloat16`, `storageBuffer16BitAccess` and `uniformAndStorageBuffer16BitAccess` (never committed):
+
+| test | result |
+|---|---|
+| 11-operation test (`sm` + `f16_*.spv`) | 11 of 11 equal the CPU and the vendor driver (2 of 11 before) |
+| CTS `spirv_assembly.instruction.compute.float16*` + `compute.16bit_storage.*` (961) | 917 Pass, 44 NotSupported, 0 Fail |
+| CTS `graphics.float16*`, `graphics.16bit_storage.*`, `ssbo.layout.*16bit*` (5193) | 2611 Pass, 2582 NotSupported, 0 Fail |
+
+Bugs found by the CTS and fixed on the way: `i2f16` without translation (crash in `frexp` tests), `f2i32` with a half
+source reading the raw bits (`ldexp`), `fsign(-0.0) = -1` (not specific to float16).
+
+The NotSupported cases are features not implemented yet, to be done because the vendor driver advertises them:
+`storageInputOutput16` (642 cases), `shaderInt16` (324), `storagePushConstant16` (112 + 13), and the geometry stage (912).
+`shaderFloat64` (571) is not advertised by the vendor. `shaderFloat16` and the 16-bit storage features are still not
+advertised by the open driver: only the gate enables them.
+
 ## Next
 
 * Implement float16 in PCO. Two routes, both vendor-equivalent: (1) `upck f16 -> f32`, the existing f32 instruction, `pck f32 -> f16`

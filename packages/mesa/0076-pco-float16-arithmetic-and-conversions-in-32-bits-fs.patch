@@ -1,0 +1,189 @@
+From 75d43976ef6b6bc63ba9d4cdcf3edfb69fbdd422 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 13 Dec 2026 05:20:58 -0300
+Subject: [PATCH] pco: float16 arithmetic and conversions in 32 bits; fsign of
+ -0.0
+
+nir_lower_bit_size now also takes the float operations that involve 16-bit
+values. The translation already converts f2f16/f2f32 with pck/upck, so a
+16-bit float operation becomes f2f32, the 32-bit operation, f2f16. The vendor
+compiler does the same for neg, min, cmp and rcp (decoded from its kernels).
+Conversions with a fixed 8- or 16-bit side (i2f16, u2f16, b2f16, f2i16, f2u16,
+f2i8, f2u8) are rewritten through 32 bits by the algebraic lowering.
+
+fsign returned -1.0 for an input of -0.0 (the hardware looks at the sign bit)
+and the lowering only ran for float_controls2 instructions; it now returns the
+input for any +/-0.0.
+
+Measured: the 11-operation test equals the CPU result and the vendor output
+(11 of 11, 2 of 11 before). CTS with shaderFloat16 and the 16-bit storage
+features enabled by a local test gate: spirv_assembly compute float16 and
+16bit_storage 917 pass, 44 NotSupported (storagePushConstant16, shaderFloat64),
+no failure; graphics float16, graphics 16bit_storage and ssbo 16bit layout
+2611 pass, 2582 NotSupported, no failure. shaderFloat16 is not advertised yet.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_nir.c            | 30 +++++++++++++-
+ src/imagination/pco/pco_nir_algebraic.py | 18 ++++++++
+ src/imagination/pco/pco_nir_alu.c        | 53 +++++++++++++++---------
+ 3 files changed, 81 insertions(+), 20 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 4e76b45018e..0955a29433c 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -506,14 +506,42 @@ static unsigned pco_lower_bit_size_cb(const nir_instr *instr,
+    case nir_op_unpack_32_2x16_split_x:
+    case nir_op_unpack_32_2x16_split_y:
+    case nir_op_pack_32_2x16_split:
++   case nir_op_f2f16:
++   case nir_op_f2f16_rtne:
++   case nir_op_f2f16_rtz:
++   case nir_op_f2f32:
+       return 0;
+ 
+    default:
+       break;
+    }
+ 
++   const nir_op_info *finfo = &nir_op_infos[alu->op];
++
++   /* float16 arithmetic and comparisons are performed in 32 bits, the way the
++    * vendor compiler does for neg, min, cmp and rcp (it unpacks the half
++    * floats to f32, operates, and packs the result back). The conversions
++    * with a fixed 16-bit result stay with the translation. */
++   {
++      bool f16 = nir_alu_type_get_base_type(finfo->output_type) == nir_type_float &&
++                 alu->def.bit_size == 16;
++      for (unsigned i = 0; i < finfo->num_inputs; i++)
++         f16 |= nir_alu_type_get_base_type(finfo->input_types[i]) == nir_type_float &&
++                nir_src_bit_size(alu->src[i].src) == 16;
++
++      if (f16) {
++         /* A result fixed at 8 or 16 bits (i2f16, f2i16, ...) is rewritten by
++          * the algebraic lowering; the others (f2i32, frexp_exp, ...) just
++          * take their float source in 32 bits. */
++         unsigned out_size = nir_alu_type_get_type_size(finfo->output_type);
++         if (out_size == 8 || out_size == 16)
++            return 0;
++         return 32;
++      }
++   }
++
+    bool small = alu->def.bit_size == 8 || alu->def.bit_size == 16;
+-   const nir_op_info *info = &nir_op_infos[alu->op];
++   const nir_op_info *info = finfo;
+    for (unsigned i = 0; i < info->num_inputs; i++) {
+       unsigned bits = nir_src_bit_size(alu->src[i].src);
+       small |= bits == 8 || bits == 16;
+diff --git a/src/imagination/pco/pco_nir_algebraic.py b/src/imagination/pco/pco_nir_algebraic.py
+index 60e0694de25..4c8fdd97335 100644
+--- a/src/imagination/pco/pco_nir_algebraic.py
++++ b/src/imagination/pco/pco_nir_algebraic.py
+@@ -59,6 +59,24 @@ lower_b2b = [
+ 
+ lower_algebraic.extend(lower_b2b)
+ 
++# float16 conversions with a fixed 16-bit side go through 32 bits (the vendor compiler does the same: upck,
++# 32-bit operation, pck). f2f16/f2f32 themselves are translated with pck/upck.
++lower_f16_conversions = [
++   (('i2f16', 'a@8'), ('f2f16', ('i2f32', ('i2i32', a)))),
++   (('i2f16', 'a@16'), ('f2f16', ('i2f32', ('i2i32', a)))),
++   (('i2f16', 'a@32'), ('f2f16', ('i2f32', a))),
++   (('u2f16', 'a@8'), ('f2f16', ('u2f32', ('u2u32', a)))),
++   (('u2f16', 'a@16'), ('f2f16', ('u2f32', ('u2u32', a)))),
++   (('u2f16', 'a@32'), ('f2f16', ('u2f32', a))),
++   (('b2f16', a), ('f2f16', ('b2f32', a))),
++   (('f2i16', 'a@16'), ('i2i16', ('f2i32', ('f2f32', a)))),
++   (('f2u16', 'a@16'), ('u2u16', ('f2u32', ('f2f32', a)))),
++   (('f2i8', 'a@16'), ('i2i8', ('f2i32', ('f2f32', a)))),
++   (('f2u8', 'a@16'), ('u2u8', ('f2u32', ('f2f32', a)))),
++]
++
++lower_algebraic.extend(lower_f16_conversions)
++
+ lower_scmp = [
+    # Float comparisons + bool conversions.
+    (('b2f32', ('flt', a, b)), ('slt', a, 'b@32'), '!options->lower_scmp'),
+diff --git a/src/imagination/pco/pco_nir_alu.c b/src/imagination/pco/pco_nir_alu.c
+index 25f7a5c5327..f658a884262 100644
+--- a/src/imagination/pco/pco_nir_alu.c
++++ b/src/imagination/pco/pco_nir_alu.c
+@@ -17,6 +17,37 @@
+ #include "nir_defines.h"
+ #include "pco_internal.h"
+ 
++/**
++ * \brief Makes fsign return +/-0.0 for an input of +/-0.0.
++ *
++ * The hardware instruction looks at the sign bit and returns -1.0 for -0.0.
++ */
++static bool pco_nir_lower_fsign(nir_builder *b, nir_alu_instr *alu)
++{
++   if (nir_src_is_const(alu->src[0].src))
++      return false;
++
++   /* Already wrapped (the hardware result is the third operand of the bcsel
++    * added below): the optimization loop runs this pass again. */
++   nir_foreach_use(use, &alu->def) {
++      nir_instr *user = nir_src_use_instr(use);
++      if (user->type == nir_instr_type_alu &&
++          nir_instr_as_alu(user)->op == nir_op_bcsel &&
++          use == &nir_instr_as_alu(user)->src[2].src)
++         return false;
++   }
++
++   uint32_t old_fp_math_ctrl = b->fp_math_ctrl;
++   b->fp_math_ctrl = alu->fp_math_ctrl;
++   b->cursor = nir_after_instr(&alu->instr);
++   nir_def *alu_src = nir_ssa_for_alu_src(b, alu, 0);
++   nir_def *zero = nir_imm_floatN_t(b, 0.0, alu->def.bit_size);
++   nir_def *fsign_sz = nir_bcsel(b, nir_feq(b, alu_src, zero), alu_src, &alu->def);
++   nir_def_rewrite_uses_after(&alu->def, fsign_sz);
++   b->fp_math_ctrl = old_fp_math_ctrl;
++   return true;
++}
++
+ /**
+  * \brief Lowers ALU instructions with float_controls2 decorations.
+  *
+@@ -28,6 +59,9 @@
+ static bool
+ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+ {
++   if (alu->op == nir_op_fsign)
++      return pco_nir_lower_fsign(b, alu);
++
+    if (!nir_alu_instr_is_signed_zero_inf_nan_preserve(alu))
+       return false;
+ 
+@@ -60,25 +94,6 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+       b->fp_math_ctrl = old_fp_math_ctrl;
+       return true;
+ 
+-   case nir_op_fsign:
+-      /* Explicitly check for -0.0 as fsign requires that to be the result in
+-       * case the input is also -0.0.
+-       */
+-      if (!nir_alu_instr_is_signed_zero_preserve(alu))
+-         break;
+-
+-      b->fp_math_ctrl = alu->fp_math_ctrl;
+-      b->cursor = nir_after_instr(&alu->instr);
+-      nir_def *alu_src = nir_ssa_for_alu_src(b, alu, 0);
+-      nir_def *fsign_sz = nir_bcsel(b,
+-                                    nir_feq(b, alu_src, nir_imm_float(b, -0.0)),
+-                                    nir_imm_float(b, -0.0),
+-                                    &alu->def);
+-      alu->fp_math_ctrl &= ~nir_fp_preserve_signed_zero;
+-      nir_def_rewrite_uses_after(&alu->def, fsign_sz);
+-      b->fp_math_ctrl = old_fp_math_ctrl;
+-      return true;
+-
+    default:
+       break;
+    }
+-- 
+2.55.0
+
