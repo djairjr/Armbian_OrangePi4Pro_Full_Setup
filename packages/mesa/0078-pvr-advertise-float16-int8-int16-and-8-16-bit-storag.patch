@@ -1,0 +1,82 @@
+From f6006fb24121400b040c995f2c2ca631baa547cd Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 13 Dec 2026 07:14:42 -0300
+Subject: [PATCH 78/78] pvr: advertise float16, int8, int16 and 8/16-bit
+ storage
+
+shaderFloat16, shaderInt8, shaderInt16, storageBuffer16BitAccess,
+uniformAndStorageBuffer16BitAccess, storagePushConstant16, storageInputOutput16,
+storageBuffer8BitAccess, uniformAndStorageBuffer8BitAccess, storagePushConstant8,
+and VK_KHR_16bit_storage, VK_KHR_8bit_storage, VK_KHR_shader_float16_int8: the
+set the vendor driver advertises on this GPU.
+
+CTS on the board (open driver): 7066 Pass, 0 Fail over the float16, int8/int16,
+16-bit and 8-bit storage groups (compute and graphics, input/output, UBO and SSBO
+layout, conversions); the rest is NotSupported for geometry, shaderFloat64 and
+other features. The float16/vertex/fragment tests pass but 114 job timeouts are
+logged by the kernel in the graphics float16 arithmetic fragment tests; their cause is
+not established.
+---
+ src/imagination/vulkan/pvr_physical_device.c | 23 +++++++++++---------
+ 1 file changed, 13 insertions(+), 10 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 9701d59436f..b654073c937 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -126,6 +126,9 @@ static void pvr_physical_device_get_supported_extensions(
+    *extensions = (struct vk_device_extension_table){
+       .KHR_bind_memory2 = true,
+       .KHR_buffer_device_address = true,
++      .KHR_16bit_storage = true,
++      .KHR_8bit_storage = true,
++      .KHR_shader_float16_int8 = true,
+       .KHR_variable_pointers = true,
+       .KHR_zero_initialize_workgroup_memory = true,
+       .KHR_copy_commands2 = true,
+@@ -305,7 +308,7 @@ static void pvr_physical_device_get_supported_features(
+       .shaderCullDistance = true,
+       .shaderFloat64 = false,
+       .shaderInt64 = true,
+-      .shaderInt16 = false,
++      .shaderInt16 = true,
+       .shaderResourceResidency = false,
+       .shaderResourceMinLod = false,
+       .sparseBinding = false,
+@@ -321,10 +324,10 @@ static void pvr_physical_device_get_supported_features(
+       .inheritedQueries = false,
+ 
+       /* Vulkan 1.1 */
+-      .storageBuffer16BitAccess = false,
+-      .uniformAndStorageBuffer16BitAccess = false,
+-      .storagePushConstant16 = false,
+-      .storageInputOutput16 = false,
++      .storageBuffer16BitAccess = true,
++      .uniformAndStorageBuffer16BitAccess = true,
++      .storagePushConstant16 = true,
++      .storageInputOutput16 = true,
+       .variablePointers = true,
+       .variablePointersStorageBuffer = true,
+       .protectedMemory = false,
+@@ -333,13 +336,13 @@ static void pvr_physical_device_get_supported_features(
+       /* Vulkan 1.2 */
+       .samplerMirrorClampToEdge = true,
+       .drawIndirectCount = false,
+-      .storageBuffer8BitAccess = false,
+-      .uniformAndStorageBuffer8BitAccess = false,
+-      .storagePushConstant8 = false,
++      .storageBuffer8BitAccess = true,
++      .uniformAndStorageBuffer8BitAccess = true,
++      .storagePushConstant8 = true,
+       .shaderBufferInt64Atomics = false,
+       .shaderSharedInt64Atomics = false,
+-      .shaderFloat16 = false,
+-      .shaderInt8 = false,
++      .shaderFloat16 = true,
++      .shaderInt8 = true,
+       .descriptorIndexing = false,
+       .shaderInputAttachmentArrayDynamicIndexing = true,
+       .shaderUniformTexelBufferArrayDynamicIndexing = true,
+-- 
+2.55.0
+

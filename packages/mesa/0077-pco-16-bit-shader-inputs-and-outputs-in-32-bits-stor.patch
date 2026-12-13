@@ -1,0 +1,160 @@
+From 96f98ea78451c24df9204680b05528393e31b03c Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 13 Dec 2026 07:14:42 -0300
+Subject: [PATCH 77/78] pco: 16-bit shader inputs and outputs in 32 bits
+ (storageInputOutput16)
+
+Every 16-bit input or output (vertex attribute, varying, fragment output,
+tessellation control/evaluation I/O) takes a 32-bit component of its own: the
+load is done in 32 bits and converted to 16 (f2f16 round to nearest even for
+floats, u2u for integers), and the store converts to 32 bits first. The pass
+runs after nir_lower_io in the regular pipeline and in the three tessellation
+stages built by pvr_tess_pipeline_build, which call nir_lower_io themselves.
+---
+ src/imagination/pco/pco.h                  |  3 +
+ src/imagination/pco/pco_nir.c              |  2 +
+ src/imagination/pco/pco_nir_io.c           | 72 ++++++++++++++++++++++
+ src/imagination/vulkan/pvr_arch_pipeline.c |  3 +
+ 4 files changed, 80 insertions(+)
+
+diff --git a/src/imagination/pco/pco.h b/src/imagination/pco/pco.h
+index 4ce3bd563f1..211c458e41f 100644
+--- a/src/imagination/pco/pco.h
++++ b/src/imagination/pco/pco.h
+@@ -117,6 +117,9 @@ struct pco_sw_vs_attrib {
+    bool instance; /** Per-instance rate. */
+ };
+ 
++/* Moves 16-bit shader inputs and outputs to 32 bits (storageInputOutput16). */
++bool pco_nir_lower_io_16bit(nir_shader *shader);
++
+ /** Lowers a vertex shader (before PCO lowering) to a compute shader run as a
+  * software vertex shader: inputs are fetched from memory, outputs are stored
+  * to the poly vertex output buffer. Used for tessellation.
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 0955a29433c..4546ee047d0 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1853,6 +1853,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+             nir_lower_io_lower_64bit_to_32 |
+                nir_lower_io_use_interpolated_input_intrinsics);
+ 
++   NIR_PASS(_, nir, pco_nir_lower_io_16bit);
++
+    nir_variable_mode vec_modes = nir->info.stage == MESA_SHADER_FRAGMENT
+                                     ? nir_var_shader_out
+                                     : nir_var_shader_in;
+diff --git a/src/imagination/pco/pco_nir_io.c b/src/imagination/pco/pco_nir_io.c
+index ec14ea13e74..c6a169aa7b6 100644
+--- a/src/imagination/pco/pco_nir_io.c
++++ b/src/imagination/pco/pco_nir_io.c
+@@ -166,6 +166,78 @@ bool pco_nir_lower_io(nir_shader *shader, pco_data *data)
+    return progress;
+ }
+ 
++/**
++ * \brief Moves a 16-bit shader input/output to 32 bits.
++ *
++ * Every 16-bit input and output (storageInputOutput16) takes a 32-bit
++ * component of its own: loads are done in 32 bits and converted to 16, stores
++ * convert to 32 bits first. A float16 conversion to 16 bits is round to nearest
++ * even (the shader rounding mode decorations apply to the f2f16 of the shader
++ * code itself, not to the I/O).
++ */
++static bool lower_io_16bit(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *cb_data)
++{
++   switch (intr->intrinsic) {
++   case nir_intrinsic_load_input:
++   case nir_intrinsic_load_per_vertex_input:
++   case nir_intrinsic_load_interpolated_input:
++   case nir_intrinsic_load_output:
++   case nir_intrinsic_load_per_vertex_output: {
++      if (intr->def.bit_size != 16)
++         return false;
++
++      nir_alu_type type = nir_intrinsic_dest_type(intr);
++      nir_alu_type base = nir_alu_type_get_base_type(type);
++
++      intr->def.bit_size = 32;
++      nir_intrinsic_set_dest_type(intr, base | 32);
++
++      b->cursor = nir_after_instr(&intr->instr);
++      nir_def *conv;
++      if (base == nir_type_float)
++         conv = nir_f2f16_rtne(b, &intr->def);
++      else
++         conv = nir_u2u16(b, &intr->def);
++
++      nir_def_rewrite_uses_after(&intr->def, conv);
++      return true;
++   }
++
++   case nir_intrinsic_store_output:
++   case nir_intrinsic_store_per_vertex_output: {
++      if (intr->src[0].ssa->bit_size != 16)
++         return false;
++
++      nir_alu_type type = nir_intrinsic_src_type(intr);
++      nir_alu_type base = nir_alu_type_get_base_type(type);
++
++      b->cursor = nir_before_instr(&intr->instr);
++      nir_def *conv;
++      if (base == nir_type_float)
++         conv = nir_f2f32(b, intr->src[0].ssa);
++      else if (base == nir_type_int)
++         conv = nir_i2i32(b, intr->src[0].ssa);
++      else
++         conv = nir_u2u32(b, intr->src[0].ssa);
++
++      nir_src_rewrite(&intr->src[0], conv);
++      nir_intrinsic_set_src_type(intr, base | 32);
++      return true;
++   }
++
++   default:
++      return false;
++   }
++}
++
++bool pco_nir_lower_io_16bit(nir_shader *shader)
++{
++   return nir_shader_intrinsics_pass(shader,
++                                     lower_io_16bit,
++                                     nir_metadata_control_flow,
++                                     NULL);
++}
++
+ static bool lower_shared_io_to_global(nir_builder *b,
+                                       nir_intrinsic_instr *intr,
+                                       void *cb_data)
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index d7f48d825b6..0edeecca480 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -4221,6 +4221,7 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                nir_var_shader_in | nir_var_shader_out,
+                pvr_tess_glsl_type_size,
+                nir_lower_io_lower_64bit_to_32);
++      NIR_PASS(_, vs, pco_nir_lower_io_16bit);
+       pco_lower_sw_vs(vs, &vs_data, attribs, &tess->vs_outputs);
+ 
+       result = pvr_tess_compute_pipeline_create(device,
+@@ -4246,6 +4247,7 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+                nir_var_shader_in | nir_var_shader_out,
+                pvr_tess_glsl_type_size,
+                nir_lower_io_lower_64bit_to_32);
++      NIR_PASS(_, tcs, pco_nir_lower_io_16bit);
+ 
+       nir_shader_gather_info(tcs, nir_shader_get_entrypoint(tcs));
+       tess->output_patch_size = tcs->info.tess.tcs_vertices_out;
+@@ -4305,6 +4307,7 @@ pvr_tess_pipeline_build(struct pvr_device *device,
+             nir_var_shader_in,
+             pvr_tess_glsl_type_size,
+             nir_lower_io_lower_64bit_to_32);
++   NIR_PASS(_, tes, pco_nir_lower_io_16bit);
+    nir_foreach_variable_with_modes_safe (var, tes, nir_var_shader_in)
+       exec_node_remove(&var->node);
+    NIR_PASS(_, tes, nir_lower_system_values);
+-- 
+2.55.0
+

@@ -88,5 +88,7 @@ that were packaged. The series was regenerated from the commits; documents writt
 | (new) | 0074 | pvr: VK_EXT_depth_clip_control and dynamic depth clamp/clip enable |
 | (new) | 0075 | pvr: list VK_KHR_variable_pointers and VK_KHR_zero_initialize_workgroup_memory |
 | (new) | 0076 | pco: float16 arithmetic and conversions in 32 bits; fsign of -0.0 |
+| (new) | 0077 | pco: 16-bit shader inputs and outputs in 32 bits (storageInputOutput16) |
+| (new) | 0078 | pvr: advertise float16, int8, int16 and 8/16-bit storage |
 
 Removed from the series (superseded, not part of any package): 0037 pvr: tessellation draw fixes found by the CTS (descriptors of the TES, winding, base instance).
