@@ -90,5 +90,6 @@ that were packaged. The series was regenerated from the commits; documents writt
 | (new) | 0076 | pco: float16 arithmetic and conversions in 32 bits; fsign of -0.0 |
 | (new) | 0077 | pco: 16-bit shader inputs and outputs in 32 bits (storageInputOutput16) |
 | (new) | 0078 | pvr: advertise float16, int8, int16 and 8/16-bit storage |
+| (new) | 0079 | pco: f16sop for float16 add, sub, mul and mad (off by default, `PVR_F16SOP=1`) |
 
 Removed from the series (superseded, not part of any package): 0037 pvr: tessellation draw fixes found by the CTS (descriptors of the TES, winding, base instance).

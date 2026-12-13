@@ -1,0 +1,535 @@
+From 98326b9818271fb4e68f691eed7e3eca4b929ba4 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Sun, 13 Dec 2026 08:43:10 -0300
+Subject: [PATCH 79/79] pco: f16sop for float16 add, sub, mul and mad (behind
+ PVR_F16SOP=1)
+
+The vendor compiler computes f2f16(op(f2f32(a), f2f32(b), ...)) with one f16sop
+group followed by a pck f16f16, instead of two unpacks, the 32-bit operation and a
+pack. This describes the 11-byte f16sop group in the ISA (selector table, jop/kop
+codes, flags read from the vendor assembler: 808 of 808 selector uses match),
+adds the f16sop op with its encode and group maps, and emits it for add, sub, rsub,
+mul and mad (operands optionally negated, result optionally saturated, mad addend
+optionally a float16-exact constant).
+
+The group carries no ISS section, as in 103 of 103 vendor groups.
+
+Off by default (PVR_F16SOP=1 enables it): on the board 46 of 50 float16 shaders
+are bit-identical to the 32-bit path and 4 mad-with-negation shaders differ by one
+ulp; the CTS float16 list stays at 7066 Pass, 0 Fail. It does not change the 114
+float16.arithmetic_*_frag job timeouts (see docs/vendor-reference/small-types).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_internal.h  |  11 ++
+ src/imagination/pco/pco_isa.py      |  90 ++++++++++-
+ src/imagination/pco/pco_map.h.py    |   5 +-
+ src/imagination/pco/pco_map.py      |  56 +++++++
+ src/imagination/pco/pco_ops.py      |   4 +
+ src/imagination/pco/pco_trans_nir.c | 224 +++++++++++++++++++++++++++-
+ 6 files changed, 387 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 4764f9ce95d..e77e55818d4 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -3379,4 +3379,15 @@ static inline unsigned pco_nir_blend_load_to_mask(nir_intrinsic_op op)
+    UNREACHABLE("Unsupported intrinsic.");
+ }
+ 
++/* f16sop group fields. The selectors (5 bits each) are packed 4 to a modifier (sel0..3 in SELA, sel4..7 in SELB);
++ * the control modifier holds jop, kop, jcode, kcode, rfmt, neg, abs, efl and byp at the given offsets.
++ * Macros, because the modifier accessors are only visible where the generated mapping is included. */
++#define pco_f16sop_sel(instr, n)                                              \
++   ((((n) < 4 ? pco_instr_get_mod((instr), PCO_OP_MOD_F16SOP_SELA)            \
++              : pco_instr_get_mod((instr), PCO_OP_MOD_F16SOP_SELB)) >>        \
++     (((n) & 3) * 5)) & 0x1f)
++#define pco_f16sop_ctl(instr, shift, bits)                                    \
++   ((pco_instr_get_mod((instr), PCO_OP_MOD_F16SOP_CTL) >> (shift)) &          \
++    ((1u << (bits)) - 1))
++
+ #endif /* PCO_INTERNAL_H */
+diff --git a/src/imagination/pco/pco_isa.py b/src/imagination/pco/pco_isa.py
+index d8e90778e64..d0a631c2adc 100644
+--- a/src/imagination/pco/pco_isa.py
++++ b/src/imagination/pco/pco_isa.py
+@@ -1198,11 +1198,69 @@ pieces=[
+    ('tst_elem', (1, '3:2')),
+    ('rsvd1_tst', (1, '1')),
+    ('tst_op_3', (1, '0')),
++
++   # f16sop (11-byte form; layout from the vendor assembler, see docs/vendor-reference/small-types)
++   ('fs_sel4_l', (1, '3:0')),
++   ('fs_sel5_l', (1, '7:4')),
++   ('fs_sel6_l', (2, '3:0')),
++   ('fs_sel7_l', (2, '7:4')),
++   ('fs_byp', (3, '3:0')),
++   ('fs_jcode', (3, '5:4')),
++   ('fs_kcode', (3, '7:6')),
++   ('fs_jop', (4, '2:0')),
++   ('fs_kop', (4, '5:3')),
++   ('fs_rfmt', (4, '7:6')),
++   ('fs_flags5', (5, '5:0')),
++   ('fs_one5', (5, '6')),
++   ('fs_ext5', (5, '7')),
++   ('fs_sel0_l', (6, '3:0')),
++   ('fs_sel1_l', (6, '7:4')),
++   ('fs_sel2_l', (7, '3:0')),
++   ('fs_sel3_l', (7, '7:4')),
++   ('fs_neg', (8, '3:0')),
++   ('fs_b8_f4', (8, '4')),
++   ('fs_b8_f5', (8, '5')),
++   ('fs_b8_hi', (8, '7:6')),
++   ('fs_abs', (9, '3:0')),
++   ('fs_efl', (9, '7:4')),
++   ('fs_hi_0', (10, '0')),
++   ('fs_hi_1', (10, '1')),
++   ('fs_hi_2', (10, '2')),
++   ('fs_hi_3', (10, '3')),
++   ('fs_hi_4', (10, '4')),
++   ('fs_hi_5', (10, '5')),
++   ('fs_hi_6', (10, '6')),
++   ('fs_hi_7', (10, '7')),
+ ],
+ fields=[
+    ('main_op', (F_MAIN_OP, ['main_op'])),
+    ('ext0', (F_BOOL, ['ext0'])),
+ 
++   # f16sop: 5-bit selectors (bit 4 of selector n is bit n of the last byte)
++   ('fs_sel0', (F_UINT5, ['fs_hi_0', 'fs_sel0_l'])),
++   ('fs_sel1', (F_UINT5, ['fs_hi_1', 'fs_sel1_l'])),
++   ('fs_sel2', (F_UINT5, ['fs_hi_2', 'fs_sel2_l'])),
++   ('fs_sel3', (F_UINT5, ['fs_hi_3', 'fs_sel3_l'])),
++   ('fs_sel4', (F_UINT5, ['fs_hi_4', 'fs_sel4_l'])),
++   ('fs_sel5', (F_UINT5, ['fs_hi_5', 'fs_sel5_l'])),
++   ('fs_sel6', (F_UINT5, ['fs_hi_6', 'fs_sel6_l'])),
++   ('fs_sel7', (F_UINT5, ['fs_hi_7', 'fs_sel7_l'])),
++   ('fs_byp', (F_UINT4, ['fs_byp'])),
++   ('fs_jcode', (F_UINT2, ['fs_jcode'])),
++   ('fs_kcode', (F_UINT2, ['fs_kcode'])),
++   ('fs_jop', (F_UINT3, ['fs_jop'])),
++   ('fs_kop', (F_UINT3, ['fs_kop'])),
++   ('fs_rfmt', (F_UINT2, ['fs_rfmt'])),
++   ('fs_flags5', (F_UINT6, ['fs_flags5'])),
++   ('fs_one5', (F_BOOL, ['fs_one5'])),
++   ('fs_ext5', (F_BOOL, ['fs_ext5'])),
++   ('fs_neg', (F_UINT4, ['fs_neg'])),
++   ('fs_b8_f4', (F_BOOL, ['fs_b8_f4'])),
++   ('fs_b8_f5', (F_BOOL, ['fs_b8_f5'])),
++   ('fs_b8_hi', (F_UINT2, ['fs_b8_hi'])),
++   ('fs_abs', (F_UINT4, ['fs_abs'])),
++   ('fs_efl', (F_UINT4, ['fs_efl'])),
++
+    # fadd/fadd.lp/fmul/fmul.lp
+    ('sat_fam', (F_BOOL, ['sat_fam'])),
+    ('s0neg_fam', (F_BOOL, ['s0neg_fam'])),
+@@ -1381,7 +1439,37 @@ field_mappings=[
+ ])
+ 
+ # F16SOP
+-# TODO
++I_F16SOP = bit_struct(
++name='f16sop',
++bit_set=I_MAIN,
++field_mappings=[
++   ('main_op', 'main_op', 'sngl'),
++   ('ext0', 'ext0', 1),
++   ('sngl_op', 'sngl_op', 'f16sop'),
++   ('sel0', 'fs_sel0'),
++   ('sel1', 'fs_sel1'),
++   ('sel2', 'fs_sel2'),
++   ('sel3', 'fs_sel3'),
++   ('sel4', 'fs_sel4'),
++   ('sel5', 'fs_sel5'),
++   ('sel6', 'fs_sel6'),
++   ('sel7', 'fs_sel7'),
++   ('byp', 'fs_byp'),
++   ('jcode', 'fs_jcode'),
++   ('kcode', 'fs_kcode'),
++   ('jop', 'fs_jop'),
++   ('kop', 'fs_kop'),
++   ('rfmt', 'fs_rfmt'),
++   ('flags5', 'fs_flags5'),
++   ('one5', 'fs_one5', 1),
++   ('ext5', 'fs_ext5', 1),
++   ('neg', 'fs_neg'),
++   ('b8_f4', 'fs_b8_f4'),
++   ('b8_f5', 'fs_b8_f5'),
++   ('b8_hi', 'fs_b8_hi'),
++   ('abs', 'fs_abs'),
++   ('efl', 'fs_efl'),
++])
+ 
+ # GCMP
+ I_GCMP = bit_struct(
+diff --git a/src/imagination/pco/pco_map.h.py b/src/imagination/pco/pco_map.h.py
+index 818ac4b8792..65943182371 100644
+--- a/src/imagination/pco/pco_map.h.py
++++ b/src/imagination/pco/pco_map.h.py
+@@ -204,7 +204,10 @@ enum pco_src_variant pco_igrp_src_variant(const pco_igrp *igrp,
+ static inline
+ enum pco_iss_variant pco_igrp_iss_variant(const pco_igrp *igrp)
+ {
+-   if (igrp->hdr.alutype == PCO_ALUTYPE_MAIN)
++   /* The vendor never emits an ISS section in an f16sop group (103 of 103 captured). */
++   if (igrp->hdr.alutype == PCO_ALUTYPE_MAIN &&
++       !(igrp->instrs[PCO_OP_PHASE_0] &&
++         igrp->instrs[PCO_OP_PHASE_0]->op == PCO_OP_F16SOP))
+       return PCO_ISS_ISS;
+ 
+    return PCO_ISS_NONE;
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index 42102e6873f..5878c4e8696 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -418,6 +418,9 @@ def encode_map(op, encodings, op_ref_maps):
+                encode_variant += f'pco_branch_rel_offset_next_igrp({{1}}->parent_igrp, false)'
+             elif val_spec == 'target_skip_next_igrp':
+                encode_variant += f'pco_branch_rel_offset_next_igrp({{1}}->parent_igrp, true)'
++            elif val_spec.startswith('c:'):
++               # Raw C expression; {1} is the instruction.
++               encode_variant += val_spec[2:]
+             else:
+                assert struct_field.type.base_type == BaseType.enum
+ 
+@@ -893,6 +896,35 @@ encode_map(O_FMUL,
+    ]
+ )
+ 
++encode_map(O_F16SOP,
++   encodings=[
++      (I_F16SOP, [
++         ('sel0', 'c:pco_f16sop_sel({1}, 0)'),
++         ('sel1', 'c:pco_f16sop_sel({1}, 1)'),
++         ('sel2', 'c:pco_f16sop_sel({1}, 2)'),
++         ('sel3', 'c:pco_f16sop_sel({1}, 3)'),
++         ('sel4', 'c:pco_f16sop_sel({1}, 4)'),
++         ('sel5', 'c:pco_f16sop_sel({1}, 5)'),
++         ('sel6', 'c:pco_f16sop_sel({1}, 6)'),
++         ('sel7', 'c:pco_f16sop_sel({1}, 7)'),
++         ('byp', 'c:pco_f16sop_ctl({1}, 24, 4)'),
++         ('jcode', 'c:pco_f16sop_ctl({1}, 6, 2)'),
++         ('kcode', 'c:pco_f16sop_ctl({1}, 8, 2)'),
++         ('jop', 'c:pco_f16sop_ctl({1}, 0, 3)'),
++         ('kop', 'c:pco_f16sop_ctl({1}, 3, 3)'),
++         ('rfmt', 'c:pco_f16sop_ctl({1}, 10, 2)'),
++         ('flags5', 0),
++         ('neg', 'c:pco_f16sop_ctl({1}, 12, 4)'),
++         ('b8_f4', False),
++         ('b8_f5', False),
++         ('b8_hi', 0),
++         ('abs', 'c:pco_f16sop_ctl({1}, 16, 4)'),
++         ('efl', 'c:pco_f16sop_ctl({1}, 20, 4)')
++      ])
++   ],
++   op_ref_maps=[('0', ['ft0'], ['s0', 's1', 's2', 's3', 's4', 's5'])]
++)
++
+ encode_map(O_FMAD,
+    encodings=[
+       (I_FMAD_EXT, [
+@@ -1944,6 +1976,30 @@ group_map(O_FMUL,
+    dests=[('w[0]', ('0', DEST(0)), 'ft0')]
+ )
+ 
++group_map(O_F16SOP,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'p0'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', True),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', OM_RPT)
++   ]),
++   enc_ops=[('0', O_F16SOP)],
++   srcs=[
++      ('s[0]', ('0', SRC(0)), 's0'),
++      ('s[1]', ('0', SRC(1)), 's1'),
++      ('s[2]', ('0', SRC(2)), 's2'),
++      ('s[3]', ('0', SRC(3)), 's3'),
++      ('s[4]', ('0', SRC(4)), 's4'),
++      ('s[5]', ('0', SRC(5)), 's5')
++   ],
++   iss=[('is[0]', 's0')],
++   dests=[('w[0]', ('0', DEST(0)), 'ft0')]
++)
++
+ group_map(O_FMAD,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'p0'),
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index cd7e869d744..02961891d1f 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -155,6 +155,9 @@ OM_EXEC_CND = op_mod_enum('exec_cnd', [
+ ], print_early=True, unset=True)
+ OM_RPT = op_mod('rpt', BaseType.uint, print_early=True, nzdefault=1, unset=True)
+ OM_SAT = op_mod('sat', BaseType.bool)
++OM_F16SOP_SELA = op_mod('f16sop_sela', BaseType.uint)
++OM_F16SOP_SELB = op_mod('f16sop_selb', BaseType.uint)
++OM_F16SOP_CTL = op_mod('f16sop_ctl', BaseType.uint)
+ OM_LP = op_mod('lp', BaseType.bool)
+ OM_SCALE = op_mod('scale', BaseType.bool)
+ OM_ROUNDZERO = op_mod('roundzero', BaseType.bool)
+@@ -367,6 +370,7 @@ OM_VOTE_OP = op_mod_enum('vote_op', [
+ ## Main.
+ O_FADD = hw_op('fadd', OM_ALU + [OM_SAT], 1, 2, [], [[RM_ABS, RM_NEG, RM_FLR], [RM_ABS]])
+ O_FMUL = hw_op('fmul', OM_ALU + [OM_SAT], 1, 2, [], [[RM_ABS, RM_NEG, RM_FLR], [RM_ABS]])
++O_F16SOP = hw_op('f16sop', OM_ALU + [OM_F16SOP_SELA, OM_F16SOP_SELB, OM_F16SOP_CTL], 1, 6)
+ O_FMAD = hw_op('fmad', OM_ALU + [OM_SAT, OM_LP], 1, 3, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG, RM_FLR]])
+ O_FRCP = hw_op('frcp', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+ O_FRSQ = hw_op('frsq', OM_ALU, 1, 1, [], [[RM_ABS, RM_NEG]])
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index f8bfd5be3e8..2e1296dcc30 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -17,6 +17,7 @@
+ #include "pco_internal.h"
+ #include "pvr_iface.h"
+ #include "util/bitset.h"
++#include "util/half_float.h"
+ #include "util/list.h"
+ #include "util/macros.h"
+ #include "util/ralloc.h"
+@@ -4065,6 +4066,224 @@ static pco_instr *trans_small_extract(trans_ctx *tctx,
+    return pco_bcsel(&tctx->b, dest, wid, bfe, pco_zero);
+ }
+ 
++/** A float16 operand reached through f2f32, optionally negated. */
++typedef struct {
++   nir_alu_instr *conv;
++   nir_src *cst; /** Instead of conv: a 32-bit constant that is exact in float16. */
++   bool neg;
++} f16sop_operand;
++
++static bool f16sop_one_use(nir_def *def)
++{
++   unsigned n = 0;
++   nir_foreach_use_including_if (use, def)
++      n++;
++
++   return n == 1;
++}
++
++static bool f16sop_operand_of(nir_src *src, f16sop_operand *out)
++{
++   out->conv = NULL;
++   out->cst = NULL;
++   out->neg = false;
++
++   nir_alu_instr *alu = nir_src_as_alu(*src);
++   if (alu && alu->op == nir_op_fneg) {
++      out->neg = true;
++      alu = nir_src_as_alu(alu->src[0].src);
++   }
++
++   if (!alu || alu->op != nir_op_f2f32 || nir_src_bit_size(alu->src[0].src) != 16)
++      return false;
++
++   out->conv = alu;
++   return true;
++}
++
++/** As f16sop_operand_of, also accepting a 32-bit float constant that float16 holds exactly. */
++static bool f16sop_addend_of(nir_src *src, f16sop_operand *out)
++{
++   if (nir_src_is_const(*src) && nir_src_bit_size(*src) == 32) {
++      float f = nir_src_as_float(*src);
++      if (_mesa_half_to_float(_mesa_float_to_half(f)) != f)
++         return false;
++
++      out->conv = NULL;
++      out->cst = src;
++      out->neg = false;
++      return true;
++   }
++
++   out->cst = NULL;
++   return f16sop_operand_of(src, out);
++}
++
++/** The single-use alu of the given op that defines src, or NULL. */
++static nir_alu_instr *f16sop_single_use_alu(nir_src *src, nir_op op)
++{
++   nir_alu_instr *alu = nir_src_as_alu(*src);
++   return alu && alu->op == op && f16sop_one_use(&alu->def) ? alu : NULL;
++}
++
++/**
++ * \brief f16sop for float16 add, subtract, multiply and multiply-add of registers.
++ *
++ * The vendor compiler computes `f2f16(op(f2f32(a), f2f32(b), ...))` with one f16sop group (result converted to f32
++ * into special register 36) followed by a `pck f16f16`, instead of unpacks, the 32-bit operation and a pack. The
++ * group computes j = (a*e) jop (b*f) with the sources S0..S2 (docs/vendor-reference/small-types):
++ *   add / sub:  j = -S0 * 1 + S1 * 1   sel [0, 10, 0, 0 | 9, 9, 9, 9]  byp 7 (3 with saturation, jcode 3)
++ *               (the negated operand goes in S0; negation is neg bit 0 = the sign of term a)
++ *   mul:        j = S0 * S1 + S2 * 0   sel [0, 19, 19, 19 | 10, 9, 9, 9]  byp 4, jop 1; neg bit 0 for -(a*b)
++ *   mad:        j = S0 * S1 + S2 * 1   sel [0, 3, 0, 3 | 10, 9, 10, 9]    byp 10; neg bit 0 = -(a*b), bit 1 = -c
++ * The vendor does not use f16sop for a saturated multiply or multiply-add, so those stay on the 32-bit path.
++ * Enabled with PVR_F16SOP=1 until it is validated on the board.
++ *
++ * \return The pck instruction, or NULL if the pattern does not apply.
++ */
++static pco_instr *__attribute__((noinline))
++try_trans_f16sop(trans_ctx *tctx, nir_alu_instr *cvt, pco_ref dest)
++{
++   static int enabled = -1;
++   if (enabled < 0)
++      enabled = getenv("PVR_F16SOP") != NULL;
++   if (!enabled)
++      return NULL;
++
++   if (!(cvt->op == nir_op_f2f16_rtne || (cvt->op == nir_op_f2f16 && !tctx->rtz16)))
++      return NULL;
++
++   nir_src *d = &cvt->src[0].src;
++   bool sat = false;
++   nir_alu_instr *sat_alu = f16sop_single_use_alu(d, nir_op_fsat);
++   if (sat_alu) {
++      sat = true;
++      d = &sat_alu->src[0].src;
++   }
++
++   nir_alu_instr *root = nir_src_as_alu(*d);
++   if (!root || !f16sop_one_use(&root->def))
++      return NULL;
++
++   f16sop_operand x = { 0 }, y = { 0 }, z = { 0 };
++   enum { KIND_ADD, KIND_MUL, KIND_MAD } kind = KIND_ADD;
++   bool neg_prod = false, neg_z = false;
++
++   switch (root->op) {
++   case nir_op_fmul:
++      if (!f16sop_operand_of(&root->src[0].src, &x) || !f16sop_operand_of(&root->src[1].src, &y))
++         return NULL;
++
++      kind = KIND_MUL;
++      neg_prod = x.neg != y.neg;
++      break;
++
++   case nir_op_ffma:
++      if (sat || !f16sop_operand_of(&root->src[0].src, &x) || !f16sop_operand_of(&root->src[1].src, &y) ||
++          !f16sop_addend_of(&root->src[2].src, &z))
++         return NULL;
++
++      kind = KIND_MAD;
++      neg_prod = x.neg != y.neg;
++      neg_z = z.neg;
++      break;
++
++   case nir_op_fadd:
++   case nir_op_fsub: {
++      const bool sub = root->op == nir_op_fsub;
++      nir_alu_instr *mul = f16sop_single_use_alu(&root->src[0].src, nir_op_fmul);
++      unsigned zi = 1;
++      if (!mul) {
++         mul = f16sop_single_use_alu(&root->src[1].src, nir_op_fmul);
++         zi = 0;
++      }
++
++      if (mul && !sat) {
++         /* a*c + d, a*c - d, d - a*c, with the product single-use. */
++         if (!f16sop_operand_of(&mul->src[0].src, &x) || !f16sop_operand_of(&mul->src[1].src, &y) ||
++             !f16sop_addend_of(&root->src[zi].src, &z))
++            return NULL;
++
++         kind = KIND_MAD;
++         neg_prod = x.neg != y.neg;
++         neg_z = z.neg;
++         if (sub) {
++            if (zi == 1)
++               neg_z = !neg_z;
++            else
++               neg_prod = !neg_prod;
++         }
++
++         break;
++      }
++
++      f16sop_operand p, q;
++      if (!f16sop_operand_of(&root->src[0].src, &p) || !f16sop_operand_of(&root->src[1].src, &q))
++         return NULL;
++
++      if (sub)
++         q.neg = !q.neg;
++
++      if (p.neg && q.neg)
++         return NULL;
++
++      /* The negated operand goes in S0. */
++      if (q.neg) {
++         x = q;
++         y = p;
++      } else {
++         x = p;
++         y = q;
++      }
++
++      kind = KIND_ADD;
++      neg_prod = x.neg;
++      break;
++   }
++
++   default:
++      return NULL;
++   }
++
++   if (sat && kind != KIND_ADD)
++      return NULL;
++
++   pco_ref tmp = pco_ref_new_ssa32(tctx->func);
++   pco_ref s0 = pco_ref_bits(pco_ref_nir_alu_src_t(x.conv, 0, tctx), 32);
++   pco_ref s1 = pco_ref_bits(pco_ref_nir_alu_src_t(y.conv, 0, tctx), 32);
++   pco_ref s2 = pco_ref_null();
++   if (kind == KIND_MAD)
++      s2 = pco_ref_bits(z.cst ? pco_ref_nir_src_t(z.cst, tctx) : pco_ref_nir_alu_src_t(z.conv, 0, tctx), 32);
++
++   pco_instr *f = pco_f16sop(&tctx->b, tmp, s0, s1, s2, pco_ref_null(), pco_ref_null(), pco_ref_null());
++
++   static const unsigned sel_add[8] = { 0, 10, 0, 0, 9, 9, 9, 9 };
++   static const unsigned sel_mul[8] = { 0, 0, 0, 0, 10, 9, 9, 9 };
++   static const unsigned sel_mad[8] = { 0, 3, 0, 3, 10, 9, 10, 9 };
++   static const unsigned sel_mad_k[8] = { 0, 19, 0, 19, 10, 9, 10, 9 }; /* addend read as a whole f32 register */
++   const unsigned *sel = kind == KIND_ADD ? sel_add : kind == KIND_MUL ? sel_mul : z.cst ? sel_mad_k : sel_mad;
++   unsigned sela = 0, selb = 0;
++   for (unsigned i = 0; i < 4; i++) {
++      sela |= sel[i] << (i * 5);
++      selb |= sel[4 + i] << (i * 5);
++   }
++
++   const unsigned jop = kind == KIND_MUL ? 1 : 0;
++   unsigned byp = kind == KIND_ADD ? (sat ? 3 : 7) : kind == KIND_MUL ? 4 : 10;
++   const unsigned neg = (neg_prod ? 1 : 0) | (neg_z ? 2 : 0);
++   const unsigned ctl = jop | ((sat ? 3u : 2u) << 6) | (2u << 8) | (2u << 10) | (neg << 12) | (byp << 24);
++
++   pco_instr_set_mod(f, PCO_OP_MOD_F16SOP_SELA, sela);
++   pco_instr_set_mod(f, PCO_OP_MOD_F16SOP_SELB, selb);
++   pco_instr_set_mod(f, PCO_OP_MOD_F16SOP_CTL, ctl);
++
++   return pco_pck(&tctx->b,
++                  pco_ref_bits(dest, 32),
++                  tmp,
++                  .pck_fmt = PCO_PCK_FMT_F16F16,
++                  .roundzero = false);
++}
++
+ /**
+  * \brief Translates a NIR alu instruction into PCO.
+  *
+@@ -4083,7 +4302,10 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+    for (unsigned s = 0; s < num_srcs; ++s)
+       src[s] = pco_ref_nir_alu_src_t(alu, s, tctx);
+ 
+-   pco_instr *instr;
++   pco_instr *instr = try_trans_f16sop(tctx, alu, dest);
++   if (instr)
++      return instr;
++
+    switch (alu->op) {
+    case nir_op_fneg:
+       instr = pco_fneg(&tctx->b, dest, src[0]);
+-- 
+2.55.0
+

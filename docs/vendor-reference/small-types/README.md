@@ -259,6 +259,35 @@ Still open: which operator is index 2 and index 4 of that table (min is expected
 flags in byte 5 (only `flags5 = 14` was ever nonzero, with a `clamp` inside a z term); whether `.ONEMINUS` on a source is ever
 emitted (the vendor rewrites `p*(1-q)` as `-S0*S1 + S1`); and the exact `abs(q)` bits (0x0d), which this model assigns to the e..h flags.
 
+## f16sop in the open driver (2026-12-13, patch 0079, off by default)
+
+Implementation: `pco_isa.py` (the 11-byte group), `pco_ops.py`/`pco_map.py` (op, encode map, group map), `pco_trans_nir.c`
+(`try_trans_f16sop`: `f2f16(op(f2f32 a, f2f32 b ...))` becomes one `f16sop` group plus `pck f16f16`). Enabled with `PVR_F16SOP=1`.
+
+* FACT: the group round-trips through `pco_disasm.py` as emitted. Round trip (encode, then decode, compare to the intent) was the check
+  that found the defect; comparing raw bytes against the vendor group did not.
+* FACT, defect found and fixed in our code: `pco_igrp_iss_variant` reserved a 1-byte ISS section for every `main` group; none of the 103
+  captured vendor `f16sop` groups has one. The extra byte shifted the destination, so `pck` converted a register nobody had written
+  (garbage, identical for add and mul). Two earlier statements in the working notes were wrong and are withdrawn: "no vendor group uses
+  `2lo_1b6i_1b5i`" (16 do) and "`is0` is always present" (it is not).
+* FACT, board (open driver, 50 float16 shaders that emit `f16sop`): 46 are bit-identical to the 32-bit path (add, sub, rsub, negadd, addneg,
+  mul, saturation, mad, mad with a constant addend, element selects); 4 are `mad` with negation (`f16_v_mad_negc`, `_nmul`, `_sub`,
+  `f16_w_mad_negall`) and differ by one ulp in a few elements.
+* FACT, CTS float16 list (`go_fin.sh`, 14 466 cases) with `PVR_F16SOP=1`: 7066 Pass, 0 Fail, 7400 NotSupported = the baseline.
+* Not done: the manual (docs.imgtec.com F16SOP) also allows `rfmt` packed-f16 output without `pck`; not tried. Operators other than add, sub,
+  mul, mad (min, max, `j`/`k` pairs) are not emitted by the translator.
+
+### The 114 `float16.arithmetic_*_frag` job timeouts are NOT explained by float16 (registered 2026-12-13)
+
+* FACT: with float16 in 32 bits (baseline) and with native `f16sop`, the float16 CTS list shows the same 114 `Job timeout` lines (journal, run window
+  08:23-08:40); the native instruction changed nothing.
+* FACT: `Job timeout` lines also occur with no float16 at all (`glxgears`, item A1 of `docs/gpu-driver-consolidated-pending.md`, about 41 per run).
+* INFERENCE (the hypothesis "float16 arithmetic causes the timeouts" is probably wrong): the cause is something that persists in both
+  float16 paths, most likely common to the fragment jobs that time out, not to the arithmetic. Not shown yet: whether the 114 timeouts belong to
+  the same cases in both runs, and which property those fragment shaders share (nothing here identifies it).
+* UNKNOWN: the cause. Next step: take the case names of the timeouts of both runs, compare them as sets, and look at what the cases share
+  that is independent of float16 (stage, pipeline state, descriptor use, render target). Treat items A1 and these as one problem until separated.
+
 ## Next
 
 * Implement float16 in PCO. Two routes, both vendor-equivalent: (1) `upck f16 -> f32`, the existing f32 instruction, `pck f32 -> f16`
