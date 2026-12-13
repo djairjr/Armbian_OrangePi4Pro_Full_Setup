@@ -15,6 +15,7 @@ static PFN_vkBindBufferMemory vkBindBufferMemory;
 static PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets;
 static PFN_vkCmdBindPipeline vkCmdBindPipeline;
 static PFN_vkCmdDispatch vkCmdDispatch;
+static PFN_vkCmdPushConstants vkCmdPushConstants;
 static PFN_vkCreateBuffer vkCreateBuffer;
 static PFN_vkCreateCommandPool vkCreateCommandPool;
 static PFN_vkCreateComputePipelines vkCreateComputePipelines;
@@ -55,6 +56,7 @@ int main(int argc, char **argv) {
    vkCmdBindDescriptorSets = (PFN_vkCmdBindDescriptorSets)gipa(inst, "vkCmdBindDescriptorSets");
    vkCmdBindPipeline = (PFN_vkCmdBindPipeline)gipa(inst, "vkCmdBindPipeline");
    vkCmdDispatch = (PFN_vkCmdDispatch)gipa(inst, "vkCmdDispatch");
+   vkCmdPushConstants = (PFN_vkCmdPushConstants)gipa(inst, "vkCmdPushConstants");
    vkCreateBuffer = (PFN_vkCreateBuffer)gipa(inst, "vkCreateBuffer");
    vkCreateCommandPool = (PFN_vkCreateCommandPool)gipa(inst, "vkCreateCommandPool");
    vkCreateComputePipelines = (PFN_vkCreateComputePipelines)gipa(inst, "vkCreateComputePipelines");
@@ -97,7 +99,8 @@ int main(int argc, char **argv) {
    VkShaderModuleCreateInfo smi = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, 0, 0, n, code }; VkShaderModule sm; CK(vkCreateShaderModule(dev, &smi, 0, &sm));
    VkDescriptorSetLayoutBinding lb = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT };
    VkDescriptorSetLayoutCreateInfo dli = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, 0, 0, 1, &lb }; VkDescriptorSetLayout dl; CK(vkCreateDescriptorSetLayout(dev, &dli, 0, &dl));
-   VkPipelineLayoutCreateInfo pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, 0, 0, 1, &dl }; VkPipelineLayout pl; CK(vkCreatePipelineLayout(dev, &pli, 0, &pl));
+   VkPushConstantRange pcr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 4 };
+   VkPipelineLayoutCreateInfo pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, 0, 0, 1, &dl, 1, &pcr }; VkPipelineLayout pl; CK(vkCreatePipelineLayout(dev, &pli, 0, &pl));
    VkComputePipelineCreateInfo cpi = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, 0, 0, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT, sm, "main" }, pl };
    VkPipeline pipe; CK(vkCreateComputePipelines(dev, 0, 1, &cpi, 0, &pipe));
    VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 }; VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, 0, 0, 1, 1, &ps };
@@ -107,6 +110,7 @@ int main(int argc, char **argv) {
    VkCommandBufferAllocateInfo cai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, 0, cp, 0, 1 }; VkCommandBuffer cb; CK(vkAllocateCommandBuffers(dev, &cai, &cb));
    VkCommandBufferBeginInfo bgi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; CK(vkBeginCommandBuffer(cb, &bgi));
    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &ds, 0, 0);
+   { uint32_t pc = 0x3c004000u; /* k0 = 2.0, k1 = 1.0 (float16) */ vkCmdPushConstants(cb, pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &pc); }
    vkCmdDispatch(cb, 2, 1, 1); CK(vkEndCommandBuffer(cb));
    VkSubmitInfo si = { VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, 0, 0, 0, 1, &cb }; CK(vkQueueSubmit(q, 1, &si, 0)); CK(vkQueueWaitIdle(q));
    for (int i = 64; i < 128; i++) { if (eb == 2 && strstr(argv[1], "f16")) printf("%04x ", ((uint16_t *)p)[i]);

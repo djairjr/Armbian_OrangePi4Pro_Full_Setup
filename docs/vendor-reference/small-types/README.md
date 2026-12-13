@@ -170,6 +170,41 @@ The NotSupported cases are features not implemented yet, to be done because the 
 `shaderFloat64` (571) is not advertised by the vendor. `shaderFloat16` and the 16-bit storage features are still not
 advertised by the open driver: only the gate enables them.
 
+### Second batch: operand kinds and expression shapes (`f16-variants/w_*`, 47 captured of 52, vendor driver, 2026-12-13)
+
+`gen_variants2.py` varies the operand kind (register, constant, push constant, shared memory) and the expression shape;
+`f16sop_table.py` prints every group's fields next to its source operands. 64 `f16sop` groups in 62 kernels; checked against all
+of them (FACT, zero exceptions):
+
+| field | values seen | meaning |
+|---|---|---|
+| `jcode` | 2 (59 groups), 3 (5) | 3 if and only if the result is saturated (`clamp(x, 0, 1)`); 2 otherwise |
+| `kcode` | 2 in all 64 | no effect seen; the K output is not used by these shaders |
+| `flags5`, `b8_f4`, `b8_f5`, `b8_hi` | 0 in all 64 | never set by any variant tried |
+| `neg_flags` | 1, 2 | bit 0 negates lower source 1, bit 1 negates lower source 2 (`a*c - d` sets bit 1; `a - c`, `c - a`, `-(a*c) + d` set bit 0) |
+| `flags9` | 0x02, 0x10, 0x50 | absolute value of an operand; which bit depends on the operand's slot (`abs(a) + c` 0x02, `abs(a) * c` 0x10, `abs(a) * c + d` 0x50) |
+| selector `0x12` / `0x13` | appear exactly when lower source 0 / 2 is the special constant bank | the "constant" form of selector 0 / 3 (`0` and `3` with a register) |
+| special source values | `64` = 1.0, `65` = 2.0, `75` = 0.5, `76` = 0.25, `88` = 2^-14; other constants go to shared memory | operand encoding, not an `f16sop` field |
+
+When the vendor does **not** use `f16sop` for the arithmetic (FACT, the whole kernel decodes): `a + push_constant`,
+`a * push_constant`, `a * push0 + push1`, `fma()`, `a * -1`, `a * 0`, `a * 1`, `a + 0`, `a*a + a` and `abs(a)` / `-abs(a)` alone use
+`upck f16 -> f32`, an f32 instruction and `pck`.
+
+A second form of the group appears in the chains (`(a+c)+d`, `a*c*d`), in `mad_push1/2`, in the `abs`/`neg` of every operand of a
+mad, and as the first group of `mad_k_reg` and `mix`: **two destinations** (`2_3b8i_3b8i`), `byp_flags` = 15, the three byte-4
+codes all 2, selectors `0,0,10,10 | 9,9,9,9`. It is not a plain add or mad (the chain kernels contain no other f16 arithmetic
+instruction either). Its purpose is UNKNOWN; do not reuse the single-result model below for it.
+
+Selector model (INFERENCE, not yet proven): the eight 5-bit selectors read as `J = sel0*sel4 + sel1*sel5` (and
+`K = sel2*sel6 + sel3*sel7`), with `9` = the constant 1, `0`/`0x12` = lower source 0, `10` = lower source 1, `3`/`0x13` = lower
+source 2. It reproduces `a + c`, `a * c`, `a * c + d`, `a + 0.5`, `a*c + 0.5` and `a + a` (as `2.0 * a`), but not `a * 0.5`,
+`sat` or `clamp(a*c)`, whose two terms are identical; for those the operation code in byte 4 (`b4_m0` = 2) must select a
+different combiner (`SOPMAX`/`SOPMIN` are in the vendor strings). To prove it, the next step is a symbolic evaluator over the
+decoded group and the preceding loads, checked against every variant's expected expression.
+
+Capture note: about one capture in five has the snapshot taken before the kernel is in the heap. The capture must be validated at
+once (decode, retry up to five times), not in a batch afterwards. `mad_shared1` never produced a decodable heap in five tries.
+
 ## Next
 
 * Implement float16 in PCO. Two routes, both vendor-equivalent: (1) `upck f16 -> f32`, the existing f32 instruction, `pck f32 -> f16`
