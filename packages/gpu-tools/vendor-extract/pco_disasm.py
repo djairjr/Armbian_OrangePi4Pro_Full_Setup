@@ -115,6 +115,9 @@ def f16sop_fields(b, off):
     return f
 
 
+RELAX_PH0 = {"phase0_src", "phase0_imm16", "phase0_imm32"}
+
+
 def try_struct(bs, b, off):
     """Returns the decoded fields if the bit struct matches at b[off:], else None."""
     if isinstance(bs, F16Sop):
@@ -129,6 +132,11 @@ def try_struct(bs, b, off):
         v = raw_field(field, b, off)
         if fx is not None:
             if v != fixed_raw(field, fx):
+                # The vendor compiler sets bit 7 (`ph0`) of every bitwise phase-0 byte; our ISA definitions fix it to 0.
+                # Hardware accepts both (our own shaders run), so the bit is reported, not required.
+                if sf == "ph0" and bs.bsname in RELAX_PH0:
+                    res["ph0_bit7"] = v
+                    continue
                 return None
         elif field.reserved is not None:
             if v != field.reserved:
@@ -188,7 +196,7 @@ for _bs in structs(ISA.I_BACKEND):
 for _bs in structs(ISA.I_BITWISE):
     if _bs.name not in _mapped:
         LABEL_CANDS[("bitwise", "0")][_bs.name] = _bs
-LABEL_CANDS[("bitwise", "0")][RawBitwisePhase0.name] = RawBitwisePhase0()
+pass  # RawBitwisePhase0 superseded by RELAX_PH0
 for _l in ("0", "1"):
     LABEL_CANDS[("main", _l)][F16Sop.name] = F16Sop()
 for _bs in structs(ISA.I_CTRL):

@@ -112,9 +112,19 @@ assembler does not name them and the meaning of each code is not established.
 
 Effect on the decoder: the six groups that did not decode now decode uniquely (`f16sop` + lower source `1lo_1b6i` +
 upper source block + ISS + 1-byte destination). The upper block holds the operands: 2 sources for `add`, 3 for `mul` and
-`mad`, 2 (3b11i+2b8i) for `abs`, `cvt` and `sat`. Nine of the eleven vendor kernels now decode up to the end flag
-(`f16-ops/*.vendor-disasm.txt`); `neg` and `cmp` do not because their kernel is not in the heap region that the capture
-copied (capture limitation, not a decoder result).
+`mad`, 2 (3b11i+2b8i) for `abs`, `cvt` and `sat`. All eleven vendor kernels decode up to the end flag with no undecoded group (`f16-ops/*.vendor-disasm.txt`). `neg` and `cmp`
+needed a re-capture of every snapshot region (the first capture only kept the heap region that the other nine used) and one
+decoder fix: the vendor sets bit 7 (`ph0`) of every bitwise phase-0 byte, our ISA definitions fix it to 0 (hardware accepts
+both, our shaders run); the decoder now reports it as `ph0_bit7` instead of rejecting it. The `cmp` group it unlocked is
+`and imm16 0xffff` (mask to 16 bits).
+
+How the vendor builds each float16 operation (FACT, from the decoded kernels):
+
+| operation | vendor code |
+|---|---|
+| add, mul, mad, abs, cvt, sat | one `f16sop` group (plus load/store/address groups) |
+| neg, min, cmp, rcp | `upck` f16 to f32, the f32 operation (`sngl`, `tst`), `pck` back to f16 |
+| copy | no float16 group, 16-bit load/store only |
 
 INFERENCE (not proven): `sel0..sel3` choose the SOP unit's inputs (the vendor IR has `A`/`B` selectors and `J`/`K`
 outputs), and `b3_flags`/`x_flags8` are the per-source `abs`/`neg`/`clamp`/`complement` modifiers of `asSopSrcMod`.

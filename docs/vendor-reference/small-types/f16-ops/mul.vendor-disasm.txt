@@ -162,7 +162,7 @@
     hdr       bitwise                      da=6 length=8 opcnt=7 olchk=False w1p=False w0p=True cc=e1_zx end=True atom=False rpt=1
     phase 2   bitwise_phase2               pwen=False tst_src=ft5 bw_tst_op=z shift2_op=lsl
     phase 1   bitwise_phase1               mskb=False mska=False logical_op=or
-    phase 0   UNKNOWN_bitwise_phase0_bit7  raw=0x80
+    phase 0   bitwise_phase0_src           ph0_bit7=1 count_src=s2 count_op=cbs bitmask_src_op=byp shift1_op=byp
     lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=0 sb1=special s1=0 sb2=coeff s2=0 is0=s0
     usrc      2up_1b6i_1b5i                sb3=special s3=0 sb4=special s4=5
     dst       1_3b11i                      dbN=coeff dN=4
