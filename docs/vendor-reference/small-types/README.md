@@ -299,10 +299,20 @@ Implementation: `pco_isa.py` (the 11-byte group), `pco_ops.py`/`pco_map.py` (op,
 * FACT (control, 2026-12-13): `spirv_assembly.instruction.compute.float16.arithmetic_1.*` (57 cases) uses the same `storeScalarF16AsUint`
   (`OpAtomicAnd`, `vktSpvAsmInstructionTests.cpp` line 19387, shared by the compute and graphics sets) and gives 0 `Job timeout`. Neither
   scalar float16, nor the atomic, nor the element loop is sufficient alone; the timeouts need this shader in the FRAGMENT stage.
-* UNKNOWN: the cause. What differs between the fragment shader and the clean stages with the same store: how the work is spread (the
-  fragment shader runs the whole 1024-element loop per fragment and the number of fragments drawn is not known here), and the fragment-stage
-  job itself. Next: count the fragments the test draws and the instructions per fragment; then own SPIR-V varying loop count and atomic,
-  in the fragment stage only. Treat items A1 and this as one problem until separated.
+* FACT (CTS source, `vktSpvAsmGraphicsShaderTestUtil.cpp` line 3269 and `vktSpvAsmInstructionTests.cpp` line 19408): the graphics test draws a
+  256x256 target (65 536 fragments) and each fragment runs a loop of `1024 / components` iterations: 1024 for scalar, 512 for f16vec2,
+  341 for f16vec3, 256 for f16vec4. The timeouts follow that order (57 of 57, 1 of 59, 0, 0).
+* FACT (kernel, `pvr_queue_timedout_job`, `powervr-port/powervr/pvr_queue.c`): the handler does not abort the job ("FIXME: We don't do anything
+  here to unblock the situation, we just stop+start the scheduler"). A `Job timeout` line means only that the job ran longer than the 500 ms
+  scheduler timeout; the job keeps running and finishes.
+* FACT (per-case wall time, board): median 1516 ms for the scalar group against 678-686 ms for every other group, so the scalar fragment job
+  adds about 830 ms; 2 timeouts per case is a job of 1 s to 1.5 s, and the cases with 4 are the heavier operations.
+* CONCLUSION (FACT for the cause of these 114; INFERENCE that it is the whole story): the 114 timeouts are fragment jobs that legitimately last
+  more than 500 ms (65 536 fragments x 1024 iterations), not hangs and not related to float16 arithmetic or to the `f16sop` instruction.
+  They are not failures: every case passes. A1 (`glxgears`) is NOT shown to be the same thing and stays open.
+* Open, and the only real question left here: why 1024 iterations take that long. Each iteration loads two 16-bit values (a 32-bit `ld` and then
+  `ubfe` plus `bcsel`), converts, computes, rebuilds the half word (`bfi`, `bcsel`) and does one `atomic.and`; the cost per iteration and per
+  fragment has not been measured, so whether the generated code is slower than necessary is UNKNOWN.
 
 ## Next
 
