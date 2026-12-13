@@ -205,6 +205,33 @@ decoded group and the preceding loads, checked against every variant's expected 
 Capture note: about one capture in five has the snapshot taken before the kernel is in the heap. The capture must be validated at
 once (decode, retry up to five times), not in a batch afterwards. `mad_shared1` never produced a decodable heap in five tries.
 
+### Selector table and what Imagination's reference says (2026-12-13)
+
+Sources checked first (step 0): the PowerVR Instruction Set Reference pages F16SOP, Main Instruction Group, Instruction
+Modifiers and Types of Registers, and the "FP16 SOP/MAD Operation" performance guide (docs.imgtec.com). They give the
+semantics: `j = (a*e) jop (b*f)`, `k = (c*g) kop (d*h)`, `jop` in add/sub/min/max/rsub/mad, `a..d` and `e..h` taken from the
+sources S0..S5 (S0-S2 are the lower sources, S3-S5 the upper ones), `z = min(s1, 1 - s0)`, `.NEG` on `a..d`, `.ONEMINUS` on
+`e..h`, `.ABS`, `.CLAMP`, `.ZABS`/`.ZCLAMP` for the operand of the z term, elements `.E0`..`.E3`. They do **not** give the
+bit encoding, and `# F16SOP` is a `TODO` in Mesa's `pco_isa.py`.
+
+Measured on 5 batches (110 variants, 79 training groups; 14 variants are held out, see `f16sop-holdout.txt`):
+
+| item | result |
+|---|---|
+| selector values for registers | `S0`=0, `S1`=10, `S2`=3, `S3`=5, `S4`=12, `S5`=16; `9` = the constant 1 (`0.oneminus` in the manual's own example); `2` = `z`, only as a multiplier (e..h). The same values are used in the `a..d` and `e..h` positions. |
+| `jop` (byte 4, bits 2:0) | add=0, sub=1, max=3 measured; 2 (min) appears only where both terms are identical; the vendor never emitted rsub (it swaps the operands and uses sub) and does not use f16sop for `min(p*q, r*s)` |
+| `b4_m2` (byte 4, bits 7:6) | 2 in every group followed by `pck f16f16` (the result is converted to F32 first, as the manual's `rfmt(1)` describes) |
+| `jcode` | 3 if and only if the result is saturated, 2 otherwise |
+| `neg_flags` | bits 0..3 negate a..d. The vendor compiler folds most negations into sub/rsub or into an add with a negated multiplicand, so the bit is seen mainly for a third source (`a*c - d` sets bit 1) |
+| `.ONEMINUS` on a source | never emitted for the sources tried: `p*(1-q)` becomes `-S0*S1 + S1` (neg on `a`). The constant 1 is the value `9` |
+| `flags9` | `abs` per operand, one bit each for p, r and s (0x10, 0x20, 0x02); `abs(q)` set 0x0d (three bits), not understood |
+| values 18, 19, 20 | correlated with sources read from a non-register bank (special constant, shared, idx): `S0`=18, `S2`=19, `S3`=20. Holds for 420 of 453 selector uses in training groups and 57 of 58 in held-out groups, but 33 uses contradict it (special bank with value 0, `vtxin` with 18), so a second property of the source decides; the manual says F32 inputs are converted to F16, which is a candidate, untested |
+| elements `.E0/.E1` | not seen: the vendor loads each half separately (`h.x + p` and `h.y + p` give identical selectors). My earlier reading "18 = high half" is **withdrawn** |
+| `.ZABS`/`.ZCLAMP` | `abs`/`clamp` of the z operands are done by earlier instructions, with one exception: `p * min(q, 1 - clamp(r))` gives a group with `flags5 = 14`, `sel0 = 2` and `neg = 2`, the only nonzero `flags5` seen |
+
+Open: the second property behind 0/18, 3/19, 5/20; the encoding of `S1`, `S4`, `S5` read from a non-register bank; `flags5`;
+`abs(q)` = 0x0d; `.ONEMINUS` on a source (possibly never emitted by the vendor compiler); `jop` mad (5) and rsub (4).
+
 ## Next
 
 * Implement float16 in PCO. Two routes, both vendor-equivalent: (1) `upck f16 -> f32`, the existing f32 instruction, `pck f32 -> f16`

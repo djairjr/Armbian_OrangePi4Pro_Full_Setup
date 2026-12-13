@@ -1,0 +1,324 @@
+# heap.bin anchor 0xeecb0 start 0xeec40
+0eec40 len=12 46 40 fd b0 87 80 14 00 86 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=0 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=6
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eec4c len= 8 44 82 67 38 00 00 87 04
+    hdr       control                      da=4 length=4 olchk=False w1p=False w0p=True cc=ex_zx miscctl=0 ctrlop=cnd
+    phase ctrl ctrl_cnd                     adjust=1 pcnd=p0_false cndinst=st
+    lsrc      1lo_1b6i                     sb0=special s0=0
+    usrc      1up_1b6i                     sb3=special s3=0
+    dst       1_3b11i                      dbN=vtxin dN=7
+0eec54 len= 8 04 80 60 04 3a 02 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_zx miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=allp abs=False offset=570
+0eec5c len=12 26 36 87 ea c4 41 10 80 00 40 24 41
+    hdr       main_brief                   da=2 length=6 oporg=p0_p1 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=coeff s0=4 sb1=special s1=1 sb2=vtxin s2=0 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft1 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_1b7i_1b6i                  db0=special d0=36 db1=temp d1=1
+0eec68 len=14 67 f2 40 00 41 80 80 40 00 07 a4 80 80 04
+    hdr       bitwise                      da=6 length=7 opcnt=7 olchk=False w1p=False w0p=True cc=e1_zx end=False atom=False rpt=1
+    phase 2   bitwise_phase2               pwen=False tst_src=ft5 bw_tst_op=z shift2_op=lsl
+    phase 1   bitwise_phase1               mskb=False mska=False logical_op=and
+    phase 0   bitwise_phase0_src           ph0_bit7=1 count_src=s2 count_op=cbs bitmask_src_op=byp shift1_op=byp
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=0 sb1=special s1=0 sb2=special s2=7 is0=s0
+    usrc      2up_1b6i_1b5i                sb3=special s3=36 sb4=special s4=0
+    dst       1_3b11i                      dbN=vtxin dN=0
+0eec76 len=16 28 06 eb 82 40 a8 01 80 82 08 00 30 05 84 22 ff
+    hdr       main_brief                   da=2 length=8 oporg=p0 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=special s0=2 sb1=vtxin s1=0 sb2=shared s2=1 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=2
+    iss       iss                          is5=ft0 is4=fte is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=5 db1=vtxin d1=4
+0eec86 len=14 47 50 f1 b1 87 ea 81 44 08 01 80 08 00 00
+    hdr       main_brief                   da=4 length=7 oporg=p0_p1_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=vtxin s1=4 sb2=special s2=1 is0=s0
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eec94 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eec9c len=12 46 41 fd b0 87 84 14 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=4 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eeca8 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eecb0 len=12 56 21 f1 a4 00 00 c1 40 00 84 00 ff
+    hdr       main_brief                   da=5 length=6 oporg=be olchk=False w1p=False w0p=False cc=e1_z1
+    phase backend backend_ld_immbl             drc=0 srcseladd=s5 burstlen=1 cachemode_ld=normal
+    lsrc      1lo_1b6i                     sb0=special s0=0
+    usrc      3up_2b7i_2b7i_2b6i           sb3=temp s3=1 sb4=special s4=0 sb5=vtxin s5=4
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eecbc len=14 27 36 87 e8 84 45 18 10 00 40 00 c6 02 ff
+    hdr       main_brief                   da=2 length=7 oporg=p0_p1 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=add6432
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=vtxin s0=4 sb1=vtxin s1=5 sb2=special s2=16 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft1 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=0 db1=temp d1=6
+0eecca len=14 47 50 f1 b1 87 ea 81 40 08 01 80 08 00 00
+    hdr       main_brief                   da=4 length=7 oporg=p0_p1_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=vtxin s1=0 sb2=special s2=1 is0=s0
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eecd8 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eece0 len=12 46 41 fd b0 87 80 14 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=0 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eecec len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eecf4 len=20 7a 67 f9 a4 00 d3 3f eb 90 41 40 84 c6 45 08 80 00 01 80 22
+    hdr       main_brief                   da=7 length=10 oporg=p0_p2_be olchk=False w1p=True w0p=True cc=e1_z1
+    phase backend backend_ld_immbl             drc=1 srcseladd=s5 burstlen=1 cachemode_ld=normal
+    phase 2_mov main_movc_ext                movw1=ft0 movw0=fte maskw0=15 aw=True p2end=True
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=16 sb1=special s1=1 sb2=vtxin s2=4 is0=s4
+    usrc      3up_2b7i_2b7i_2b6i           sb3=temp s3=6 sb4=vtxin s4=5 sb5=vtxin s5=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=1 db1=vtxin d1=0
+0eed08 len=14 27 36 87 e8 84 45 98 06 80 00 40 06 c0 02
+    hdr       main_brief                   da=2 length=7 oporg=p0_p1 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=add6432
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=vtxin s0=4 sb1=vtxin s1=5 sb2=shared s2=6 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft1 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=6 db1=temp d1=0
+0eed16 len=14 47 50 f1 b1 87 ea 81 46 08 01 80 08 00 00
+    hdr       main_brief                   da=4 length=7 oporg=p0_p1_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=vtxin s1=6 sb2=special s2=1 is0=s0
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eed24 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eed2c len=12 46 41 fd b0 87 86 14 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=6 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eed38 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eed40 len=22 7b 67 f1 a4 00 d3 3f eb 86 41 c0 84 08 c0 45 08 82 00 03 82 22 ff
+    hdr       main_brief                   da=7 length=11 oporg=p0_p2_be olchk=False w1p=True w0p=True cc=e1_z1
+    phase backend backend_ld_immbl             drc=0 srcseladd=s5 burstlen=1 cachemode_ld=normal
+    phase 2_mov main_movc_ext                movw1=ft0 movw0=fte maskw0=15 aw=True p2end=True
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=shared s0=6 sb1=special s1=1 sb2=vtxin s2=4 is0=s4
+    usrc      3up_2b7i_2b7i_2b6i           sb3=temp s3=0 sb4=vtxin s4=5 sb5=vtxin s5=2
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=3 db1=vtxin d1=2
+0eed56 len=14 27 36 87 e8 84 45 98 07 80 00 40 06 c7 02
+    hdr       main_brief                   da=2 length=7 oporg=p0_p1 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=add6432
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=vtxin s0=4 sb1=vtxin s1=5 sb2=shared s2=7 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft1 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=6 db1=temp d1=7
+0eed64 len=14 47 50 f1 b1 87 ea 81 46 08 01 80 08 00 00
+    hdr       main_brief                   da=4 length=7 oporg=p0_p1_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=vtxin s1=6 sb2=special s2=1 is0=s0
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eed72 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eed7a len=12 46 41 fd b0 87 86 14 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=6 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eed86 len= 4 02 80 ea ff
+    hdr       control                      da=0 length=2 olchk=False w1p=False w0p=False cc=e1_zx miscctl=1 ctrlop=wdf
+    phase ctrl ctrl_wdf                     
+0eed8a len=22 7b 67 f9 a4 00 d3 3f eb 87 41 c0 84 08 c7 45 08 80 00 01 80 22 ff
+    hdr       main_brief                   da=7 length=11 oporg=p0_p2_be olchk=False w1p=True w0p=True cc=e1_z1
+    phase backend backend_ld_immbl             drc=1 srcseladd=s5 burstlen=1 cachemode_ld=normal
+    phase 2_mov main_movc_ext                movw1=ft0 movw0=fte maskw0=15 aw=True p2end=True
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=shared s0=7 sb1=special s1=1 sb2=vtxin s2=4 is0=s4
+    usrc      3up_2b7i_2b7i_2b6i           sb3=temp s3=7 sb4=vtxin s4=5 sb5=vtxin s5=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=1 db1=vtxin d1=0
+0eeda0 len=14 67 f2 40 00 41 80 80 40 00 1f a4 80 24 ff
+    hdr       bitwise                      da=6 length=7 opcnt=7 olchk=False w1p=False w0p=True cc=e1_zx end=False atom=False rpt=1
+    phase 2   bitwise_phase2               pwen=False tst_src=ft5 bw_tst_op=z shift2_op=lsl
+    phase 1   bitwise_phase1               mskb=False mska=False logical_op=and
+    phase 0   bitwise_phase0_src           ph0_bit7=1 count_src=s2 count_op=cbs bitmask_src_op=byp shift1_op=byp
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=0 sb1=special s1=0 sb2=special s2=31 is0=s0
+    usrc      2up_1b6i_1b5i                sb3=special s3=36 sb4=special s4=0
+    dst       1_1b6i                       dbN=special dN=36
+0eedae len=12 26 02 ea 81 44 81 06 80 00 00 24 ff
+    hdr       main_brief                   da=2 length=6 oporg=p0 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=special s0=1 sb1=special s1=36 sb2=shared s2=6 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       1_1b6i                       dbN=special dN=36
+0eedba len= 4 02 80 6a ff
+    hdr       control                      da=0 length=2 olchk=False w1p=False w0p=False cc=e1_zx miscctl=0 ctrlop=wdf
+    phase ctrl ctrl_wdf                     
+0eedbe len=16 28 06 eb 84 44 a1 01 80 82 08 00 30 04 83 22 ff
+    hdr       main_brief                   da=2 length=8 oporg=p0 olchk=False w1p=True w0p=True cc=e1_zx
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_3b8i_2b8i_3b8i_3m        sb0=special s0=4 sb1=special s1=36 sb2=shared s2=1 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=2
+    iss       iss                          is5=ft0 is4=fte is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=4 db1=vtxin d1=3
+0eedce len=10 25 02 ea 81 43 08 01 00 00 24
+    hdr       main_brief                   da=2 length=5 oporg=p0 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=vtxin s1=3 sb2=special s2=1 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       1_1b6i                       dbN=special dN=36
+0eedd8 len=16 48 52 f1 b1 87 9c 0e c6 c4 81 10 80 08 00 01 24
+    hdr       main_brief                   da=4 length=8 oporg=p0_p1_p2 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_upck                    elem=e0 scale_rtz=False pck_format=f16f16
+    lsrc      2lo_3b11i_2b8i_3m            sb0=temp s0=6 sb1=special s1=36 is0=s1
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=fte
+    dst       1_1b6i                       dbN=special dN=36
+0eede8 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eedf0 len=12 46 41 fd b0 87 83 14 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=3 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eedfc len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eee04 len=20 2a 03 94 9a 99 a4 81 c0 32 33 00 00 0f a4 61 00 00 00 24 ff
+    hdr       main_brief                   da=2 length=10 oporg=p0 olchk=False w1p=False w0p=True cc=e1_z1
+    phase 0   main_f16sop                  sel4=10 sel5=9 sel6=9 sel7=9 byp_flags=4 jcode=2 kcode=2 b4_m0=1 b4_m1=0 b4_m2=2 flags5=0 sel0=18 sel1=19 sel2=19 sel3=19 neg_flags=0 b8_f4=0 b8_f5=0 b8_hi=0 flags9=0
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=36 sb1=temp s1=1 sb2=special s2=0 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    dst       1_1b6i                       dbN=special dN=36
+0eee18 len=10 45 13 9c 0e 24 00 2c 85 04 ff
+    hdr       main_brief                   da=4 length=5 oporg=p2 olchk=False w1p=False w0p=True cc=e1_z1
+    phase 2_pck main_pck                     prog=False rtz=False scale=False pck_format=f16f16
+    lsrc      1lo_1b6i                     sb0=special s0=36
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft2 is3=fte is2=ft1 is1=ft0
+    dst       1_3b11i                      dbN=vtxin dN=5
+0eee22 len=12 56 21 f2 a6 44 00 80 45 08 83 00 ff
+    hdr       main_brief                   da=5 length=6 oporg=be olchk=False w1p=False w0p=False cc=e1_z1
+    phase backend backend_st_immbl             drc=0 srcseladd=s5 burstlen=1 cachemode_st=write_back_lazy srcseldata=s4 dsize=16bit
+    lsrc      1lo_1b6i                     sb0=special s0=0
+    usrc      3up_2b7i_2b7i_2b6i           sb3=special s3=0 sb4=vtxin s4=5 sb5=vtxin s5=3
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eee2e len=10 25 02 e8 83 44 18 02 00 00 24
+    hdr       main_brief                   da=2 length=5 oporg=p0 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=add6432
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=vtxin s0=3 sb1=vtxin s1=4 sb2=special s2=2 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       1_1b6i                       dbN=special dN=36
+0eee38 len=14 47 50 f1 b1 87 ea 81 44 01 01 80 08 00 00
+    hdr       main_brief                   da=4 length=7 oporg=p0_p1_p2 olchk=False w1p=False w0p=False cc=e1_zx
+    phase 2_tst main_tst_ext                 tst_op=l pwen=True type=u32 p2end=True elem=0
+    phase 1   main_sngl                    sngl_op=byp
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd32
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=1 sb1=special s1=36 sb2=special s2=1 is0=s0
+    usrc      1up_3b11i                    sb3=shared s3=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+0eee46 len= 8 04 81 61 00 08 00 00 00
+    hdr       control                      da=0 length=4 olchk=False w1p=False w0p=False cc=e1_z0 miscctl=0 ctrlop=b
+    phase ctrl ctrl_branch                  link=False bpred=cc abs=False offset=8
+0eee4e len=12 46 41 fd b0 87 a4 10 00 81 08 00 02
+    hdr       main_brief                   da=4 length=6 oporg=p0_p2 olchk=False w1p=False w0p=False cc=e1_z1
+    phase 2_tst main_tst_ext                 tst_op=ge pwen=True type=u32 p2end=True elem=0
+    phase 0   main_sngl                    sngl_op=byp
+    lsrc      1lo_3b11i_2m                 sb0=special s0=36 is0=s3
+    usrc      1up_3b11i                    sb3=shared s3=1
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=fte is1=ft0
+0eee5a len= 4 02 80 ea ff
+    hdr       control                      da=0 length=2 olchk=False w1p=False w0p=False cc=e1_zx miscctl=1 ctrlop=wdf
+    phase ctrl ctrl_wdf                     
+0eee5e len=18 29 02 94 aa 99 a0 82 c0 00 00 00 00 00 c7 a0 00 24 ff
+    hdr       main_brief                   da=2 length=9 oporg=p0 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 0   main_f16sop                  sel4=10 sel5=10 sel6=9 sel7=9 byp_flags=0 jcode=2 kcode=2 b4_m0=2 b4_m1=0 b4_m2=2 flags5=0 sel0=0 sel1=0 sel2=0 sel3=0 neg_flags=0 b8_f4=0 b8_f5=0 b8_hi=0 flags9=0
+    lsrc      2lo_1b6i_1b5i                sb0=temp s0=7 sb1=temp s1=0
+    usrc      1up_1b6i                     sb3=special s3=0
+    dst       1_1b6i                       dbN=special dN=36
+0eee70 len=10 45 12 9c 0e 24 00 2c 82 04 ff
+    hdr       main_brief                   da=4 length=5 oporg=p2 olchk=False w1p=False w0p=True cc=e1_zx
+    phase 2_pck main_pck                     prog=False rtz=False scale=False pck_format=f16f16
+    lsrc      1lo_1b6i                     sb0=special s0=36
+    usrc      1up_1b6i                     sb3=special s3=0
+    iss       iss                          is5=ft0 is4=ft2 is3=fte is2=ft1 is1=ft0
+    dst       1_3b11i                      dbN=vtxin dN=2
+0eee7a len=20 7a 67 f2 a6 44 d3 3f eb 82 41 20 83 84 42 18 80 00 01 80 22
+    hdr       main_brief                   da=7 length=10 oporg=p0_p2_be olchk=False w1p=True w0p=True cc=e1_z1
+    phase backend backend_st_immbl             drc=0 srcseladd=s5 burstlen=1 cachemode_st=write_back_lazy srcseldata=s4 dsize=16bit
+    phase 2_mov main_movc_ext                movw1=ft0 movw0=fte maskw0=15 aw=True p2end=True
+    phase 0   main_int32_64                s=True s2neg=False int32_64_op=madd64
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=2 sb1=special s1=1 sb2=vtxin s2=3 is0=s3
+    usrc      3up_2b7i_2b7i_2b6i           sb3=vtxin s3=4 sb4=vtxin s4=2 sb5=vtxin s5=0
+    iss       iss                          is5=ft0 is4=ft0 is3=ft0 is2=ft1 is1=ft0
+    dst       2_3b8i_3b8i                  db0=vtxin d0=1 db1=vtxin d1=0
+0eee8e len=10 45 82 67 24 87 04 00 00 87 04
+    hdr       control                      da=4 length=5 olchk=False w1p=False w0p=True cc=ex_zx miscctl=0 ctrlop=cnd
+    phase ctrl ctrl_cnd                     adjust=1 pcnd=always cndinst=end
+    lsrc      1lo_3b11i_2m                 sb0=vtxin s0=7 is0=s0
+    usrc      1up_1b6i                     sb3=special s3=0
+    dst       1_3b11i                      dbN=vtxin dN=7
+0eee98 len= 4 02 80 6a ff
+    hdr       control                      da=0 length=2 olchk=False w1p=False w0p=False cc=e1_zx miscctl=0 ctrlop=wdf
+    phase ctrl ctrl_wdf                     
+0eee9c len= 4 02 80 ee 00
+    hdr       control                      da=0 length=2 olchk=False w1p=False w0p=False cc=e1_zx miscctl=1 ctrlop=nop
+    phase ctrl ctrl_nop                     
+0eeea0 len=16 68 f2 c0 00 40 80 80 40 00 c0 80 85 c4 04 f1 ff
+    hdr       bitwise                      da=6 length=8 opcnt=7 olchk=False w1p=False w0p=True cc=e1_zx end=True atom=False rpt=1
+    phase 2   bitwise_phase2               pwen=False tst_src=ft5 bw_tst_op=z shift2_op=lsl
+    phase 1   bitwise_phase1               mskb=False mska=False logical_op=or
+    phase 0   bitwise_phase0_src           ph0_bit7=1 count_src=s2 count_op=cbs bitmask_src_op=byp shift1_op=byp
+    lsrc      3lo_2b7i_2b7i_2b6i_2m        sb0=special s0=0 sb1=special s1=0 sb2=coeff s2=0 is0=s0
+    usrc      2up_1b6i_1b5i                sb3=special s3=0 sb4=special s4=5
+    dst       1_3b11i                      dbN=coeff dN=4
