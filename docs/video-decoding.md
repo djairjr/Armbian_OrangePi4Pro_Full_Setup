@@ -127,3 +127,22 @@ Measured on the board with mpv's own counters (`frame-drop-count`, `decoder-fram
   spec, so it was not re-applied without the owner's decision.
 - Native Vulkan (`--vo=gpu --gpu-api=vulkan`) fails today with `Failed (re)creating swapchain!`; the same symptom is in
   `notes/GPU-PERF-PLAN.md` (`CreateSwapchainKHR = VK_ERROR_OUT_OF_HOST_MEMORY`, works with `MESA_VK_WSI_DEBUG=buffer`).
+
+### Where the GL path waits and what it submits (2026-12-17, library `6e92dd03`)
+
+Method: per-thread `/proc/PID/task/*/syscall` sampling at about 30 Hz for 8 s, and an `LD_PRELOAD` ioctl counter
+(`packages/mesa-ubuntu/diag/ioshim.c`, cross-built with `aarch64-linux-gnu-gcc -shared -fPIC`) that counts DRM ioctls, kernel job types and
+buffer objects once per second. `mpv --vo=gpu --hwdec=no`, 1080p 24 fps; counters only.
+
+- FACT, sampling: the `mpv` render thread (`vo`) is 82% in `futex`; the zink flush-queue thread (`mpv:zfq0`) is 75% in the DRM
+  syncobj wait ioctl. The decoder threads are about 85% idle. `es2gears_wayland` main thread is 86% in `ppoll` (waiting for the
+  compositor) with 10% CPU. Nothing is CPU bound; the client waits for the GPU or for the compositor.
+- FACT, counter: in `mpv`, about 25 geometry jobs per second (one render pass per video frame), each followed by 2 fragment jobs.
+  The extra one is the partial-render job, which the winsys submits on every render
+  (`pvr_drm_job_render.c`: "only runs when the parameter buffer overflows"); it is a submission, not proven extra GPU work.
+  `es2gears` shows the same 1 geometry : 2 fragment ratio.
+- FACT, counter: besides the render, `mpv` submits about 4 compute jobs and 2 transfer jobs per video frame (all small command
+  streams: 44 and 176 bytes), about 1 buffer-object creation per frame (0.2-0.5 MB per second) and about 35 syncobj waits per second
+  totalling about 0.93 s of wall time per second (mean 22 ms each).
+- UNKNOWN: which Vulkan commands produce those compute and transfer jobs, and how much GPU time each job takes. Counting
+  submissions does not show doubled work yet.
