@@ -90,3 +90,23 @@ Dropped frames in Stremio: the only figure measured is from 2026-11-27 with an e
 H.264, 24 fps). The maintainer reports on 2026-12-02 that Stremio still drops some frames, and on 2026-12-04 that it
 is the only player that does. The current rate has not been measured. To measure it, start the shell with
 `STREMIO_MPV_STATUS=1`; it prints the dropped-frame counter and the decoder in use on the terminal.
+
+## Dropped frames: where they are lost (measured 2026-12-17)
+
+Measured on the board with mpv's own counters (`frame-drop-count`, `decoder-frame-drop-count`, `vo-delayed-frame-count`,
+`estimated-vf-fps`), HEVC 1920x800 24 fps, 30 s per run, Mesa 26.3.1 + A733 patches (zink on the PowerVR Vulkan driver):
+
+| Player / video output | Decoder | Dropped of ~720 |
+|---|---|---|
+| mpv, `vo=gpu` (OpenGL on zink) | Cedar `drm_prime` | 595 (83%) |
+| mpv, `vo=gpu` (OpenGL on zink) | software | 603 (84%) |
+| mpv, `vo=dmabuf-wayland` (no GL) | Cedar `drm_prime` | **0** (owner confirmed smooth on the TV) |
+| stremio-native (Slint/Skia + libmpv render API on zink) | Cedar `drm_prime` | ~21 of 24 per second; `decoder_drops=0` |
+
+- The decoder never drops a frame; the loss is in the OpenGL render/present path on zink, whatever the decoder.
+- In stremio-native, while playing, `render()` is called only 4 times per second and each call takes 30-37 ms (10 calls
+  per second, about 1 us each, when idle). The remaining ~870 ms per second is outside `render()`. UNKNOWN: what takes
+  that time inside the driver stack.
+- `vo=gpu` over native Vulkan (`--gpu-api=vulkan`) fails with `Failed (re)creating swapchain!` and is not a valid
+  measurement (open question).
+- Method: a patched stremio-native logs these counters once per second (`A733 playback stats`, `A733 render timing`).
