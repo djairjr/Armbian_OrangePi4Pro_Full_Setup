@@ -70,3 +70,27 @@ remaining candidate; FP16 is the guide's own answer to it.
   stay FP32, so FP16 cannot reduce the mpv frame cost. The guide's FP16 advice would help applications that write `mediump` shaders,
   not this player. The remaining lever for mpv is the number of instruction groups our compiler produces for its shaders
   (`notes/GPU-PERF-PLAN.md` 13.13: about 3.7-4 times the vendor compiler).
+
+## Third pass: the compiler (PCO) against `PowerVR Low Level GLSL Optimisation` (2026-12-17)
+
+Source: `Architecture Guides/PowerVR Low Level GLSL Optimisation.pdf` (18 pages, revision 1.0). It describes what the vendor
+compiler does with each GLSL construct and how many USC cycles (instruction groups) result. Code read: `src/imagination/pco/` of the
+Ubuntu tree (`scratch-ts-mesa`) and of the earlier tree (`mesa-rebase/mesa`, the 79-patch series).
+
+| Guide statement | PCO state | Evidence | Status |
+|---|---|---|---|
+| Write math in MAD form (one `sop` group instead of two or three) | NIR options ask for fused multiply-add (`float_mul_add32 = has_ffma | fuse`) | `pco_nir.c:46` | followed |
+| Division as reciprocal times value (`frcp`) | `lower_fdiv = true` | `pco_nir.c:54` | followed |
+| `sqrt` as `frsq` then `frcp`; `pow` as `exp2(log2(x)*y)`; `exp`/`log` as scaled `fexp`/`flog` | `lower_fsqrt`, `lower_fpow` set; `fexp`/`flog` are native | `pco_nir.c:61-62` | followed (same expansion as the guide shows) |
+| `abs`/`neg` free on inputs, `saturate` free on outputs | Modifier folding passes exist (`pco_opt_prep_mods`, `pco_opt_lower_mods`) and `fabs`/`fneg`/`fsat` are translated | `pco_opt.c:47,165`, `pco_trans_nir.c:3726-3778` | present, effect on real shaders not measured |
+| Several instructions in one cycle: FP mad + test + `mov`/`pck`, `{fmad, mov, pck, tstg, mov}`; two `sop` plus `sopmov`; a complex op plus `mov` | Instruction grouping exists (`pco_schedule`, `pco_group_instrs`, 96-99 group maps). The earlier tree adds `pco_pair_fp` (`pco_end.c:319`, pairs FP ops and `mbyp`; measured -2.7% groups) | earlier tree only | PARTIAL in the earlier tree; ABSENT in the Ubuntu tree (no `pco_pair_fp`) |
+| Redundant literal loads avoided | `pco_opt_cse_movi` (earlier series) merges identical literals; measured 183 to 164 groups on the scaler shader | earlier series | ABSENT in the Ubuntu tree |
+| FP16 `sop`/`mad` pipeline, free 16 to 32 conversion | `f16sop` for add, sub, mul, mad behind `PVR_F16SOP=1` (patch `0079`); float16 otherwise computed through 32 bits (`0076`), so conversions are not free | earlier series | PARTIAL (earlier series), ABSENT in the Ubuntu tree |
+| Trigonometry as `fred`, `fred`, `fsinc` plus a conditional | Not checked | | UNKNOWN |
+| Vector times matrix in 8 cycles for 4x4 | Not checked against the real code | | UNKNOWN |
+
+Reading: the guide's expression-level rules (MAD form, reciprocal, `sqrt`, `pow`) are followed. What the guide shows the vendor
+compiler doing beyond that is packing several small operations into one cycle; that is exactly the part measured earlier as the
+gap (vendor 55 groups against ours 117 for the same math, `notes/GPU-PERF-PLAN.md` 13.15) and it is only partly implemented
+even in the earlier tree. The vendor document is external evidence for the mechanism (co-issue), so the explanation moves from
+an inference made from names to a documented behaviour; the size of the remaining gap on the Ubuntu library has not been measured.
