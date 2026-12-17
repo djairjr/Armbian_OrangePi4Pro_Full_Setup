@@ -31,3 +31,25 @@ must honour or provide.
 Open questions this audit cannot answer without measurement: whether load/store ops are really skipped on the render targets that
 zink submits for the mpv GL path; where push constants land; how large the cost of the single non-cached memory type is for the
 software-decoding upload path (2 transfer jobs per video frame).
+
+## Second pass: the whole guide against the running GL path (2026-12-17)
+
+All 59 pages were read (geometry, textures, shaders, techniques, OpenGL ES, Vulkan). The question is whether the stack that runs on
+the board (mpv, zink, our driver) follows what the guide recommends. Measured with `packages/mesa-ubuntu/diag/vklayer.c` (a Vulkan
+layer that counts entry points once per second; load it with `VK_LAYER_PATH` and `VK_LOADER_LAYERS_ENABLE=VK_LAYER_A733_count`)
+and `packages/mesa-ubuntu/diag/ioshim.c`. `mpv --vo=gpu --hwdec=no`, 1080p 24 fps, library `6e92dd03`.
+
+| Guide recommendation | What the stack does | Status |
+|---|---|---|
+| Use `mediump`/FP16: dedicated FP16 SOP pipeline, about twice the throughput, fewer registers (shaders, register pressure, Golden Rules) | The driver reports `shaderFloat16`, `shaderInt16`, `storageBuffer16BitAccess` all false (`pvr_physical_device.c:289,305,321`, confirmed by `vulkaninfo` on the board). mpv runs desktop GL 3.3 core where `mediump` does not exist, so every shader is FP32 | NOT FOLLOWED by any layer; matches open item P1 |
+| No unnecessary synchronisation, no readback mid-frame | mpv waits on syncobjs about 0.9 s per second; part of the submissions come from mpv's own GPU timers (below) | not followed |
+| Performance counters and timers must stay out of the hot path (Golden Rules: profile, but do not force sync) | With GL 3.3 visible, mpv issues per second 56-70 `vkCmdWriteTimestamp`, 56-70 `vkCmdResetQueryPool`, 36-45 `vkCmdCopyQueryPoolResults`, 28-35 `vkCmdCopyBuffer` and about 35-40 `vkQueueSubmit`. With `MESA_GL_VERSION_OVERRIDE=3.2` (hides GL 3.3 timer queries) all of those disappear: queries 0, `CopyBuffer` 0, submits 6, `PipelineBarrier` 12 instead of 70 | FACT: mpv's timers cost about 100 compute jobs and 30 submits per second |
+| ...but is that the bottleneck? | Same clip, 15 s, 360 frames: 292 dropped with timers, 289 without | FACT: NO. Removing the timers does not change the drops |
+| Few, cheap barriers | In mpv about 7 barriers per render (`PipelineBarrier` + `PipelineBarrier2`); `es2gears` has 6 per frame | not shown to matter |
+| Render in series to FBOs, clear at the start (load op CLEAR/DONT_CARE) | One `vkCmdBeginRendering` and about one draw per video frame in mpv, so the pass structure is minimal; the load/store ops themselves were not captured | partly checked |
+| Upload through transfer tasks | 12-15 `CopyBufferToImage` per second (video planes) | as the guide describes |
+| Warm-up of uploaded textures | not examined | UNKNOWN |
+
+Result: the stack ignores the guide's biggest shader recommendation (FP16), and mpv adds avoidable timer work, but the measured
+drop count does not move when the timers are removed. The cost model of `notes/GPU-PERF-PLAN.md` (ALU groups per shader) is the
+remaining candidate; FP16 is the guide's own answer to it.
