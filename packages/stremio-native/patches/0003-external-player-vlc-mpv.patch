@@ -1,0 +1,574 @@
+diff --git a/app/src/callbacks.rs b/app/src/callbacks.rs
+index 8b73068..45f80f1 100644
+--- a/app/src/callbacks.rs
++++ b/app/src/callbacks.rs
+@@ -108,10 +108,20 @@ pub fn setup_ui_callbacks(
+             let ui_weak = ui_weak.clone();
+             let runtime = runtime.clone();
+             let navigation = navigation.clone();
++            let hand_over_bridge = native_playback_bridge.clone();
+             tokio::spawn(async move {
+                 // Debrid unrestriction only happens after this explicit click.
+                 // Any provider failure leaves the original source untouched.
+                 let selected = crate::integrations::resolve_explicit_selection(selected).await;
++                // "Play in external player" set to VLC or MPV: the stream still loads in the built-in
++                // player first (that is what loads it in Stremio's core); it is then handed over below.
++                let hand_over = runtime.model().ok().is_some_and(|model| {
++                    crate::external_player::ExternalPlayer::from_setting(
++                        model.ctx.profile.settings.player_type.as_deref(),
++                    )
++                    .is_some()
++                });
++                let hand_over_ui = ui_weak.clone();
+                 let _ = slint::invoke_from_event_loop(move || {
+                     if let Some(ui) = ui_weak.upgrade() {
+                         let detail_title = ui.get_detail_title().to_string();
+@@ -181,6 +191,18 @@ pub fn setup_ui_callbacks(
+                         action: Action::Load(ActionLoad::Player(Box::new(selected))),
+                     });
+                 });
++                if hand_over && let Some(bridge) = hand_over_bridge {
++                    // Wait (at most 30 s) until the built-in player has resolved the stream URL.
++                    for _ in 0..300 {
++                        if bridge.current_url().is_some() {
++                            break;
++                        }
++                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
++                    }
++                    if bridge.current_url().is_some() {
++                        let _ = hand_over_ui.upgrade_in_event_loop(|ui| ui.invoke_player_open_external_player());
++                    }
++                }
+             });
+         }
+     });
+diff --git a/app/src/external_player.rs b/app/src/external_player.rs
+new file mode 100644
+index 0000000..95e370d
+--- /dev/null
++++ b/app/src/external_player.rs
+@@ -0,0 +1,334 @@
++//! Hands a stream to an external video player (VLC or mpv) on Linux.
++//!
++//! `stremio-core` builds a player-specific link for "VLC"/"MPV" only on iOS, Android and macOS
++//! (`deep_links::OpenPlayerLink`); on Linux nothing is generated, so the "Play in external player"
++//! setting had no effect there. This module starts the player program directly with the stream URL.
++//!
++//! For mpv it also opens mpv's JSON IPC socket and reports the playback position, pause state and
++//! end of file as [`Progress`], so the caller can feed them to Stremio (library progress, "continue
++//! watching"). VLC has no equivalent socket in a default install, so it reports nothing.
++
++use std::io::{self, BufRead, BufReader, Write};
++use std::os::unix::net::UnixStream;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::time::{Duration, Instant};
++
++/// What the built-in player would apply on its own: the profile's languages and the subtitle files
++/// Stremio's addons offered for the stream. Without these an external player shows no subtitles.
++#[derive(Clone, Debug, Default)]
++pub struct Preferences {
++    pub audio_language: Option<String>,
++    pub subtitles_language: Option<String>,
++    pub subtitle_urls: Vec<String>,
++}
++
++/// Everything `launch` needs besides the player and the URL.
++#[derive(Clone, Debug, Default)]
++pub struct LaunchOptions {
++    pub title: String,
++    pub preferences: Preferences,
++    /// Position to start from, in seconds (the resume point Stremio has saved).
++    pub start_at: Option<f64>,
++}
++
++/// Playback state reported by the external player, in the units the built-in player uses.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum Progress {
++    Time { time: u64, duration: u64 },
++    Paused(bool),
++    Ended,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum ExternalPlayer {
++    Vlc,
++    Mpv,
++}
++
++impl ExternalPlayer {
++    /// Maps the profile's `player_type` setting ("VLC", "MPV", ...) to a player this module can start.
++    pub fn from_setting(value: Option<&str>) -> Option<Self> {
++        let value = value?.trim();
++        if value.eq_ignore_ascii_case("vlc") {
++            Some(Self::Vlc)
++        } else if value.eq_ignore_ascii_case("mpv") {
++            Some(Self::Mpv)
++        } else {
++            None
++        }
++    }
++
++    /// The first of mpv and VLC found on `PATH`: what a bare "open in external player" request
++    /// uses when the profile has no player chosen, instead of falling back to a web browser.
++    pub fn first_installed() -> Option<Self> {
++        [Self::Mpv, Self::Vlc].into_iter().find(|player| player.is_installed())
++    }
++
++    fn is_installed(self) -> bool {
++        std::env::var_os("PATH").is_some_and(|paths| {
++            std::env::split_paths(&paths).any(|dir| dir.join(self.program()).is_file())
++        })
++    }
++
++    pub fn program(self) -> &'static str {
++        match self {
++            Self::Vlc => "vlc",
++            Self::Mpv => "mpv",
++        }
++    }
++
++    /// Arguments that precede the stream URL. VLC closes itself when the stream ends.
++    fn arguments(self, options: &LaunchOptions, ipc_socket: Option<&Path>) -> Vec<String> {
++        let language = |value: &Option<String>| {
++            value.as_deref().filter(|v| !v.is_empty()).map(str::to_owned)
++        };
++        let preferences = &options.preferences;
++        match self {
++            Self::Vlc => {
++                let mut args = vec![
++                    "--play-and-exit".to_owned(),
++                    "--fullscreen".to_owned(),
++                    format!("--video-title={}", options.title),
++                ];
++                if let Some(start) = options.start_at.filter(|s| *s > 0.0) {
++                    args.push(format!("--start-time={start:.0}"));
++                }
++                if let Some(lang) = language(&preferences.audio_language) {
++                    args.push(format!("--audio-language={lang}"));
++                }
++                if let Some(lang) = language(&preferences.subtitles_language) {
++                    args.push(format!("--sub-language={lang}"));
++                }
++                args.push("--".into());
++                args
++            }
++            Self::Mpv => {
++                let mut args = mpv_video_arguments();
++                args.push("--fullscreen".into());
++                args.push(format!("--force-media-title={}", options.title));
++                if let Some(start) = options.start_at.filter(|s| *s > 0.0) {
++                    args.push(format!("--start={start:.0}"));
++                }
++                if let Some(lang) = language(&preferences.audio_language) {
++                    args.push(format!("--alang={lang}"));
++                }
++                if let Some(lang) = language(&preferences.subtitles_language) {
++                    args.push(format!("--slang={lang}"));
++                }
++                args.push("--sid=auto".into());
++                for url in &preferences.subtitle_urls {
++                    args.push(format!("--sub-file={url}"));
++                }
++                if let Some(socket) = ipc_socket {
++                    args.push(format!("--input-ipc-server={}", socket.display()));
++                }
++                args.push("--".into());
++                args
++            }
++        }
++    }
++}
++
++/// Video output and decoder options for the external mpv. The A733 default hands the Cedar decoder's
++/// DRM_PRIME frames straight to the Wayland compositor (`vo=dmabuf-wayland`, no GL pass in mpv); a
++/// plain mpv would render through GL/zink, which loses most frames on this GPU. Set
++/// `STREMIO_MPV_ARGS` (space separated) to replace these defaults, e.g. to an empty string to use
++/// only the user's own `mpv.conf`.
++fn mpv_video_arguments() -> Vec<String> {
++    match std::env::var("STREMIO_MPV_ARGS") {
++        Ok(custom) => custom.split_whitespace().map(str::to_owned).collect(),
++        Err(_) => vec!["--vo=dmabuf-wayland".into(), "--hwdec=drm_prime".into()],
++    }
++}
++
++fn ipc_socket_path() -> PathBuf {
++    let dir = std::env::var_os("XDG_RUNTIME_DIR")
++        .map(PathBuf::from)
++        .unwrap_or_else(std::env::temp_dir);
++    dir.join(format!("stremio-native-mpv-{}.sock", std::process::id()))
++}
++
++/// Starts `player` on `url` without waiting for it.
++///
++/// * `on_progress` receives mpv's position, pause state and end of file (mpv only).
++/// * `on_exit` runs once the player has exited (used to bring the Stremio window back and to let
++///   Stremio finish the playback session).
++pub fn launch(
++    player: ExternalPlayer,
++    url: &str,
++    options: &LaunchOptions,
++    on_progress: impl Fn(Progress) + Send + 'static,
++    on_exit: impl FnOnce() + Send + 'static,
++) -> io::Result<()> {
++    let program = player.program();
++    let socket = (player == ExternalPlayer::Mpv).then(ipc_socket_path);
++    if let Some(socket) = &socket {
++        let _ = std::fs::remove_file(socket);
++    }
++    let mut command = player_command(program);
++    let mut child = command
++        .args(player.arguments(options, socket.as_deref()))
++        .arg(url)
++        .stdin(Stdio::null())
++        .spawn()?;
++    tracing::info!(program, pid = child.id(), "external player started");
++    if let Some(socket) = socket.clone() {
++        std::thread::spawn(move || follow_mpv(&socket, on_progress));
++    }
++    std::thread::spawn(move || {
++        match child.wait() {
++            Ok(status) => tracing::info!(program, %status, "external player exited"),
++            Err(error) => tracing::warn!(program, %error, "could not wait for the external player"),
++        }
++        if let Some(socket) = socket {
++            let _ = std::fs::remove_file(socket);
++        }
++        on_exit();
++    });
++    Ok(())
++}
++
++/// The command that starts `program`. Through `setpriv --pdeathsig TERM` the kernel ends the player
++/// when Stremio itself ends (closed window, quit or crash), so a player cannot outlive the app that
++/// owns its playback session. Without `setpriv` the player is started directly.
++fn player_command(program: &str) -> Command {
++    let has_setpriv = std::env::var_os("PATH").is_some_and(|paths| {
++        std::env::split_paths(&paths).any(|dir| dir.join("setpriv").is_file())
++    });
++    if has_setpriv {
++        let mut command = Command::new("setpriv");
++        command.args(["--pdeathsig", "TERM", "--", program]);
++        command
++    } else {
++        Command::new(program)
++    }
++}
++
++/// Reads mpv's JSON IPC until it closes: the position is forwarded at most once per second.
++fn follow_mpv(socket: &Path, on_progress: impl Fn(Progress)) {
++    let deadline = Instant::now() + Duration::from_secs(20);
++    let stream = loop {
++        match UnixStream::connect(socket) {
++            Ok(stream) => break stream,
++            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
++            Err(error) => {
++                tracing::warn!(%error, "could not connect to the mpv IPC socket; progress is not reported");
++                return;
++            }
++        }
++    };
++    let Ok(mut writer) = stream.try_clone() else {
++        return;
++    };
++    for (id, property) in [(1, "time-pos"), (2, "duration"), (3, "pause"), (4, "eof-reached")] {
++        let command = format!("{{\"command\":[\"observe_property\",{id},\"{property}\"]}}\n");
++        if writer.write_all(command.as_bytes()).is_err() {
++            return;
++        }
++    }
++    let mut duration = 0u64;
++    let mut last_sent: Option<Instant> = None;
++    for line in BufReader::new(stream).lines() {
++        let Ok(line) = line else { break };
++        let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) else {
++            continue;
++        };
++        if event["event"] != "property-change" {
++            continue;
++        }
++        let data = &event["data"];
++        match event["name"].as_str() {
++            Some("duration") => duration = data.as_f64().unwrap_or(0.0).max(0.0) as u64,
++            Some("time-pos") => {
++                if let Some(time) = data.as_f64()
++                    && last_sent.is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
++                {
++                    last_sent = Some(Instant::now());
++                    on_progress(Progress::Time {
++                        time: time.max(0.0) as u64,
++                        duration,
++                    });
++                }
++            }
++            Some("pause") => {
++                if let Some(paused) = data.as_bool() {
++                    on_progress(Progress::Paused(paused));
++                }
++            }
++            Some("eof-reached") => {
++                if data.as_bool() == Some(true) {
++                    on_progress(Progress::Ended);
++                }
++            }
++            _ => {}
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn options() -> LaunchOptions {
++        LaunchOptions {
++            title: "A title".into(),
++            ..Default::default()
++        }
++    }
++
++    #[test]
++    fn setting_values_map_to_players_ignoring_case() {
++        assert_eq!(ExternalPlayer::from_setting(Some("VLC")), Some(ExternalPlayer::Vlc));
++        assert_eq!(ExternalPlayer::from_setting(Some(" mpv ")), Some(ExternalPlayer::Mpv));
++        assert_eq!(ExternalPlayer::from_setting(Some("IINA")), None);
++        assert_eq!(ExternalPlayer::from_setting(Some("")), None);
++        assert_eq!(ExternalPlayer::from_setting(None), None);
++    }
++
++    #[test]
++    fn both_players_start_in_fullscreen() {
++        for player in [ExternalPlayer::Vlc, ExternalPlayer::Mpv] {
++            let args = player.arguments(&options(), None);
++            assert!(args.contains(&"--fullscreen".to_owned()), "{player:?}");
++        }
++    }
++
++    #[test]
++    fn mpv_defaults_use_dmabuf_wayland() {
++        let args = ExternalPlayer::Mpv.arguments(&options(), None);
++        assert!(args.contains(&"--vo=dmabuf-wayland".to_owned()));
++        assert!(args.contains(&"--hwdec=drm_prime".to_owned()));
++    }
++
++    #[test]
++    fn languages_subtitles_start_and_socket_reach_mpv() {
++        let options = LaunchOptions {
++            title: "t".into(),
++            preferences: Preferences {
++                audio_language: Some("por".into()),
++                subtitles_language: Some("eng".into()),
++                subtitle_urls: vec!["https://example.test/a.srt".into()],
++            },
++            start_at: Some(334.4),
++        };
++        let args = ExternalPlayer::Mpv.arguments(&options, Some(Path::new("/run/x.sock")));
++        for expected in [
++            "--alang=por",
++            "--slang=eng",
++            "--sub-file=https://example.test/a.srt",
++            "--start=334",
++            "--input-ipc-server=/run/x.sock",
++        ] {
++            assert!(args.contains(&expected.to_owned()), "missing {expected}");
++        }
++    }
++
++    #[test]
++    fn url_goes_after_the_option_terminator() {
++        for player in [ExternalPlayer::Vlc, ExternalPlayer::Mpv] {
++            let args = player.arguments(&options(), None);
++            assert_eq!(args.last().map(String::as_str), Some("--"));
++        }
++    }
++}
+diff --git a/app/src/main.rs b/app/src/main.rs
+index 9f80a8b..5dcda6f 100644
+--- a/app/src/main.rs
++++ b/app/src/main.rs
+@@ -84,6 +84,7 @@ mod window_style;
+ mod app_model;
+ mod callbacks;
+ mod discord;
++mod external_player;
+ mod event_loop;
+ mod logger;
+ mod navigation;
+diff --git a/app/src/mpv_integration.rs b/app/src/mpv_integration.rs
+index 045b0fd..ed57498 100644
+--- a/app/src/mpv_integration.rs
++++ b/app/src/mpv_integration.rs
+@@ -48,6 +48,12 @@ use core_env::DesktopEnv;
+ 
+ const PLAYER_DEVICE: &str = "libmpv";
+ 
++/// Set while an external player (mpv/VLC) owns playback. The core keeps the stream loaded so it can
++/// record the external player's progress; without this flag `sync_player` would see that loaded
++/// stream and start decoding it again in the built-in player, behind the external window.
++/// (A global, because `unload_player` recreates the session state.)
++static EXTERNAL_PLAYER_ACTIVE: AtomicBool = AtomicBool::new(false);
++
+ type SharedPlaybackState = Arc<RwLock<Arc<PlaybackState>>>;
+ type SharedShaderCoordinator = Arc<Mutex<crate::shaders::ShaderCoordinator>>;
+ 
+@@ -1516,7 +1522,7 @@ impl NativePlaybackBridge {
+         // Per-model-update while the player is visible, so it is a `debug_span!`
+         // for the same reason as the event loop's spans.
+         let _span = tracing::debug_span!("sync_player").entered();
+-        if !navigation.is_player_visible() {
++        if !navigation.is_player_visible() || EXTERNAL_PLAYER_ACTIVE.load(Ordering::Acquire) {
+             return;
+         }
+         let route_revision = navigation.snapshot().revision;
+@@ -2181,14 +2187,137 @@ impl NativePlaybackBridge {
+ 
+         ui.on_player_open_external_player({
+             let session = self.session.clone();
++            let core = core.clone();
++            let weak = ui.as_weak();
++            let controller = self.controller.clone();
++            let statistics_poll = self.statistics_poll.clone();
++            let media_session = self.media_session.clone();
++            let navigation = navigation.clone();
+             move || {
+                 let url = lock_session(&session).url.clone();
+                 let Some(url) = url else {
+                     tracing::warn!("cannot open an external player before a stream is loaded");
+                     return;
+                 };
+-                if let Err(error) = open::that(&url) {
+-                    tracing::error!(%error, %url, "failed to open stream in an external player");
++                // The profile's "Play in external player" choice (VLC / MPV) wins over the desktop's
++                // default handler, which would open the stream URL in a web browser.
++                let (configured, audio_language, subtitles_language, resume_at) = core
++                    .model()
++                    .ok()
++                    .map(|model| {
++                        let settings = &model.ctx.profile.settings;
++                        (
++                            crate::external_player::ExternalPlayer::from_setting(
++                                settings.player_type.as_deref(),
++                            ),
++                            settings.audio_language.clone(),
++                            settings.subtitles_language.clone(),
++                            resume_time(&model.player),
++                        )
++                    })
++                    .unwrap_or_default();
++                let (subtitle_urls, played_secs): (Vec<String>, u64) = {
++                    let current = lock_session(&session);
++                    (current.loaded_subtitle_urls.iter().cloned().collect(), current.last_time)
++                };
++                tracing::info!(
++                    configured = configured.map(|player| player.program()),
++                    "player: open in external player requested"
++                );
++                let configured = configured.or_else(crate::external_player::ExternalPlayer::first_installed);
++                let Some(player) = configured else {
++                    if let Err(error) = open::that(&url) {
++                        tracing::error!(%error, %url, "failed to open stream in an external player");
++                    }
++                    return;
++                };
++                let title = weak
++                    .upgrade()
++                    .map(|ui| ui.get_player_title().to_string())
++                    .filter(|title| !title.is_empty())
++                    .unwrap_or_else(|| "Stremio".to_owned());
++                // Continue where the built-in player was; at the very start, where Stremio saved it.
++                let start_at = if played_secs > 0 { Some(played_secs as f64) } else { resume_at };
++                let options = crate::external_player::LaunchOptions {
++                    title,
++                    preferences: crate::external_player::Preferences {
++                        audio_language,
++                        subtitles_language,
++                        subtitle_urls,
++                    },
++                    start_at,
++                };
++                // The core keeps the stream loaded while the external player runs: that is how Stremio
++                // records the progress it receives below. It is unloaded when the player exits.
++                let progress_core = core.clone();
++                let exit_core = core.clone();
++                let exit_session = session.clone();
++                EXTERNAL_PLAYER_ACTIVE.store(true, Ordering::Release);
++                let launched = crate::external_player::launch(
++                    player,
++                    &url,
++                    &options,
++                    move |progress| match progress {
++                        crate::external_player::Progress::Time { time, duration } => dispatch_player(
++                            &progress_core,
++                            ActionPlayer::TimeChanged {
++                                time,
++                                duration,
++                                device: PLAYER_DEVICE.to_owned(),
++                            },
++                        ),
++                        crate::external_player::Progress::Paused(paused) => {
++                            dispatch_player(&progress_core, ActionPlayer::PausedChanged { paused })
++                        }
++                        crate::external_player::Progress::Ended => {
++                            dispatch_player(&progress_core, ActionPlayer::Ended)
++                        }
++                    },
++                    move || {
++                        EXTERNAL_PLAYER_ACTIVE.store(false, Ordering::Release);
++                        lock_session(&exit_session).url = None;
++                        exit_core.dispatch(RuntimeAction {
++                            field: Some(AppModelField::Player),
++                            action: Action::Unload,
++                        });
++                    },
++                );
++                match launched {
++                    Ok(()) => {
++                        // Hand over: stop the built-in decoder and renderer and leave the player screen.
++                        // The window is not minimized: Wayland has no "unminimize" request, so Stremio
++                        // could not come back; the fullscreen external player covers it instead.
++                        // Forget the source first: the built-in player's automatic recovery reloads
++                        // "the same source" one second after an unexpected end, and our `Stop` is one.
++                        {
++                            let mut current = lock_session(&session);
++                            current.url = None;
++                            if let Some(task) = current.recovery_task.take() {
++                                task.abort();
++                            }
++                        }
++                        log_command(controller.send(PlaybackCommand::Stop));
++                        cancel_statistics_poll(&statistics_poll);
++                        media_session.clear();
++                        if let Some(ui) = weak.upgrade() {
++                            navigation.dispatch_and_project(&ui, NavigationIntent::Back);
++                            ui.invoke_close_player_menus();
++                            set_player_cursor_hidden(&ui, false);
++                            ui.set_player_loading(false);
++                            ui.set_player_buffering(false);
++                            ui.set_player_has_video_frame(false);
++                            ui.set_player_video_frame(slint::Image::default());
++                            clear_player_episode_selector(&ui);
++                            if ui.window().is_fullscreen() {
++                                ui.window().set_fullscreen(false);
++                                ui.set_is_fullscreen(false);
++                            }
++                        }
++                    }
++                    Err(error) => {
++                        EXTERNAL_PLAYER_ACTIVE.store(false, Ordering::Release);
++                        tracing::error!(%error, program = player.program(), "failed to start the external player");
++                    }
+                 }
+             }
+         });
+@@ -2831,6 +2960,11 @@ impl NativePlaybackBridge {
+ 
+     /// Preserve same-media playback state across an explicit in-player source
+     /// change. The next resolved URL consumes this snapshot exactly once.
++    /// The stream URL of the current playback session, once the built-in player has resolved it.
++    pub fn current_url(&self) -> Option<String> {
++        lock_session(&self.session).url.clone()
++    }
++
+     pub fn prepare_stream_switch(&self) {
+         let state = read_state(&self.state).clone();
+         let mut session = lock_session(&self.session);
