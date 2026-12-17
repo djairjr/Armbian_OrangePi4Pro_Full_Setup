@@ -34,4 +34,17 @@ Result of 2026-12-17: `libvulkan_powervr_mesa.so` sha256 prefix `6e92dd032d359cd
 
 Copy to the board under `~/a733-work/`, back up the installed library as `.prev-zink-wayland`, install, check the sha256, reboot
 (gnome-shell keeps the old mapping until the session restarts). Validate with the graphical login on the TV and the frame counters
-of `docs/video-decoding.md` (mpv `vo=gpu`, `es2gears_wayland`). Not yet installed or tested (decision of 2026-12-17: tomorrow).
+of `docs/video-decoding.md` (mpv `vo=gpu`, `es2gears_wayland`). Installed and validated on 2026-12-17 (reboot, graphical login and mpv playback confirmed by the owner).
+
+## Measured effect (2026-12-17, one run each, same clip and scripts as before, counters only)
+
+| Test | Before (`87e19d6d`) | After (`6e92dd03`) |
+|---|---|---|
+| mpv `vo=gpu`, software, 360 frames dropped | 301 | 292 |
+| mpv `vo=gpu`, `profile=fast`, software | 260 | 231 |
+| mpv `vo=gpu`, `profile=fast`, Cedar | 242 | 200 |
+| `es2gears_wayland` | 16.5 FPS | 52.1 FPS |
+
+FACT: the gears rate tripled and the mpv drops fell by 3-17%; no `Job timeout` or `FW reset` in the kernel log during the runs.
+UNKNOWN: which of the three changes (0009, 0010, WSI part of 0001) causes each gain; mpv at 24 fps is still far from smooth on
+the GL path. Single runs, so small differences are within noise.
