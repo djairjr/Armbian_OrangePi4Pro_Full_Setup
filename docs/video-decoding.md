@@ -110,3 +110,20 @@ Measured on the board with mpv's own counters (`frame-drop-count`, `decoder-fram
 - `vo=gpu` over native Vulkan (`--gpu-api=vulkan`) fails with `Failed (re)creating swapchain!` and is not a valid
   measurement (open question).
 - Method: a patched stremio-native logs these counters once per second (`A733 playback stats`, `A733 render timing`).
+
+### Follow-up measurements, same day (2026-12-17)
+
+- Wayland protocol trace (`WAYLAND_DEBUG=1`): the client waits for the compositor's frame callback before each commit.
+  `es2gears_wayland` (tiny window) commits every 60 ms (16.5 FPS); mpv `vo=gpu` 1080p commits every 280 ms (3.6 Hz).
+- `MESA_VK_WSI_DEBUG=nowlts` (disables the Wayland commit-timing path described in the earlier WSI notes): no effect
+  (mpv 240 of 288 dropped in both runs; `es2gears` 16.5 vs 16.6 FPS). `MESA_VK_WSI_PRESENT_MODE=immediate|mailbox`,
+  `vblank_mode=0`: no effect (301 of 360 dropped in every variant).
+- Kernel log in the test windows: no `Job timeout` (the A1 resets are a separate, open problem and did not coincide).
+- mpv shader weight, 360 frames: default 301 dropped, `profile=fast` 260, `profile=fast` with Cedar 242. Even the lightest
+  profile shows only ~7-8 frames/s, so a per-frame floor of the GL-on-zink Wayland path remains (UNKNOWN origin).
+- Earlier project measurements (`notes/GPU-PERF-PLAN.md` 13.13-13.15, `notes/GPU-STACK-DIAGNOSIS.md`) already put the
+  cost of mpv GL on zink in the shader ALU groups and a ~40 ms gnome-shell job per frame; the fbfetch removal documented
+  there (dropped 170 -> 156) is not present in `scratch-ts-mesa` or `mesa-a18` and is a documented deviation from the
+  spec, so it was not re-applied without the owner's decision.
+- Native Vulkan (`--vo=gpu --gpu-api=vulkan`) fails today with `Failed (re)creating swapchain!`; the same symptom is in
+  `notes/GPU-PERF-PLAN.md` (`CreateSwapchainKHR = VK_ERROR_OUT_OF_HOST_MEMORY`, works with `MESA_VK_WSI_DEBUG=buffer`).
