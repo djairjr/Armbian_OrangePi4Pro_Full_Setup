@@ -176,3 +176,25 @@ UNKNOWN: which part of the per-pixel cost it is. Candidates not yet separated: t
 submits (1 geometry : 2 fragment jobs per render), the load/store of the render target between passes, a final
 blit or copy at the swapchain. Next experiment: a minimal program (decoder to EGLImage to textured quad, no mpv)
 that times each stage.
+
+### glpass: the GL cost per full-screen pass, without mpv (2026-12-17)
+
+`packages/mesa-ubuntu/diag/glpass/` (EGL/GLES3 on Wayland, fullscreen 1920x1080, vsync on, zink on the PowerVR
+driver `6e92dd03`, one run each). It draws nothing but the listed work per frame.
+
+| Mode | ms per frame |
+|---|---|
+| `clear` (clear the window buffer and swap) | 30.9 |
+| `quad` (one textured full-window quad) | 51.3 |
+| `fbo8` (quad into an RGBA8 target, then that target to the window) | 71.6 |
+| `fbo16` (the same with RGBA16F) | 72.7 |
+| `fbo16x3` (three FBO passes, then the window pass) | 118.1 |
+| no vsync: `clear` / `quad` / `fbo16` | 29.8 / 47.1 / 69.7 |
+
+FACTS: swapping a cleared fullscreen window already costs about 30 ms; every further full-screen pass with a
+trivial shader adds about 20 ms (roughly 10 ms per Mpx, a small fraction of what the GPU should do); vsync does
+not matter. mpv `vo=gpu` fullscreen does at least the window pass plus the FBO passes, which matches its 96 ms
+per frame. A frame budget of 41.7 ms fits only about one full-screen pass on this stack today.
+UNKNOWN: why a trivial pass costs 20 ms. Candidates: load/store of the whole target per render, the
+partial-render job, or the layout of the window buffer. Next: vary the pass (no load, scissor, smaller target) in
+glpass, and read the jobs the driver emits for it.
