@@ -1,0 +1,130 @@
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+index 36a8fbe..3c757be 100644
+--- a/.cargo/config.toml
++++ b/.cargo/config.toml
+@@ -19,7 +19,8 @@ profile-rustflags = true
+ rustflags = ["-Zthreads=4"]
+ 
+ [profile.release]
+-rustflags = ["-Zthreads=4"]
++# A733 build: -Zthreads=4 removed (stremio-native/stremio-native#59: nondeterministic rustc SIGSEGV; here it also pushed rustc past the 8 GB container cap).
++rustflags = []
+ 
+ [target.'cfg(all(target_arch = "x86_64", windows, target_env = "msvc"))']
+ # Match the pinned MPV x86-64-v3 baseline. Rust and native libraries use the
+diff --git a/app/src/mpv_integration.rs b/app/src/mpv_integration.rs
+index 68c9b84..045b0fd 100644
+--- a/app/src/mpv_integration.rs
++++ b/app/src/mpv_integration.rs
+@@ -4428,7 +4428,9 @@ fn install_renderer(
+                     }
+                     let size = ui.window().size();
+                     if let Some(context) = context.as_mut() {
++                        let render_started = Instant::now();
+                         let render_result = context.render();
++                        log_render_timing(render_started.elapsed(), &render_result);
+                         if let Some(code) = context.take_gl_error() {
+                             tracing::error!(
+                                 code = format_args!("{code:#x}"),
+@@ -5153,3 +5155,29 @@ mod player_title_tests {
+         assert_eq!(title, Some("The Mandalorian".to_string()));
+     }
+ }
++
++
++/// A733 diagnostics: per-second summary of how long `render()` takes and how often it produces a frame.
++fn log_render_timing<T, E>(elapsed: Duration, result: &Result<T, E>) {
++    use std::sync::Mutex;
++    static STATE: Mutex<(Option<Instant>, u64, u64, u64, u64)> = Mutex::new((None, 0, 0, 0, 0));
++    let micros = elapsed.as_micros() as u64;
++    let mut st = STATE.lock().unwrap();
++    let start = *st.0.get_or_insert_with(Instant::now);
++    st.1 += 1; // calls
++    st.2 += micros; // total
++    st.3 = st.3.max(micros); // max
++    if result.is_ok() && micros > 2000 {
++        st.4 += 1; // calls slower than 2 ms
++    }
++    if start.elapsed() >= Duration::from_secs(1) {
++        tracing::info!(
++            render_calls = st.1,
++            render_avg_us = st.2 / st.1.max(1),
++            render_max_us = st.3,
++            render_over_2ms = st.4,
++            "A733 render timing"
++        );
++        *st = (Some(Instant::now()), 0, 0, 0, 0);
++    }
++}
+diff --git a/playback-mpv/src/actor.rs b/playback-mpv/src/actor.rs
+index 6c71f6f..cf32c9b 100644
+--- a/playback-mpv/src/actor.rs
++++ b/playback-mpv/src/actor.rs
+@@ -612,7 +612,10 @@ fn hardware_decoding_option(enabled: bool) -> &'static str {
+     }
+     #[cfg(not(target_os = "windows"))]
+     {
+-        "auto-copy"
++        // A733 board: the Cedar decoder hands out DRM_PRIME frames, which the
++        // generic "auto-copy" list of mpv does not include. Try it first and keep
++        // auto-copy as the fallback for every other Linux machine.
++        "drm_prime,auto-copy"
+     }
+ }
+ 
+@@ -1184,6 +1187,11 @@ fn observe_properties(client: &MpvClient) -> Result<(), MpvError> {
+         (21, "chapter-list", FORMAT_NODE),
+         (22, "video-params/primaries", FORMAT_STRING),
+         (23, "video-params/gamma", FORMAT_STRING),
++        // A733 diagnostics: where frames are lost (VO, decoder, late presentation) and the real output rate.
++        (101, "frame-drop-count", FORMAT_INT64),
++        (102, "decoder-frame-drop-count", FORMAT_INT64),
++        (103, "vo-delayed-frame-count", FORMAT_INT64),
++        (104, "estimated-vf-fps", FORMAT_DOUBLE),
+     ];
+     for (id, name, format) in properties {
+         client.observe(id, name, format)?;
+@@ -1696,6 +1704,34 @@ enum PropertyUpdate {
+     Hdr,
+ }
+ 
++/// A733 diagnostics: keep the latest value of each counter and log all of them at most once per second.
++fn log_playback_stats(name: &str, property: &MpvEventProperty) {
++    use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
++    static VO_DROPS: AtomicI64 = AtomicI64::new(0);
++    static DEC_DROPS: AtomicI64 = AtomicI64::new(0);
++    static DELAYED: AtomicI64 = AtomicI64::new(0);
++    static FPS_X100: AtomicI64 = AtomicI64::new(0);
++    static LAST_LOG_MS: AtomicU64 = AtomicU64::new(0);
++    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++    match name {
++        "frame-drop-count" => VO_DROPS.store(property_int64(property).unwrap_or(0), Relaxed),
++        "decoder-frame-drop-count" => DEC_DROPS.store(property_int64(property).unwrap_or(0), Relaxed),
++        "vo-delayed-frame-count" => DELAYED.store(property_int64(property).unwrap_or(0), Relaxed),
++        _ => FPS_X100.store((property_double(property).unwrap_or(0.0) * 100.0) as i64, Relaxed),
++    }
++    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
++    if now.saturating_sub(LAST_LOG_MS.load(Relaxed)) >= 1000 {
++        LAST_LOG_MS.store(now, Relaxed);
++        tracing::info!(
++            vo_drops = VO_DROPS.load(Relaxed),
++            decoder_drops = DEC_DROPS.load(Relaxed),
++            vo_delayed = DELAYED.load(Relaxed),
++            output_fps = FPS_X100.load(Relaxed) as f64 / 100.0,
++            "A733 playback stats"
++        );
++    }
++}
++
+ fn update_property(event: &MpvEvent, state: &mut PlaybackState) -> PropertyUpdate {
+     if event.data.is_null() {
+         return PropertyUpdate::StateOnly;
+@@ -1743,6 +1779,8 @@ fn update_property(event: &MpvEvent, state: &mut PlaybackState) -> PropertyUpdat
+         "video-format" => state.video_format = property_string(property),
+         "audio-codec-name" => state.audio_format = property_string(property),
+         "hwdec-current" => state.hardware_decoder = property_string(property),
++        "frame-drop-count" | "decoder-frame-drop-count" | "vo-delayed-frame-count"
++        | "estimated-vf-fps" => log_playback_stats(name.as_ref(), property),
+         "cache-buffering-state" => {
+             state.cache_buffering_percent = property_int64(property)
+                 .map(|percent| percent as f64)
