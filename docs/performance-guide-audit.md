@@ -53,3 +53,20 @@ and `packages/mesa-ubuntu/diag/ioshim.c`. `mpv --vo=gpu --hwdec=no`, 1080p 24 fp
 Result: the stack ignores the guide's biggest shader recommendation (FP16), and mpv adds avoidable timer work, but the measured
 drop count does not move when the timers are removed. The cost model of `notes/GPU-PERF-PLAN.md` (ALU groups per shader) is the
 remaining candidate; FP16 is the guide's own answer to it.
+
+## FP16 feasibility for the mpv GL path (2026-12-17)
+
+- FACT: the 79-patch series of the earlier Armbian image already contains float16 work: `0076` (float16 arithmetic through 32 bits),
+  `0077` (16-bit I/O), `0078` (advertises `shaderFloat16`, `shaderInt8`, `shaderInt16`, 8/16-bit storage; CTS 7066 Pass, 0 Fail in
+  the float16/int8/int16/storage groups) and `0079` (real `f16sop` group for add, sub, mul, mad behind `PVR_F16SOP=1`; 46 of 50
+  shaders bit-identical to the 32-bit path, 4 differ by one ulp). None of them is in the tree behind the Ubuntu board's library.
+  Open problem recorded in `0078`: 114 kernel job timeouts in the graphics float16 arithmetic fragment tests, cause not established.
+- FACT: `0076` computes float16 through 32 bits, so it brings the feature but no speed. Only `0079` uses the FP16 pipeline the guide
+  talks about, and only for four operations.
+- FACT (measured with `MESA_GLSL=dump` on the board, `mpv --opengl-es=yes`, 4 s): the mpv shaders declare 130 variables `highp` and
+  36 `mediump`, and every `mediump` one is a `sampler2D`. mpv does its colour arithmetic in highp on purpose. With the default
+  desktop GL 3.3 core context there are no precision qualifiers at all.
+- Result (FACT for mpv's shaders, INFERENCE for the consequence): even with FP16 fully implemented, mpv's shader ALU work would
+  stay FP32, so FP16 cannot reduce the mpv frame cost. The guide's FP16 advice would help applications that write `mediump` shaders,
+  not this player. The remaining lever for mpv is the number of instruction groups our compiler produces for its shaders
+  (`notes/GPU-PERF-PLAN.md` 13.13: about 3.7-4 times the vendor compiler).
