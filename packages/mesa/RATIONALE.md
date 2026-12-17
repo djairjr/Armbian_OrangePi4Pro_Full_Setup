@@ -163,3 +163,28 @@ modified form) plus those 6 of ours.
 | 0077 | pco: 16-bit shader inputs and outputs in 32 bits (storageInputOutput16) | Every 16-bit input or output (vertex attribute, varying, fragment output, tessellation control/evaluation I/O) takes a 32-bit component of its own: the load is done in 32 bits and converted to 16 (f2f16 round to nearest even for floats, u2u for integers), and the store converts to 32 bits first. The pass runs after nir_lower_io in the regular pipeline and in the three tessellation stages built by... | no |
 | 0078 | pvr: advertise float16, int8, int16 and 8/16-bit storage | shaderFloat16, shaderInt8, shaderInt16, storageBuffer16BitAccess, uniformAndStorageBuffer16BitAccess, storagePushConstant16, storageInputOutput16, storageBuffer8BitAccess, uniformAndStorageBuffer8BitAccess, storagePushConstant8, and VK_KHR_16bit_storage, VK_KHR_8bit_storage, VK_KHR_shader_float16_int8: the set the vendor driver advertises on this GPU. | no |
 | 0079 | pco: f16sop for float16 add, sub, mul and mad (behind PVR_F16SOP=1) | The vendor compiler computes f2f16(op(f2f32(a), f2f32(b), ...)) with one f16sop group followed by a pck f16f16, instead of two unpacks, the 32-bit operation and a pack. This describes the 11-byte f16sop group in the ISA (selector table, jop/kop codes, flags read from the vendor assembler: 808 of 808 selector uses match), adds the f16sop op with its encode and group maps, and emits it for add, sub, rsub, mul and... | no |
+
+## Which patches affect OpenGL through Zink on Wayland (checked 2026-12-17)
+
+Method: the commit message and diff of all 79 patches were searched for zink, wayland, wsi, glamor, mutter, dma-buf; the
+Vulkan features that Zink asks for were read from `src/gallium/drivers/zink/zink_device_info.py` of Mesa 26.3.1.
+
+**A. The patch itself says it was made for Zink, Xorg/glamor or WSI (FACT, quoted from the commit):**
+
+| # | Effect | In the installed library |
+|---|---|---|
+| 0009 | Luanti on Zink: the Zink driver thread at 100% CPU in our driver; reuses the SPM scratch buffer, caches the compiled EOT program, keeps 16 retired suballocator blocks | no |
+| 0010 | Luanti on Zink at 2 FPS: a new kernel BO every four draws for spill/scratch memory; synthetic benchmark 20000 draws 1621 ms -> 46 ms per frame | no |
+| 0012 | GPU timestamp queries and calibrated timestamps: "Zink now exposes OpenGL 3.3" (timer query) | no (0011, 0015, 0065, the winsys half, are present) |
+| 0018 | Xorg glamor on Zink: SIGSEGV at the first draw (null descriptor bindings in a dynamic vertex-input variant) | no |
+| 0001 | Common Mesa WSI (`wsi_common.c`, `wsi_common_wayland.c`, `wsi_common_x11.c`, `wsi_common_display.c`) and `pvr_wsi.c`: `no_swapchain_storage`, STORAGE usage is not advertised for swapchain images, because libplacebo (mpv) asks for it and the swapchain creation fails | no |
+| 0007 | `dualSrcBlend`: Zink reads it (`zink_screen.c`) and Mesa then enables `GL_ARB_blend_func_extended`, which GL 3.3 requires (measured 2026-12-17: GL 3.2 -> 3.3) | yes |
+
+**B. Features of the series that Zink can consume (FACT that Zink requests them; the effect on speed is not measured):**
+0014 (`VK_EXT_pipeline_creation_cache_control`), 0016 (`VK_EXT_vertex_input_dynamic_state`), 0021 and 0068-0070
+(`VK_EXT_robustness2` nullDescriptor, robustImageAccess), 0022 (`fillModeNonSolid`), 0056-0059 (`VK_EXT_transform_feedback`,
+`VK_EXT_primitives_generated_query`), 0060-0064 (`pipelineStatisticsQuery`), 0074 (`VK_EXT_depth_clip_control`), 0037
+(`vertexPipelineStoresAndAtomics`), 0008 (`depthClamp`). None is installed except what is listed under A.
+
+**C. Not related to Zink on Wayland as far as the commit messages and Zink's own requirements show:** the tessellation chain
+(0028-0055, 0066: GL 4.0 and above), small types (0027, 0076-0079), 0005 (imports dma-buf BOs; the message does not name a client).
