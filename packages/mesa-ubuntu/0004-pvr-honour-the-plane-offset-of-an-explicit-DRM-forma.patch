@@ -1,0 +1,94 @@
+From 0a49987246f90a7bed19e7e4914793c1419ec5f5 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 16 Dec 2026 17:19:29 -0300
+Subject: [PATCH 4/8] pvr: honour the plane offset of an explicit DRM format
+ modifier layout
+
+pvr_pick_modifier() refused any VkImageDrmFormatModifierExplicitCreateInfoEXT
+whose first plane layout has a non-zero offset
+(VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT). A multi-plane dma-buf
+imported one plane at a time, such as an NV12 picture from the Allwinner Cedar
+decoder shared through mpv's drm_prime path, has the chroma plane at a non-zero
+offset inside the same buffer; the asserts then fail or, without them, the
+chroma image is bound at offset 0 and reads the luma plane (green or magenta
+picture).
+
+Keep the layout offset in struct pvr_image (explicit_plane_offset) and add it to
+memoryOffset in vkBindImageMemory2, so the image starts where the layout says.
+Rows still have to be a multiple of bpp * pbe_stride_align.
+---
+ src/imagination/vulkan/pvr_image.c | 17 ++++++++++++-----
+ src/imagination/vulkan/pvr_image.h |  5 +++++
+ 2 files changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index 654ba7761a0..516c48e5f5c 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -216,7 +216,8 @@ static unsigned get_pbe_stride_align(const struct pvr_device_info *dev_info);
+ 
+ static VkResult pvr_pick_modifier(const VkImageCreateInfo *pCreateInfo,
+                                   unsigned pbe_stride_align,
+-                                  uint64_t *modifier)
++                                  uint64_t *modifier,
++                                  VkDeviceSize *plane_offset)
+ {
+    const VkImageDrmFormatModifierListCreateInfoEXT *mod_list =
+          vk_find_struct_const(pCreateInfo->pNext,
+@@ -241,8 +242,10 @@ static VkResult pvr_pick_modifier(const VkImageCreateInfo *pCreateInfo,
+              explicit_mod->drmFormatModifierPlaneCount == 1);
+       *modifier = explicit_mod->drmFormatModifier;
+ 
+-      if (explicit_mod->pPlaneLayouts[0].offset != 0)
+-         return VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT;
++      /* The layout offset is where the image starts inside the bound memory
++       * (e.g. the chroma plane of an NV12 dma-buf imported one plane at a
++       * time); honoured when binding. */
++      *plane_offset = explicit_mod->pPlaneLayouts[0].offset;
+ 
+       if (explicit_mod->pPlaneLayouts[0].rowPitch %
+           (bpp * pbe_stride_align) != 0) {
+@@ -307,10 +310,13 @@ void pvr_image_init(struct pvr_device *device,
+    image->plane_count = vk_format_get_plane_count(image->vk.format);
+    image->alignment = device->pdevice->ws->page_size;
+ 
++   image->explicit_plane_offset = 0;
++
+    if (pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+       VkResult res = pvr_pick_modifier(pCreateInfo,
+                                        pbe_stride_align,
+-                                       &image->vk.drm_format_mod);
++                                       &image->vk.drm_format_mod,
++                                       &image->explicit_plane_offset);
+       if (res != VK_SUCCESS)
+          assert(res == VK_SUCCESS);
+ 
+@@ -370,7 +376,8 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+    for (i = 0; i < bindInfoCount; i++) {
+       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
+       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+-      VkDeviceSize offset = pBindInfos[i].memoryOffset;
++      VkDeviceSize offset =
++         pBindInfos[i].memoryOffset + image->explicit_plane_offset;
+       VkResult result;
+ 
+ #if defined(PVR_USE_WSI_PLATFORM)
+diff --git a/src/imagination/vulkan/pvr_image.h b/src/imagination/vulkan/pvr_image.h
+index 45daa7b40e1..d6691d284f8 100644
+--- a/src/imagination/vulkan/pvr_image.h
++++ b/src/imagination/vulkan/pvr_image.h
+@@ -64,6 +64,11 @@ struct pvr_image {
+    VkDeviceSize alignment;
+    VkDeviceSize total_size;
+ 
++   /* Offset of the image inside the memory it is bound to, from the explicit
++    * layout of VK_EXT_image_drm_format_modifier (a plane imported from a
++    * dma-buf that holds several planes). Added to memoryOffset when binding. */
++   VkDeviceSize explicit_plane_offset;
++
+    uint8_t plane_count;
+    struct pvr_image_plane planes[PVR_MAX_PLANE_COUNT];
+ };
+-- 
+2.55.0
+

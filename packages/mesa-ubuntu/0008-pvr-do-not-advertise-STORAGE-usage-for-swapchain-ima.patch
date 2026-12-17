@@ -1,0 +1,124 @@
+From fdb3551c37626bc07c07c0f6963b64ffc5f6ff2b Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Wed, 16 Dec 2026 23:28:49 -0300
+Subject: [PATCH 8/8] pvr: do not advertise STORAGE usage for swapchain images
+
+Storage images exist only for R32 integer formats, so a swapchain asking for STORAGE
+usage (libplacebo does) fails. Adds wsi_device::no_swapchain_storage and
+wsi_caps_get_image_usage_for_device(); pvr sets the flag. This is the WSI part of the
+open-driver patch 0001 of packages/mesa in the project repository.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/vulkan/pvr_wsi.c    |  4 ++++
+ src/vulkan/wsi/wsi_common.c         | 11 +++++++++++
+ src/vulkan/wsi/wsi_common.h         |  7 +++++++
+ src/vulkan/wsi/wsi_common_display.c |  2 +-
+ src/vulkan/wsi/wsi_common_wayland.c |  2 +-
+ src/vulkan/wsi/wsi_common_x11.c     |  2 +-
+ 6 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_wsi.c b/src/imagination/vulkan/pvr_wsi.c
+index 55132ab6127..361bbd7427a 100644
+--- a/src/imagination/vulkan/pvr_wsi.c
++++ b/src/imagination/vulkan/pvr_wsi.c
+@@ -79,6 +79,10 @@ VkResult pvr_wsi_init(struct pvr_physical_device *pdevice)
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   /* Storage images exist only for R32 integer formats: do not advertise
++    * STORAGE for swapchain images (libplacebo would request it and fail). */
++   pdevice->wsi_device.no_swapchain_storage = true;
++
+    pdevice->wsi_device.supports_modifiers = true;
+    pdevice->wsi_device.can_present_on_device = pvr_can_present_on_device;
+    pdevice->vk.wsi_device = &pdevice->wsi_device;
+diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
+index f40f0784025..134ce9ad2a9 100644
+--- a/src/vulkan/wsi/wsi_common.c
++++ b/src/vulkan/wsi/wsi_common.c
+@@ -3677,6 +3677,17 @@ wsi_caps_get_image_usage(void)
+           VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+ }
+ 
++VkImageUsageFlags
++wsi_caps_get_image_usage_for_device(const struct wsi_device *wsi_device)
++{
++   VkImageUsageFlags usage = wsi_caps_get_image_usage();
++
++   if (wsi_device->no_swapchain_storage)
++      usage &= ~VK_IMAGE_USAGE_STORAGE_BIT;
++
++   return usage;
++}
++
+ bool
+ wsi_device_supports_explicit_sync(struct wsi_device *device)
+ {
+diff --git a/src/vulkan/wsi/wsi_common.h b/src/vulkan/wsi/wsi_common.h
+index cfb921da3b1..f5f81c9462c 100644
+--- a/src/vulkan/wsi/wsi_common.h
++++ b/src/vulkan/wsi/wsi_common.h
+@@ -58,6 +58,10 @@ struct wsi_device {
+    /* Allocator for the instance */
+    VkAllocationCallbacks instance_alloc;
+ 
++   /* Set by drivers that cannot create swapchain images with STORAGE usage
++    * for the surface formats (the usage is then not advertised). */
++   bool no_swapchain_storage;
++
+    VkPhysicalDevice pdevice;
+    VkPhysicalDeviceMemoryProperties memory_props;
+    uint32_t queue_family_count;
+@@ -340,6 +344,9 @@ wsi_common_create_swapchain_image(const struct wsi_device *wsi,
+ VkImageUsageFlags
+ wsi_caps_get_image_usage(void);
+ 
++VkImageUsageFlags
++wsi_caps_get_image_usage_for_device(const struct wsi_device *wsi_device);
++
+ bool
+ wsi_instance_supports_google_display_timing(const struct vk_instance *instance,
+                                             const struct driOptionCache *dri_options);
+diff --git a/src/vulkan/wsi/wsi_common_display.c b/src/vulkan/wsi/wsi_common_display.c
+index ea546b58439..a6ea7b3247f 100644
+--- a/src/vulkan/wsi/wsi_common_display.c
++++ b/src/vulkan/wsi/wsi_common_display.c
+@@ -1317,7 +1317,7 @@ wsi_display_surface_get_capabilities(VkIcdSurfaceBase *surface_base,
+    caps->surfaceCapabilities.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    caps->surfaceCapabilities.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    caps->surfaceCapabilities.maxImageArrayLayers = 1;
+-   VkImageUsageFlags image_usage = wsi_caps_get_image_usage();
++   VkImageUsageFlags image_usage = wsi_caps_get_image_usage_for_device(wsi_device);
+ 
+    VK_FROM_HANDLE(vk_physical_device, pdevice, wsi_device->pdevice);
+    if (pdevice->supported_extensions.EXT_attachment_feedback_loop_layout)
+diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_wayland.c
+index 8a1e86f432e..8b74af23826 100644
+--- a/src/vulkan/wsi/wsi_common_wayland.c
++++ b/src/vulkan/wsi/wsi_common_wayland.c
+@@ -1942,7 +1942,7 @@ wsi_wl_surface_get_capabilities(VkIcdSurfaceBase *icd_surface,
+       VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR |
+       VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+ 
+-   VkImageUsageFlags image_usage = wsi_caps_get_image_usage();
++   VkImageUsageFlags image_usage = wsi_caps_get_image_usage_for_device(wsi_device);
+ 
+    VK_FROM_HANDLE(vk_physical_device, pdevice, wsi_device->pdevice);
+    if (pdevice->supported_extensions.EXT_attachment_feedback_loop_layout)
+diff --git a/src/vulkan/wsi/wsi_common_x11.c b/src/vulkan/wsi/wsi_common_x11.c
+index a3f7d030914..17f3e05cf9d 100644
+--- a/src/vulkan/wsi/wsi_common_x11.c
++++ b/src/vulkan/wsi/wsi_common_x11.c
+@@ -812,7 +812,7 @@ x11_surface_get_capabilities(VkIcdSurfaceBase *icd_surface,
+       caps->surfaceCapabilities.minImageCount = x11_get_min_image_count(wsi_device, wsi_conn->is_xwayland);
+    }
+ 
+-   VkImageUsageFlags image_usage = wsi_caps_get_image_usage();
++   VkImageUsageFlags image_usage = wsi_caps_get_image_usage_for_device(wsi_device);
+ 
+    /* There is no real maximum */
+    caps->surfaceCapabilities.maxImageCount = 0;
+-- 
+2.55.0
+
