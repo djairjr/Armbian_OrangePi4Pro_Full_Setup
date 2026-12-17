@@ -146,3 +146,33 @@ buffer objects once per second. `mpv --vo=gpu --hwdec=no`, 1080p 24 fps; counter
   totalling about 0.93 s of wall time per second (mean 22 ms each).
 - UNKNOWN: which Vulkan commands produce those compute and transfer jobs, and how much GPU time each job takes. Counting
   submissions does not show doubled work yet.
+
+## GL path (mpv `vo=gpu` on zink): the cost scales with window area (2026-12-17)
+
+All runs: board `6.18.65-a733`, Mesa library `6e92dd032d359cd8` (base of `packages/mesa-ubuntu/PCO-PERF.md`),
+`mpv --vd=hevc_cedar --hwdec=drm_prime --profile=fast --framedrop=no`, 8 s, HEVC 1920x800 23.976 fps.
+`avsync` is the lag of the video behind the audio; a growth of 1.0 s per second means the VO presents at half the
+needed rate. Single runs.
+
+| Setup | avsync growth (s per s) | Implied time per frame |
+|---|---|---|
+| `vo=gpu`, window 640x268 or 1100x459 | 0 | under 41.7 ms |
+| `vo=gpu`, window 1280x534 (0.68 Mpx) | 0.09 | 45 ms |
+| `vo=gpu`, window 1366x570 (0.78 Mpx) | 0.25 | 52 ms |
+| `vo=gpu`, `--fs` 1920x1080 (video 1.54 Mpx) | 1.3 | 96 ms |
+| `vo=dmabuf-wayland`, window 1700x710 or `--fs` | 0 | under 41.7 ms |
+
+FACTS:
+- The Cedar DRM_PRIME frames import into zink (`--hwdec=drm_prime`: `hwdec driver 'drmprime'`, `hw=drm_prime`,
+  EGL exposes `EGL_EXT_image_dma_buf_import(_modifiers)` and `GL_OES_EGL_image(_external)`). With the default
+  `--hwdec=auto` mpv never asks the decoder for DRM_PRIME: it takes NV12 in system memory and uploads it. The
+  hwdec name is `drm_prime` (not `drmprime`). The import does not remove the drops (285 of about 360).
+- The time per frame is linear in the window area, about 62 ms per Mpx, and does not change with: FBO format
+  (`rgba16f`, `rgba8`, `rgb10_a2`), dither, bilinear instead of the default scalers, swap interval 0, swapchain
+  depth 1 or 8, or the 16 percent cut in static shader groups of the PCO patches.
+- The compositor is not the cost: `vo=dmabuf-wayland` in a 1700x710 window is composited as well, with no lag.
+
+UNKNOWN: which part of the per-pixel cost it is. Candidates not yet separated: the partial-render job the winsys
+submits (1 geometry : 2 fragment jobs per render), the load/store of the render target between passes, a final
+blit or copy at the swapchain. Next experiment: a minimal program (decoder to EGLImage to textured quad, no mpv)
+that times each stage.
