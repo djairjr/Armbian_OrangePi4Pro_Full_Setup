@@ -1,0 +1,465 @@
+From 609b78c13b4c691732330b92860f4c020e1700ab Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:43:05 -0300
+Subject: [PATCH 6/6] pco: dual-issue floating point pairs (opt-in,
+ PCO_FP_PAIR=1)
+
+Adds fp2_<a>_<b> ops for a, b in {fadd, fmul, fmad, mbyp} (phase 0 op plus
+phase 1 op in one instruction group; the sources take S0-S2 and S3-S5) with
+their group maps, and a pass that pairs adjacent independent FP ops after
+register allocation, hoisting a later independent op within a window of 8 over
+register-hazard-free instructions (never across wdf/idf or data-counter use).
+Special constants are only placed in the S1/S2/S4 slots; fmad+fmad (six
+sources) is not emitted.
+
+Off by default: with fmad+fmad pairs the earlier tree produced GPU page faults,
+fixed by the six-source rule, but one residual fault in about 20 runs was never
+attributed. Measured gain about 1-2% of frame time. Enable with PCO_FP_PAIR=1.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_end.c      | 323 +++++++++++++++++++++++++++++
+ src/imagination/pco/pco_internal.h |   2 +
+ src/imagination/pco/pco_ir.c       |   6 +
+ src/imagination/pco/pco_map.py     |  32 +++
+ src/imagination/pco/pco_ops.py     |  10 +
+ 5 files changed, 373 insertions(+)
+
+diff --git a/src/imagination/pco/pco_end.c b/src/imagination/pco/pco_end.c
+index 5360a75f86f..1bc06362876 100644
+--- a/src/imagination/pco/pco_end.c
++++ b/src/imagination/pco/pco_end.c
+@@ -96,6 +96,329 @@ bool pco_pair_movs(pco_shader *shader)
+    return progress;
+ }
+ 
++/** Returns the number of sources of a pairable FP op, or 0 if not pairable. */
++static unsigned fp_pair_src_count(pco_instr *instr)
++{
++   if (!instr)
++      return 0;
++
++   unsigned count;
++   switch (instr->op) {
++   case PCO_OP_FADD:
++   case PCO_OP_FMUL:
++      count = 2;
++      break;
++
++   case PCO_OP_FMAD:
++      count = 3;
++      break;
++
++   case PCO_OP_MBYP:
++      count = 1;
++      break;
++
++   default:
++      return 0;
++   }
++
++   if (!pco_instr_has_default_exec(instr) || pco_instr_get_rpt(instr) != 1)
++      return 0;
++
++   if (pco_instr_get_atom(instr) || pco_instr_get_olchk(instr) ||
++       pco_instr_get_end(instr))
++      return 0;
++
++   /* mbyp has no sat modifier. */
++   if (instr->op != PCO_OP_MBYP && pco_instr_get_sat(instr))
++      return 0;
++
++   if (instr->op == PCO_OP_FMAD && pco_instr_get_lp(instr))
++      return 0;
++
++   pco_ref dest = instr->dest[0];
++   if (!pco_ref_is_temp(dest) || pco_ref_get_chans(dest) != 1 ||
++       pco_ref_get_bits(dest) != 32)
++      return 0;
++
++   /* A copy is typeless; only real FP math needs a float destination. */
++   if (instr->op != PCO_OP_MBYP && pco_ref_get_dtype(dest) != PCO_DTYPE_FLOAT)
++      return 0;
++
++   for (unsigned i = 0; i < count; ++i) {
++      pco_ref src = instr->src[i];
++      if (!pco_ref_is_reg(src) || pco_ref_get_chans(src) != 1)
++         return 0;
++
++      if (instr->op == PCO_OP_MBYP && pco_ref_has_mods_set(src))
++         return 0;
++
++      enum pco_reg_class rc = pco_ref_get_reg_class(src);
++      if (rc != PCO_REG_CLASS_TEMP && rc != PCO_REG_CLASS_CONST)
++         return 0;
++   }
++
++   return count;
++}
++
++static void pco_fp_pair_emit(pco_builder *b,
++                             enum pco_op op0,
++                             enum pco_op op1,
++                             pco_ref d0,
++                             pco_ref d1,
++                             pco_ref *s)
++{
++   if (op0 == PCO_OP_FADD && op1 == PCO_OP_FADD) {
++      pco_fp2_fadd_fadd(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   if (op0 == PCO_OP_FADD && op1 == PCO_OP_FMUL) {
++      pco_fp2_fadd_fmul(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   if (op0 == PCO_OP_FADD && op1 == PCO_OP_FMAD) {
++      pco_fp2_fadd_fmad(b, d0, d1, s[0], s[1], s[2], s[3], s[4]);
++      return;
++   }
++   if (op0 == PCO_OP_FMUL && op1 == PCO_OP_FADD) {
++      pco_fp2_fmul_fadd(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   if (op0 == PCO_OP_FMUL && op1 == PCO_OP_FMUL) {
++      pco_fp2_fmul_fmul(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   if (op0 == PCO_OP_FMUL && op1 == PCO_OP_FMAD) {
++      pco_fp2_fmul_fmad(b, d0, d1, s[0], s[1], s[2], s[3], s[4]);
++      return;
++   }
++   if (op0 == PCO_OP_FMAD && op1 == PCO_OP_FADD) {
++      pco_fp2_fmad_fadd(b, d0, d1, s[0], s[1], s[2], s[3], s[4]);
++      return;
++   }
++   if (op0 == PCO_OP_FMAD && op1 == PCO_OP_FMUL) {
++      pco_fp2_fmad_fmul(b, d0, d1, s[0], s[1], s[2], s[3], s[4]);
++      return;
++   }
++   if (op0 == PCO_OP_FMAD && op1 == PCO_OP_FMAD) {
++      pco_fp2_fmad_fmad(b, d0, d1, s[0], s[1], s[2], s[3], s[4], s[5]);
++      return;
++   }
++   if (op0 == PCO_OP_MBYP && op1 == PCO_OP_MBYP) {
++      pco_mbyp2(b, d0, d1, s[0], s[1]);
++      return;
++   }
++   if (op0 == PCO_OP_FADD && op1 == PCO_OP_MBYP) {
++      pco_fp2_fadd_mbyp(b, d0, d1, s[0], s[1], s[2]);
++      return;
++   }
++   if (op0 == PCO_OP_FMUL && op1 == PCO_OP_MBYP) {
++      pco_fp2_fmul_mbyp(b, d0, d1, s[0], s[1], s[2]);
++      return;
++   }
++   if (op0 == PCO_OP_FMAD && op1 == PCO_OP_MBYP) {
++      pco_fp2_fmad_mbyp(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   if (op0 == PCO_OP_MBYP && op1 == PCO_OP_FADD) {
++      pco_fp2_mbyp_fadd(b, d0, d1, s[0], s[1], s[2]);
++      return;
++   }
++   if (op0 == PCO_OP_MBYP && op1 == PCO_OP_FMUL) {
++      pco_fp2_mbyp_fmul(b, d0, d1, s[0], s[1], s[2]);
++      return;
++   }
++   if (op0 == PCO_OP_MBYP && op1 == PCO_OP_FMAD) {
++      pco_fp2_mbyp_fmad(b, d0, d1, s[0], s[1], s[2], s[3]);
++      return;
++   }
++   UNREACHABLE("");
++}
++
++/**
++ * \brief Returns whether a reference can be hazard-checked by register
++ * overlap: 1 = register, 0 = harmless (null/imm), -1 = not analysable.
++ */
++static int ref_hazard_kind(pco_ref ref)
++{
++   if (pco_ref_is_null(ref) || pco_ref_is_imm(ref))
++      return 0;
++
++   if (pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref))
++      return 1;
++
++   return -1;
++}
++
++/**
++ * \brief Returns whether `cand` may be moved up across `mid` (register
++ * hazards only; anything not analysable blocks the move).
++ */
++static bool can_hoist_over(pco_instr *cand, pco_instr *mid)
++{
++   /* Data-fence ops complete asynchronous results (smp/ld destinations are
++    * written until the wdf): moving a reader of such a register above the wdf
++    * reads stale data (found as intermittent page faults in mpv). Never cross
++    * a wdf/idf or anything that uses a data counter. */
++   if (mid->op == PCO_OP_WDF || mid->op == PCO_OP_IDF)
++      return false;
++
++   pco_foreach_instr_src (pdrc, mid) {
++      if (pco_ref_is_drc(*pdrc))
++         return false;
++   }
++
++   if (pco_instr_has_rpt(mid) && pco_instr_get_rpt(mid) != 1)
++      return false;
++
++   if (pco_instr_has_end(mid) && pco_instr_get_end(mid))
++      return false;
++
++   pco_foreach_instr_dest (pm, mid) {
++      int k = ref_hazard_kind(*pm);
++      if (k < 0)
++         return false;
++      if (!k)
++         continue;
++
++      /* WAW / WAR on the candidate's destination, RAW on its sources. */
++      if (pco_refs_are_overlapping_regs(cand->dest[0], *pm))
++         return false;
++
++      for (unsigned i = 0; i < cand->num_srcs; ++i)
++         if (ref_hazard_kind(cand->src[i]) == 1 &&
++             pco_refs_are_overlapping_regs(cand->src[i], *pm))
++            return false;
++   }
++
++   pco_foreach_instr_src (pm, mid) {
++      int k = ref_hazard_kind(*pm);
++      if (k < 0)
++         return false;
++      if (!k)
++         continue;
++
++      /* WAR: mid reads what the candidate overwrites. */
++      if (pco_refs_are_overlapping_regs(cand->dest[0], *pm))
++         return false;
++   }
++
++   return true;
++}
++
++#define PAIR_HOIST_WINDOW 8
++
++/**
++ * \brief Pairs adjacent independent FP ops (fadd/fmul/fmad) into one dual-issue
++ * instruction group (phase 0 + phase 1).
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_pair_fp(pco_shader *shader)
++{
++   bool progress = false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      pco_foreach_block_in_func (block, func) {
++         pco_instr *instr = pco_first_instr(block);
++         while (instr) {
++            unsigned c0 = fp_pair_src_count(instr);
++
++            /* Bring a later independent FP op next to this one. */
++            if (c0 && !fp_pair_src_count(pco_next_instr_in_block(instr))) {
++               pco_instr *cand = pco_next_instr_in_block(instr);
++               for (unsigned n = 0; cand && n < PAIR_HOIST_WINDOW;
++                    ++n, cand = pco_next_instr_in_block(cand)) {
++                  unsigned cc = fp_pair_src_count(cand);
++                  if (!cc)
++                     continue;
++
++                  bool dep = pco_refs_are_overlapping_regs(cand->dest[0],
++                                                           instr->dest[0]);
++                  for (unsigned i = 0; i < cc && !dep; ++i)
++                     dep = pco_refs_are_overlapping_regs(cand->src[i],
++                                                         instr->dest[0]);
++                  if (dep)
++                     continue;
++
++                  bool ok = true;
++                  for (pco_instr *mid = pco_next_instr_in_block(instr);
++                       mid != cand && ok;
++                       mid = pco_next_instr_in_block(mid))
++                     ok = can_hoist_over(cand, mid);
++
++                  if (ok) {
++                     list_del(&cand->link);
++                     list_add(&cand->link, &instr->link);
++                     break;
++                  }
++               }
++            }
++
++            pco_instr *next = pco_next_instr_in_block(instr);
++            unsigned c1 = fp_pair_src_count(next);
++
++            if (!c0 || !c1) {
++               instr = next;
++               continue;
++            }
++
++            pco_ref d0 = instr->dest[0];
++            pco_ref d1 = next->dest[0];
++            bool dependent = pco_refs_are_overlapping_regs(d1, d0);
++            for (unsigned i = 0; i < c1 && !dependent; ++i)
++               dependent = pco_refs_are_overlapping_regs(next->src[i], d0);
++
++            if (dependent) {
++               instr = next;
++               continue;
++            }
++
++            pco_ref s[6];
++            for (unsigned i = 0; i < 6; ++i)
++               s[i] = pco_ref_null();
++            for (unsigned i = 0; i < c0; ++i)
++               s[i] = instr->src[i];
++            for (unsigned i = 0; i < c1; ++i)
++               s[c0 + i] = next->src[i];
++
++            /* Special constants only exist in the S1/S2/S4 source slots of a
++             * dual-issue group (S0/S3/S5 have no bank for them). */
++            bool slots_ok = true;
++            for (unsigned i = 0; i < c0 + c1 && slots_ok; ++i) {
++               unsigned slot = i < c0 ? i : 3 + (i - c0);
++               if (pco_ref_is_reg(s[i]) &&
++                   pco_ref_get_reg_class(s[i]) == PCO_REG_CLASS_CONST &&
++                   slot != 1 && slot != 2 && slot != 4)
++                  slots_ok = false;
++            }
++
++            /* fmad+fmad uses all six source slots (S0..S5): that encoding
++             * produced intermittent GPU page faults in mpv (bisected: every
++             * other pair kind is clean), so it is not emitted. */
++            if (c0 + c1 >= 6)
++               slots_ok = false;
++
++            if (!slots_ok) {
++               instr = next;
++               continue;
++            }
++
++            pco_instr *after = pco_next_instr_in_block(next);
++            pco_builder b =
++               pco_builder_create(func, pco_cursor_before_instr(instr));
++            pco_fp_pair_emit(&b, instr->op, next->op, d0, d1, s);
++            pco_instr_delete(next);
++            pco_instr_delete(instr);
++            progress = true;
++            instr = after;
++         }
++      }
++   }
++
++   return progress;
++}
++
+ /**
+  * \brief Processes end of shader instruction(s).
+  *
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index b6e78f5fa82..5da87a2b8c5 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1862,6 +1862,8 @@ bool pco_opt_cse_movi(pco_shader *shader);
+ 
+ bool pco_pair_movs(pco_shader *shader);
+ 
++bool pco_pair_fp(pco_shader *shader);
++
+ typedef enum {
+    pco_nir_lower_null_descriptor_ubo = (1 << 0),
+    pco_nir_lower_null_descriptor_ssbo = (1 << 1),
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index 0ecdbc2ae4a..43a8915c4d9 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -11,6 +11,7 @@
+  */
+ 
+ #include "pco.h"
++#include <stdlib.h>
+ #include "pco_internal.h"
+ 
+ #include <stdbool.h>
+@@ -58,6 +59,11 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    PCO_PASS(_, shader, pco_pre_ra_legalize);
+    PCO_PASS(_, shader, pco_ra);
+    PCO_PASS(_, shader, pco_post_ra_legalize);
++   /* Dual-issue FP pairs: opt-in only. The fmad+fmad encoding produced GPU page faults (fixed by not
++    * emitting six-source pairs) and one residual fault in about 20 runs remained unattributed; the
++    * gain is about 1-2% of frame time. */
++   if (getenv("PCO_FP_PAIR"))
++      PCO_PASS(_, shader, pco_pair_fp);
+    PCO_PASS(_, shader, pco_pair_movs);
+    PCO_PASS(_, shader, pco_end);
+    PCO_PASS(_, shader, pco_group_instrs);
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index cca59f85418..68c451d4e28 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -3181,6 +3181,38 @@ group_map(O_MBYP2,
+    ]
+ )
+ 
++# Dual-issue floating point pairs (see FP_PAIR_OPS in pco_ops.py).
++for (_na, _nb), _pop in FP_PAIR_OPS.items():
++   _ops = {'fadd': (O_FADD, 2), 'fmul': (O_FMUL, 2), 'fmad': (O_FMAD, 3), 'mbyp': (O_MBYP, 1)}
++   _a, _ca = _ops[_na]
++   _b, _cb = _ops[_nb]
++   group_map(_pop,
++      hdr=(I_IGRP_HDR_MAIN, [
++         ('oporg', 'p0_p1'),
++         ('olchk', OM_OLCHK),
++         ('w1p', True),
++         ('w0p', True),
++         ('cc', OM_EXEC_CND),
++         ('end', OM_END),
++         ('atom', OM_ATOM),
++         ('rpt', OM_RPT)
++      ]),
++      enc_ops=[
++         ('0', _a, [DEST(0)], [SRC(i) for i in range(_ca)]),
++         ('1', _b, [DEST(1)], [SRC(_ca + i) for i in range(_cb)])
++      ],
++      srcs=[(f's[{i}]', ('0', SRC(i)), f's{i}') for i in range(_ca)] +
++           [(f's[{3 + i}]', ('1', SRC(i)), f's{3 + i}') for i in range(_cb)],
++      iss=[
++         ('is[4]', 'ft0'),
++         ('is[5]', 'ft1'),
++      ],
++      dests=[
++         ('w[0]', ('0', DEST(0)), 'ft0'),
++         ('w[1]', ('1', DEST(0)), 'ft1'),
++      ]
++   )
++
+ group_map(O_UVSW_WRITE,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'be'),
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index ca868c79dcf..5cf735359f0 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -528,6 +528,16 @@ O_FLUSH_P0 = hw_op('flush.p0', [OM_EXEC_CND, OM_END])
+ 
+ O_MBYP2 = hw_op('mbyp2', OM_ALU, 2, 2, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ 
++# Dual-issue floating point pairs: phase 0 op + phase 1 op in one instruction group
++# (p0 uses S0-S2 and drives W0 via FT0, p1 uses S3-S5 and drives W1 via FT1).
++FP_PAIR_KINDS = [('fadd', O_FADD, 2), ('fmul', O_FMUL, 2), ('fmad', O_FMAD, 3), ('mbyp', O_MBYP, 1)]
++FP_PAIR_OPS = {}
++for _na, _a, _ca in FP_PAIR_KINDS:
++   for _nb, _b, _cb in FP_PAIR_KINDS:
++      if _na == 'mbyp' and _nb == 'mbyp':
++         continue  # mbyp2 already covers two copies
++      FP_PAIR_OPS[(_na, _nb)] = hw_op(f'fp2_{_na}_{_nb}', OM_ALU, 2, _ca + _cb, [], _a.src_mods + _b.src_mods)
++
+ # Pseudo-ops (unmapped).
+ O_FNEG = pseudo_op('fneg', OM_ALU, 1, 1)
+ O_FABS = pseudo_op('fabs', OM_ALU, 1, 1)
+-- 
+2.55.0
+

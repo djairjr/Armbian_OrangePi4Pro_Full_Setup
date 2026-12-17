@@ -1,0 +1,122 @@
+From 861f7c4fbe4c118661b0ae3fdde34d759814d78f Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:42:47 -0300
+Subject: [PATCH 3/6] pco: reuse identical immediate loads within a block
+
+The same literal is often materialized once per use (the scaler weight
+polynomials of mpv load 27 literals of which only 13 differ), and every
+`movi32` is an instruction group of its own. In SSA the first load dominates
+every use of a later identical one in its block, so later uses take the first
+register and the duplicate is deleted. Runs after the second pco_opt.
+
+Earlier measurement on the scaler shader: 183 to 164 groups
+(notes/GPU-PERF-PLAN.md 13.15). Static groups are not executed groups: check
+with the frame counters as well.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_internal.h |  1 +
+ src/imagination/pco/pco_ir.c       |  1 +
+ src/imagination/pco/pco_opt.c      | 65 ++++++++++++++++++++++++++++++
+ 3 files changed, 67 insertions(+)
+
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 766146781f4..1a99d31625e 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1858,6 +1858,7 @@ bool pco_ra(pco_shader *shader);
+ bool pco_schedule(pco_shader *shader);
+ bool pco_shrink_vecs(pco_shader *shader);
+ bool pco_opt_vreg_fwd(pco_shader *shader);
++bool pco_opt_cse_movi(pco_shader *shader);
+ 
+ typedef enum {
+    pco_nir_lower_null_descriptor_ubo = (1 << 0),
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index 62d4b806b1a..03bdb9f83f7 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -44,6 +44,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
+    PCO_PASS(_, shader, pco_opt_vreg_fwd);
+    PCO_PASS(_, shader, pco_opt);
++   PCO_PASS(_, shader, pco_opt_cse_movi);
+ 
+    do {
+       progress = false;
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index a50dd31e113..5ef11b93b92 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -902,3 +902,68 @@ bool pco_opt_vreg_fwd(pco_shader *shader)
+ 
+    return progress;
+ }
++
++/**
++ * \brief Reuses an earlier identical immediate load in the same block.
++ *
++ * The same literal is often materialized once per use (the scaler weight
++ * polynomials load e.g. 27 literals of which only 13 differ); each load is an
++ * instruction group of its own. In SSA the first load dominates every use of a
++ * later identical one in its block, so the later uses can take the first
++ * register.
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_opt_cse_movi(pco_shader *shader)
++{
++   bool progress = false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      pco_foreach_block_in_func (block, func) {
++         struct {
++            uint64_t imm;
++            pco_ref dest;
++         } seen[64];
++         unsigned num_seen = 0;
++
++         pco_foreach_instr_in_block_safe (instr, block) {
++            if (instr->op != PCO_OP_MOVI32)
++               continue;
++
++            pco_ref dest = instr->dest[0];
++            if (!pco_ref_is_ssa(dest) || !pco_ref_is_imm(instr->src[0]))
++               continue;
++
++            uint64_t imm = pco_ref_get_imm(instr->src[0]);
++
++            unsigned i;
++            for (i = 0; i < num_seen; ++i) {
++               if (seen[i].imm == imm)
++                  break;
++            }
++
++            if (i == num_seen) {
++               if (num_seen < ARRAY_SIZE(seen)) {
++                  seen[num_seen].imm = imm;
++                  seen[num_seen].dest = dest;
++                  ++num_seen;
++               }
++               continue;
++            }
++
++            pco_foreach_instr_in_func_from (use, instr) {
++               pco_foreach_instr_src_ssa (psrc, use) {
++                  if (psrc->val == dest.val)
++                     psrc->val = seen[i].dest.val;
++               }
++            }
++
++            pco_instr_delete(instr);
++            progress = true;
++         }
++      }
++   }
++
++   return progress;
++}
+-- 
+2.55.0
+

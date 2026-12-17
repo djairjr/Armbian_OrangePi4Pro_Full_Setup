@@ -1,0 +1,147 @@
+From 551c42792ed9cd985b41560c9444c338971daeba Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:42:46 -0300
+Subject: [PATCH 2/6] pco: forward copies of virtual registers into later uses
+ in the same block
+
+Control-flow merges leave `mbyp %ssa, $vreg` copies whose result is then read by
+several instructions. Replace those reads by the virtual register itself until
+the register is written again; the copy becomes dead and is removed by pco_dce.
+This removes one register copy (one instruction group) per use. Adds the small
+helper pco_next_instr_in_block().
+
+Runs before pco_opt in pco_process_ir.
+
+Method (reproducible): `PCO_DEBUG_PRINT=fs,stats` group counts of the mpv
+fragment shaders before and after, plus a pixel comparison of an mpv window
+screenshot (docs/performance-guide-audit.md, "Reproducing the measurements").
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_internal.h | 15 +++++++
+ src/imagination/pco/pco_ir.c       |  1 +
+ src/imagination/pco/pco_opt.c      | 66 ++++++++++++++++++++++++++++++
+ 3 files changed, 82 insertions(+)
+
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 28fb32856c6..766146781f4 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1508,6 +1508,20 @@ static inline pco_instr *pco_last_instr(pco_block *block)
+    return list_last_entry(&block->instrs, pco_instr, link);
+ }
+ 
++/**
++ * \brief Returns the next instruction in the same block.
++ *
++ * \param[in] instr The current instruction.
++ * \return The next instruction, or NULL at the end of the block.
++ */
++static inline pco_instr *pco_next_instr_in_block(pco_instr *instr)
++{
++   if (!instr || instr == pco_last_instr(instr->parent_block))
++      return NULL;
++
++   return list_entry(instr->link.next, pco_instr, link);
++}
++
+ /**
+  * \brief Returns whether an instruction is the last instruction in its block.
+  *
+@@ -1843,6 +1857,7 @@ bool pco_opt(pco_shader *shader);
+ bool pco_ra(pco_shader *shader);
+ bool pco_schedule(pco_shader *shader);
+ bool pco_shrink_vecs(pco_shader *shader);
++bool pco_opt_vreg_fwd(pco_shader *shader);
+ 
+ typedef enum {
+    pco_nir_lower_null_descriptor_ubo = (1 << 0),
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index defcd0d4353..62d4b806b1a 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -42,6 +42,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+ 
+    PCO_PASS(_, shader, pco_const_imms);
+    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
++   PCO_PASS(_, shader, pco_opt_vreg_fwd);
+    PCO_PASS(_, shader, pco_opt);
+ 
+    do {
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 0538184cd4c..a50dd31e113 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -836,3 +836,69 @@ bool pco_opt_comp_only_vecs(pco_shader *shader)
+ 
+    return progress;
+ }
++
++/**
++ * \brief Forward-propagates reads of a virtual register copied into an SSA
++ * value (`mbyp %ssa, $vreg`, as emitted for control-flow merges) to the
++ * following uses in the same block, until the virtual register is written
++ * again. This removes one copy per use once the original copy is dead.
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_opt_vreg_fwd(pco_shader *shader)
++{
++   bool progress = false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      pco_foreach_block_in_func (block, func) {
++         pco_foreach_instr_in_block (copy, block) {
++            if (copy->op != PCO_OP_MBYP && copy->op != PCO_OP_MOV)
++               continue;
++
++            if (!pco_instr_has_default_exec(copy) ||
++                (pco_instr_has_rpt(copy) && pco_instr_get_rpt(copy) != 1) ||
++                (pco_instr_has_olchk(copy) && pco_instr_get_olchk(copy)))
++               continue;
++
++            pco_ref dest = copy->dest[0];
++            pco_ref from = copy->src[0];
++            if (!pco_ref_is_ssa(dest) || !pco_ref_is_vreg(from) ||
++                pco_ref_has_mods_set(from))
++               continue;
++
++            for (pco_instr *instr = pco_next_instr_in_block(copy); instr;
++                 instr = pco_next_instr_in_block(instr)) {
++               pco_foreach_instr_src_ssa (psrc, instr) {
++                  if (psrc->val != dest.val)
++                     continue;
++
++                  if (!can_fwd_prop_src(instr, psrc, &from))
++                     continue;
++
++                  pco_ref repl = from;
++                  if (psrc->flr)
++                     repl = pco_ref_flr(repl);
++                  else if (psrc->abs)
++                     repl = pco_ref_abs(repl);
++
++                  repl.neg ^= psrc->neg;
++                  *psrc = repl;
++                  progress = true;
++               }
++
++               bool redefined = false;
++               pco_foreach_instr_dest (pdest, instr) {
++                  if (pco_ref_is_vreg(*pdest) && pdest->val == from.val)
++                     redefined = true;
++               }
++
++               if (redefined)
++                  break;
++            }
++         }
++      }
++   }
++
++   return progress;
++}
+-- 
+2.55.0
+

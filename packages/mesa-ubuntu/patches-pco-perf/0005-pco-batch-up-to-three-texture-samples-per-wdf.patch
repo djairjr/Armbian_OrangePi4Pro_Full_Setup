@@ -1,0 +1,159 @@
+From 50c97e5d981a424e2e27fa45ba42b2e06bb83ab8 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:43:05 -0300
+Subject: [PATCH 5/6] pco: batch up to three texture samples per wdf
+
+pco_schedule put a `wdf` right after every `smp`. The vendor compiler leaves up
+to three plain `smp` in flight on drc0 and waits once before the first
+instruction that reads one of their results (or uses the data return counter
+for anything else, or at the end of the block); `wdf drcN` waits for every
+request outstanding on that counter. Do the same per block, with
+PCO_MAX_PENDING_SMP = 3. The st32 idf handling is kept.
+
+Earlier measurement of this change on the full mpv frame: dropped frames
+182 to 166 of 240 (notes/GPU-PERF-PLAN.md 13.14, mixed with other changes).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_schedule.c | 99 ++++++++++++++++++++++++++----
+ 1 file changed, 86 insertions(+), 13 deletions(-)
+
+diff --git a/src/imagination/pco/pco_schedule.c b/src/imagination/pco/pco_schedule.c
+index 2577096e96a..ecd54be672c 100644
+--- a/src/imagination/pco/pco_schedule.c
++++ b/src/imagination/pco/pco_schedule.c
+@@ -11,15 +11,25 @@
+  */
+ 
+ #include "pco.h"
++#include <stdlib.h>
+ #include "pco_builder.h"
+ #include "pco_internal.h"
+ #include "util/macros.h"
+ 
+ #include <stdbool.h>
+ 
++#define PCO_MAX_PENDING_SMP 3
++
+ /**
+  * \brief Schedules instructions and inserts waits.
+  *
++ * Texture samples (plain `smp`) do not wait immediately: up to
++ * PCO_MAX_PENDING_SMP of them can be in flight on drc0 and a single `wdf`
++ * is placed before the first instruction that reads one of their results
++ * (or uses the data return counter for anything else, or at the end of the
++ * block). `wdf drcN` waits for all requests outstanding on that counter, as
++ * in the vendor compiler output (up to three `smp` per `wdf`).
++ *
+  * \param[in,out] shader PCO shader.
+  * \return True if the pass made progress.
+  */
+@@ -27,29 +37,92 @@ bool pco_schedule(pco_shader *shader)
+ {
+    bool progress = false;
+    pco_builder b;
++   const unsigned max_pending = PCO_MAX_PENDING_SMP;
+ 
+    pco_foreach_func_in_shader (func, shader) {
+-      pco_foreach_instr_in_func_safe (instr, func) {
+-         if (instr->op == PCO_OP_WDF || instr->op == PCO_OP_IDF)
+-            continue;
++      pco_foreach_block_in_func (block, func) {
++         unsigned pending[PCO_MAX_PENDING_SMP];
++         unsigned num_pending = 0;
++
++         pco_instr *instr = pco_first_instr(block);
++         while (instr) {
++            pco_instr *next = pco_next_instr_in_block(instr);
++
++            /* Flush pending samples if this instruction needs their data or
++             * touches the data return counter.
++             */
++            if (num_pending && instr->op != PCO_OP_WDF) {
++               bool flush = false;
++               bool defer_ok = instr->op == PCO_OP_SMP &&
++                               num_pending < max_pending &&
++                               instr->num_dests == 1 &&
++                               pco_ref_is_ssa(instr->dest[0]);
+ 
+-         pco_foreach_instr_src (psrc, instr) {
+-            if (!pco_ref_is_drc(*psrc))
++               pco_foreach_instr_src (psrc, instr) {
++                  if (pco_ref_is_drc(*psrc)) {
++                     if (!defer_ok || pco_ref_get_drc(*psrc) != PCO_DRC_0)
++                        flush = true;
++                     continue;
++                  }
++
++                  if (!pco_ref_is_ssa(*psrc))
++                     continue;
++
++                  for (unsigned i = 0; i < num_pending; ++i) {
++                     if (psrc->val == pending[i])
++                        flush = true;
++                  }
++               }
++
++               if (flush) {
++                  b = pco_builder_create(func, pco_cursor_before_instr(instr));
++                  pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
++                  num_pending = 0;
++                  progress = true;
++               }
++            }
++
++            if (instr->op == PCO_OP_WDF || instr->op == PCO_OP_IDF) {
++               instr = next;
+                continue;
++            }
++
++            pco_foreach_instr_src (psrc, instr) {
++               if (!pco_ref_is_drc(*psrc))
++                  continue;
++
++               if (instr->op == PCO_OP_SMP && num_pending < max_pending &&
++                   instr->num_dests == 1 && pco_ref_is_ssa(instr->dest[0]) &&
++                   pco_ref_get_drc(*psrc) == PCO_DRC_0) {
++                  pending[num_pending++] = instr->dest[0].val;
++                  progress = true;
++                  break;
++               }
+ 
+-            b = pco_builder_create(func, pco_cursor_after_instr(instr));
++               b = pco_builder_create(func, pco_cursor_after_instr(instr));
+ 
+-            if ((instr->op == PCO_OP_ST32 || instr->op == PCO_OP_ST32_REGBL) &&
+-                pco_instr_get_idf(instr)) {
+-               pco_ref addr = pco_ref_chans(instr->src[3], 2);
+-               pco_idf(&b, *psrc, addr);
+-               pco_instr_set_idf(instr, false);
++               if ((instr->op == PCO_OP_ST32 ||
++                    instr->op == PCO_OP_ST32_REGBL) &&
++                   pco_instr_get_idf(instr)) {
++                  pco_ref addr = pco_ref_chans(instr->src[3], 2);
++                  pco_idf(&b, *psrc, addr);
++                  pco_instr_set_idf(instr, false);
++               }
++
++               pco_wdf(&b, *psrc);
++
++               progress = true;
++               break;
+             }
+ 
+-            pco_wdf(&b, *psrc);
++            instr = next;
++         }
+ 
++         if (num_pending) {
++            b = pco_builder_create(func,
++                                   pco_cursor_after_instr(pco_last_instr(block)));
++            pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
+             progress = true;
+-            break;
+          }
+       }
+    }
+-- 
+2.55.0
+

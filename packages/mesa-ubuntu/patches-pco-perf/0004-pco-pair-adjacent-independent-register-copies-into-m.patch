@@ -1,0 +1,136 @@
+From 50915b14386fdfb849099c50f66fde356e0fb1c1 Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:42:53 -0300
+Subject: [PATCH 4/6] pco: pair adjacent independent register copies into mbyp2
+
+mbyp2 (already defined in the ISA and the group maps) issues two copies in one
+instruction group. After register allocation, pair two adjacent plain
+temp-to-temp single-channel copies when the second neither reads nor
+overwrites what the first writes. Copies with modifiers, repeat, atomics,
+conditional execution or end-of-shader flags are left alone.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_end.c      | 79 ++++++++++++++++++++++++++++++
+ src/imagination/pco/pco_internal.h |  2 +
+ src/imagination/pco/pco_ir.c       |  1 +
+ 3 files changed, 82 insertions(+)
+
+diff --git a/src/imagination/pco/pco_end.c b/src/imagination/pco/pco_end.c
+index 5c2e0f5d8c6..5360a75f86f 100644
+--- a/src/imagination/pco/pco_end.c
++++ b/src/imagination/pco/pco_end.c
+@@ -17,6 +17,85 @@
+ 
+ #include <stdbool.h>
+ 
++/**
++ * \brief Returns whether an instruction is a plain temp-to-temp copy that can
++ * be paired with another one in a single instruction group (mbyp2).
++ */
++static bool is_pairable_mov(pco_instr *instr)
++{
++   if (!instr || instr->op != PCO_OP_MBYP)
++      return false;
++
++   if (!pco_instr_has_default_exec(instr) || pco_instr_get_rpt(instr) != 1)
++      return false;
++
++   if (pco_instr_get_atom(instr) || pco_instr_get_olchk(instr) ||
++       pco_instr_get_end(instr))
++      return false;
++
++   pco_ref dest = instr->dest[0];
++   pco_ref src = instr->src[0];
++
++   if (!pco_ref_is_temp(dest) || !pco_ref_is_temp(src))
++      return false;
++
++   if (pco_ref_get_chans(dest) != 1 || pco_ref_get_chans(src) != 1)
++      return false;
++
++   return !pco_ref_has_mods_set(src);
++}
++
++/**
++ * \brief Pairs adjacent independent register copies into mbyp2 (two copies
++ * issued in one instruction group instead of two).
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_pair_movs(pco_shader *shader)
++{
++   bool progress = false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      pco_foreach_block_in_func (block, func) {
++         pco_instr *instr = pco_first_instr(block);
++         while (instr) {
++            pco_instr *next = pco_next_instr_in_block(instr);
++
++            if (!is_pairable_mov(instr) || !is_pairable_mov(next)) {
++               instr = next;
++               continue;
++            }
++
++            pco_ref d0 = instr->dest[0];
++            pco_ref s0 = instr->src[0];
++            pco_ref d1 = next->dest[0];
++            pco_ref s1 = next->src[0];
++
++            /* Both copies issue in parallel: the second must not read what
++             * the first writes, and they must not write the same register.
++             */
++            if (pco_refs_are_overlapping_regs(s1, d0) ||
++                pco_refs_are_overlapping_regs(d1, d0)) {
++               instr = next;
++               continue;
++            }
++
++            pco_instr *after = pco_next_instr_in_block(next);
++            pco_builder b =
++               pco_builder_create(func, pco_cursor_before_instr(instr));
++            pco_mbyp2(&b, d0, d1, s0, s1);
++            pco_instr_delete(next);
++            pco_instr_delete(instr);
++            progress = true;
++            instr = after;
++         }
++      }
++   }
++
++   return progress;
++}
++
+ /**
+  * \brief Processes end of shader instruction(s).
+  *
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 1a99d31625e..b6e78f5fa82 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1860,6 +1860,8 @@ bool pco_shrink_vecs(pco_shader *shader);
+ bool pco_opt_vreg_fwd(pco_shader *shader);
+ bool pco_opt_cse_movi(pco_shader *shader);
+ 
++bool pco_pair_movs(pco_shader *shader);
++
+ typedef enum {
+    pco_nir_lower_null_descriptor_ubo = (1 << 0),
+    pco_nir_lower_null_descriptor_ssbo = (1 << 1),
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index 03bdb9f83f7..0ecdbc2ae4a 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -58,6 +58,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    PCO_PASS(_, shader, pco_pre_ra_legalize);
+    PCO_PASS(_, shader, pco_ra);
+    PCO_PASS(_, shader, pco_post_ra_legalize);
++   PCO_PASS(_, shader, pco_pair_movs);
+    PCO_PASS(_, shader, pco_end);
+    PCO_PASS(_, shader, pco_group_instrs);
+ 
+-- 
+2.55.0
+

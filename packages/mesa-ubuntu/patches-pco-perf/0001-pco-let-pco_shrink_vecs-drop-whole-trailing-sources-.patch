@@ -1,0 +1,72 @@
+From 3bf04526343c3ed1b4cf1f60b053b7b631e50cce Mon Sep 17 00:00:00 2001
+From: Djair Guilherme da Silva Junior <djair.jr@gmail.com>
+Date: Thu, 17 Dec 2026 06:42:37 -0300
+Subject: [PATCH 1/6] pco: let pco_shrink_vecs drop whole trailing sources of
+ collated vecs
+
+pco_shrink_vecs skipped every vec that had a source with more than one
+channel ("collated"). NIR builds a 16-wide vec for the data of a texture
+sample while smp reads only the first two channels, so a shader kept 14
+groups of `mbyp rN, sc0` filling registers that nothing reads.
+
+For a collated vec keep the shortest prefix of whole sources that covers the
+used channels, and shrink the destination to the channels of that prefix.
+Vecs without collated sources behave as before.
+
+Method (reproducible): run `PCO_DEBUG_PRINT=fs,stats mpv --vo=gpu ...` and
+compare the "inst group count" lines of the fragment shaders before and after.
+See docs/performance-guide-audit.md and notes/GPU-PERF-PLAN.md 13.13 D.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ src/imagination/pco/pco_opt.c | 27 ++++++++++++++++++++++-----
+ 1 file changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index b9aedeae197..0538184cd4c 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -704,9 +704,9 @@ bool pco_shrink_vecs(pco_shader *shader)
+          if (vec->op != PCO_OP_VEC)
+             continue;
+ 
+-         /* Can't shrink if has collated elems. */
+-         if (!only_uncollated_elems(vec))
+-            continue;
++         /* With collated elems the vec can only lose whole trailing sources
++          * (handled below); without them, any trailing channels. */
++         bool collated = !only_uncollated_elems(vec);
+ 
+          pco_ref *pdest = &vec->dest[0];
+          unsigned chans_used = 0;
+@@ -741,8 +741,25 @@ bool pco_shrink_vecs(pco_shader *shader)
+             continue;
+ 
+          /* Update the vec. */
+-         vec->num_srcs = chans_used;
+-         *pdest = pco_ref_chans(*pdest, chans_used);
++         if (collated) {
++            /* Keep the shortest prefix of whole sources covering chans_used. */
++            unsigned acc = 0, keep = 0;
++            for (unsigned i = 0; i < vec->num_srcs; ++i) {
++               acc += pco_ref_get_chans(vec->src[i]);
++               keep = i + 1;
++               if (acc >= chans_used)
++                  break;
++            }
++
++            if (acc >= chans || keep == vec->num_srcs)
++               continue;
++
++            vec->num_srcs = keep;
++            *pdest = pco_ref_chans(*pdest, acc);
++         } else {
++            vec->num_srcs = chans_used;
++            *pdest = pco_ref_chans(*pdest, chans_used);
++         }
+ 
+          progress = true;
+       }
+-- 
+2.55.0
+
