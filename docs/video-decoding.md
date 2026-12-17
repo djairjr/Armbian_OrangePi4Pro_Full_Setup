@@ -42,8 +42,23 @@ The picture was confirmed by eye on the TV.
 
 - Use one decoder session at a time. Rapid or concurrent sessions crash the `sunxi_ve` driver; a cancelled remote
   test can leave the decoder busy until reboot.
-- Each decoded picture has a dma-buf file descriptor. HEVC needs client-provided buffers; 10-bit streams need an extra
-  buffer for the low two bits. Buffers that are too small overrun and hang the engine until reboot.
+- Each decoded picture has a dma-buf file descriptor. With libcedarc 1.0.7 the library allocates the picture buffers itself
+  for HEVC, including the extra area for the low two bits of 10-bit streams. If client-provided buffers are used instead
+  (`-client_buffers 1`), a 10-bit buffer must include that area; one that is too small overruns and hangs the engine until reboot.
+- **Decoder registration order (ffmpeg `+a733cedar2`).** The `*_cedar` wrappers must be registered AFTER every native
+  decoder in `libavcodec/allcodecs.c`. With a Cedar wrapper first, `avcodec_find_decoder()` returns it, and mpv, which
+  opens the first decoder of a codec, retried `avcodec_open2` forever on a stream Cedar cannot open (H.264 High 10:
+  158,062 "Could not open codec" lines in 25 s, mpv never played). Measured 2026-12-17 on the board with ten 1080p
+  clips through libmpv (`hwdec=drm_prime,auto-copy`): after the fix H.264 High 10 plays in software (`hwdec=no`);
+  H.264 8-bit, HEVC 8/10-bit, VP9 8/10-bit and VP8 use Cedar (`hwdec=drm_prime`); AV1, MPEG-2 and MPEG-4 play in
+  software. Cedar is still reachable explicitly (`-c:v hevc_cedar`) and through mpv's hwdec wrapper list.
+- **libcedarc version trap.** The package `libcedarc-dev-2.0.0-arm64` exists in two builds that differ only in the library
+  version: the Armbian `sun60iw2_packages` cache ships 1.0.4, whose `libfbm.so` (md5 `97ddeb6d8ed8ac403b47ae369fd0273e`) is
+  defective and makes HEVC decoding abort or segfault in the first seconds (`malloc(): unaligned tcache chunk detected`,
+  SIGSEGV in unrelated libraries). The 1.0.7 build (`libfbm.so` md5 `40369966854aef9645688626eb30cd0a`) decodes HEVC 8 and
+  10 bit. H.264 is not affected, so a test with H.264 alone does not reveal the wrong library. Check the md5 of the installed
+  `libfbm.so` before testing any Cedar HEVC problem. Measured 2026-12-17 with a 10-bit 1080p file: `hevc_cedar` in ffmpeg and in
+  libmpv failed in every run with 1.0.4 and passed 6 of 6 runs with 1.0.7.
 - The compositor (Mutter) accepts NV12 only with the "invalid" DRM modifier. The exporter uses it.
 - mpv's `dmabuf-wayland` output identifies a buffer by the number of its file descriptor, so each picture buffer keeps
   one stable descriptor number.

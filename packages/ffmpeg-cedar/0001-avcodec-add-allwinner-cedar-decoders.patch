@@ -57,51 +57,25 @@ diff --git a/libavcodec/Makefile b/libavcodec/Makefile
 diff --git a/libavcodec/allcodecs.c b/libavcodec/allcodecs.c
 --- a/libavcodec/allcodecs.c
 +++ b/libavcodec/allcodecs.c
-@@ -146,6 +146,7 @@
- extern const FFCodec ff_h263p_encoder;
- extern const FFCodec ff_h263p_decoder;
- extern const FFCodec ff_h263_v4l2m2m_decoder;
+@@ -842,6 +842,18 @@
+ extern const FFCodec ff_amrwb_mediacodec_decoder;
+ extern const FFCodec ff_h263_v4l2m2m_encoder;
+ extern const FFCodec ff_libaom_av1_decoder;
++/* Allwinner Cedar wrappers: after every native decoder, so that avcodec_find_decoder() and players that
++ * take the first decoder of a codec (mpv) get the software decoder, and Cedar is used only when asked for. */
 +extern const FFCodec ff_h264_cedar_decoder;
- extern const FFCodec ff_h264_decoder;
- extern const FFCodec ff_h264_v4l2m2m_decoder;
- extern const FFCodec ff_h264_mediacodec_decoder;
-@@ -155,6 +156,7 @@
- extern const FFCodec ff_h264_rkmpp_decoder;
- extern const FFCodec ff_hap_encoder;
- extern const FFCodec ff_hap_decoder;
 +extern const FFCodec ff_hevc_cedar_decoder;
- extern const FFCodec ff_hevc_decoder;
- extern const FFCodec ff_hevc_qsv_decoder;
- extern const FFCodec ff_hevc_rkmpp_decoder;
-@@ -200,10 +202,16 @@
- extern const FFCodec ff_mobiclip_decoder;
- extern const FFCodec ff_motionpixels_decoder;
- extern const FFCodec ff_mpeg1video_encoder;
 +extern const FFCodec ff_mpeg1_cedar_decoder;
- extern const FFCodec ff_mpeg1video_decoder;
- extern const FFCodec ff_mpeg2video_encoder;
 +extern const FFCodec ff_mpeg2_cedar_decoder;
- extern const FFCodec ff_mpeg2video_decoder;
- extern const FFCodec ff_mpeg4_encoder;
 +extern const FFCodec ff_mpeg4_cedar_decoder;
 +extern const FFCodec ff_h263_cedar_decoder;
 +extern const FFCodec ff_flv_cedar_decoder;
 +extern const FFCodec ff_mjpeg_cedar_decoder;
- extern const FFCodec ff_mpeg4_decoder;
- extern const FFCodec ff_mpeg4_v4l2m2m_decoder;
- extern const FFCodec ff_mpeg4_mmal_decoder;
-@@ -372,9 +380,11 @@
- extern const FFCodec ff_vp6a_decoder;
- extern const FFCodec ff_vp6f_decoder;
- extern const FFCodec ff_vp7_decoder;
 +extern const FFCodec ff_vp8_cedar_decoder;
- extern const FFCodec ff_vp8_decoder;
- extern const FFCodec ff_vp8_rkmpp_decoder;
- extern const FFCodec ff_vp8_v4l2m2m_decoder;
 +extern const FFCodec ff_vp9_cedar_decoder;
- extern const FFCodec ff_vp9_decoder;
- extern const FFCodec ff_vp9_rkmpp_decoder;
- extern const FFCodec ff_vp9_v4l2m2m_decoder;
+ /* hwaccel hooks only, so prefer external decoders */
+ extern const FFCodec ff_av1_decoder;
+ extern const FFCodec ff_av1_cuvid_decoder;
 diff --git a/libavcodec/cedardec.c b/libavcodec/cedardec.c
 new file mode 100644
 --- /dev/null
