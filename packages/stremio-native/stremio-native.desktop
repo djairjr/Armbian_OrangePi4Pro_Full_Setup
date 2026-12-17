@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Stremio
+GenericName=Media Center
+Comment=Freedom To Stream (Stremio Native, Rust)
+Exec=stremio-native %U
+Icon=stremio-native
+Terminal=false
+Categories=AudioVideo;Video;Player;TV;
+Keywords=Stremio;Media;Video;Stream;
+MimeType=x-scheme-handler/stremio;x-scheme-handler/magnet;
+StartupNotify=true
+StartupWMClass=stremio-native

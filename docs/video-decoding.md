@@ -198,3 +198,32 @@ per frame. A frame budget of 41.7 ms fits only about one full-screen pass on thi
 UNKNOWN: why a trivial pass costs 20 ms. Candidates: load/store of the whole target per render, the
 partial-render job, or the layout of the window buffer. Next: vary the pass (no load, scissor, smaller target) in
 glpass, and read the jobs the driver emits for it.
+
+## Stremio Native (Rust) with an external mpv (2026-12-17)
+
+The Stremio in use on the board is `stremio-native` (Rust, Slint, libmpv), packaged in `packages/stremio-native/`
+(README there has the patches, the build and the measurements). The earlier "Stremio" section above describes the
+GTK/WebKit `stremio-linux-shell`, which is no longer installed.
+
+FACTS (measured on the board, kernel 6.18.65-a733):
+
+* The built-in player renders through the libmpv OpenGL render API into the Skia OpenGL window. It loses about 22
+  of 24 frames per second (three different binaries: 21.9, 21.7 and about 22 `vo_drops` per second;
+  `decoder_drops=0`), the same loss as `mpv vo=gpu` on zink.
+* An external mpv with `--vo=dmabuf-wayland --hwdec=drm_prime` shows `avsync` 0.0001 s and 0 dropped frames
+  (output, decoder and delayed), at 23.976 fps, fullscreen 1920x1080. The board has no `~/.config/mpv/mpv.conf`, so
+  the app passes these options itself.
+* Stremio now hands the stream to that mpv (or VLC) from the in-player button or from Play when the profile's
+  "Play in external player" is VLC or MPV. Position, pause and end of file reach the Stremio core through mpv's IPC
+  socket: the library item is rewritten at the moment mpv exits, with the last position.
+* Handing over has to stop the built-in libmpv for good. Its automatic recovery reloads "the same source" one second
+  after a `Stop`; without clearing the source the built-in player kept decoding behind the external window
+  (`vo_drops` still rising about 26 per second, a second Cedar user, 30-44% CPU).
+* Wayland has no "unminimize" request, so minimizing the Stremio window at the hand-over leaves it stuck in the dock;
+  the fullscreen player covers the window instead.
+* A GNOME remote desktop (RDP) session distorts any measurement: the same mpv playback used 30-41% total CPU and
+  about 210 GPU interrupts per second with an RDP client connected, and 8-15% and about 55 without.
+
+UNKNOWN / not done: the VLC path on this board (no DRM_PRIME output), addon subtitles through `--sub-file`, and
+running the Stremio window without OpenGL (the app requires `NativeOpenGL`; libmpv's render API in the app is
+OpenGL only).
