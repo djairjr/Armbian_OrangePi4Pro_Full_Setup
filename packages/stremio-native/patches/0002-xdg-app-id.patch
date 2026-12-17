@@ -1,0 +1,17 @@
+diff --git a/app/src/main.rs b/app/src/main.rs
+index 8e29796..9f80a8b 100644
+--- a/app/src/main.rs
++++ b/app/src/main.rs
+@@ -149,6 +149,12 @@ async fn run_app(
+         .require_opengl()
+         .select()
+         .context("could not select Slint's Skia OpenGL renderer")?;
++    // Wayland identifies a window to the desktop by its app id; without one GNOME cannot match the
++    // window to stremio-native.desktop and shows a generic icon in the dock. Needs the backend selected.
++    #[cfg(target_os = "linux")]
++    if let Err(error) = slint::set_xdg_app_id("stremio-native") {
++        tracing::warn!(%error, "could not set the xdg app id");
++    }
+     tracing::info!(
+         backend = "winit",
+         renderer = "skia-opengl",
