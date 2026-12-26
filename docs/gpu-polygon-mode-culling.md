@@ -1,20 +1,27 @@
 # Polygon mode LINE/POINT with culling: consolidated measurements and documentation
 
-Status: **open defect**, cause not found. Last updated 2026-12-06. This page gathers every measurement, every probe that
-failed and every public document consulted, so the work can resume without the original session.
+Status: **fixed in the driver** on 2026-12-09 by reversing the winding (Mesa `8783ec9cc6f`, series patch 0026, section 8):
+the 4 failing CTS cases pass, with no regression in 22 602 cases. **Still unknown**: why culling does not apply to
+`LINE_FILLED_TRIANGLE` / `POINT_FILLED_TRIANGLE` objects in the front word, and how the hardware reads the
+`TRI_LIST_EDGE` edge flags. Last updated 2026-12-26. Sections 1 to 7 describe the driver before the fix, except where noted.
+This page gathers every measurement, every probe that failed and every public document consulted, so the work can resume
+without the original session.
 Labels: **FACT** = measured on the board or read in a file; **INFERENCE** = derived, not tested; **UNKNOWN** = no source.
 
 Related: [gpu-open-driver.md](gpu-open-driver.md) (driver status), [testing.md](testing.md) (CTS results).
 
-Need to Check: The Navigation Rendering Techniques Whitepaper document contains an explanation about vertices and triangles. Check at /srv/OrangePi4Pro/ref/powervr-sdk/powervr-graphics.github.io/Documentation/Whitepapers/ Points 3.1.1 and 3.1.2
+Need to Check: The Navigation Rendering Techniques Whitepaper document contains an explanation about vertices and triangles. Check in `Documentation/Whitepapers/` of the `powervr-graphics.github.io` repository, points 3.1.1 and 3.1.2
 
 ## 1. The defect
 
-`fillModeNonSolid` is implemented (series patch 0022). Four CTS cases fail:
+`fillModeNonSolid` is implemented (series patch 0022). With that patch alone, four CTS cases failed (they pass since patch 0026):
 `rasterization.culling.{back_triangle_fan_reverse,back_triangle_strip_reverse,front_triangle_fan,front_triangle_strip}_line`.
-They draw a few extra pixels. All four are the case where culling **keeps the clockwise (CW) face** in line mode.
+They drew a few extra pixels. All four are the case where culling **keeps the clockwise (CW) face** in line mode.
 
 ## 2. How polygon mode is done (driver design)
+
+This is the design of patch 0022. Since patch 0026 the clockwise case is drawn with reversed winding through the
+counter clockwise path (section 8), so the leaking path in the table is no longer used.
 
 The ISP draws a triangle as lines/points itself through the object types `LINE_FILLED_TRIANGLE` and
 `POINT_FILLED_TRIANGLE` in the ISP state word (`ispa`), so there is no index translation.
@@ -106,7 +113,7 @@ Not found anywhere (UNKNOWN):
 - INFERENCE (untested): the TA culling decision does not apply to the LINE/POINT object types when they are in the
   front word, so the ISP then rejects the CCW triangle's pixels itself and misclassifies some tiles. Nothing public
   confirms or contradicts this.
-- INFERENCE (untested): the fix, if one exists, acts where culling is decided for these object types, not in the PB.
+- INFERENCE (untested): a fix in the hardware state, if one exists, acts where culling is decided for these object types, not in the PB.
 
 ## 7. Reproduction and open work
 
@@ -115,8 +122,11 @@ Not found anywhere (UNKNOWN):
   the console output of each batch and a README with the batch results. The raw captured pages (about 1 MB per batch)
   and the built debug module are not published; the scripts regenerate them. Needs root on the board, and the debug
   module is currently installed there (original kept as `powervr.ko.orig-pbdebug`).
-- Open: analyse `s20_B_cw`; find a documented or measurable way to make the TA cull these object types; ask the
-  Imagination developer forum a question built only from the facts above (not posted yet).
+- Open: analyse `s20_B_cw`; find a documented or measurable way to make the TA cull these object types; find the input
+  format of the `TRI_LIST_EDGE` edge flags.
+- Asked on the Imagination developer forum on 2026-12-15:
+  [topic 4426](https://forums.imgtec.com/t/face-culling-together-with-line-point-filled-triangles-polygon-mode-on-rogue-bxm-4-64/4426).
+  As of 2026-12-26 it has two replies, with hypotheses but no documentation or measurements.
 - Not part of this page: diagnostic `PVR_*` environment hooks in the working tree must never be packaged.
 
 ## 8. CR_PPP_CTRL sweep (2026-12-09)
@@ -155,8 +165,8 @@ Winding-reversal experiment (2026-12-09, `poly8`, W=64, triangle sizes 6/10/14/2
   `A ccw line` = 0, `B ccw line` = 28/68). So reversing the winding removes the leak without changing correct output.
 - FACT: `ppp.xml`, `ipf.xml`, `cr.xml` and `vdm.xml` have no winding-reverse bit. The VDM topology enum has no
   reversed variants; the only control found is `flatshade_control` (provoking vertex).
-- UNKNOWN: how to reverse the winding of every primitive type in the driver (list, strip, fan, indexed,
-  indirect). The viewport mirror does not work because the HW computes the winding in screen space.
+- UNKNOWN at this step, solved below: how to reverse the winding of every primitive type in the driver (list, strip,
+  fan, indexed, indirect). The viewport mirror does not work because the HW computes the winding in screen space.
 
 Winding reversal in the driver (2026-12-09):
 - First step (non-indexed, non-indirect TRIANGLE_LIST/STRIP/FAN draws in polygon mode LINE/POINT with front/back
